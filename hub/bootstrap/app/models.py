@@ -147,6 +147,10 @@ class Node(Base):
     availability: Mapped[str] = mapped_column(String(32), default="SERVICE")
     management_source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
     regional_hub_id: Mapped[str | None] = mapped_column(String(64))
+    ownership_regional_hub_id: Mapped[str | None] = mapped_column(String(64))
+    ownership_regional_device_id: Mapped[str | None] = mapped_column(String(36))
+    ownership_revision: Mapped[int | None] = mapped_column(Integer)
+    ownership_digest: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
@@ -176,9 +180,10 @@ class DeviceOwnership(Base):
             "uq_device_ownership_current",
             "node_id",
             unique=True,
-            sqlite_where=text("valid_to IS NULL"),
-            postgresql_where=text("valid_to IS NULL"),
+            sqlite_where=text("valid_to IS NULL AND superseded_by_regional_assignment_id IS NULL"),
+            postgresql_where=text("valid_to IS NULL AND superseded_by_regional_assignment_id IS NULL"),
         ),
+        Index("uq_device_ownership_regional_assignment", "node_id", "regional_assignment_id", unique=True),
     )
 
     assignment_id: Mapped[str] = mapped_column(
@@ -200,6 +205,8 @@ class DeviceOwnership(Base):
         nullable=True,
         index=True,
     )
+    regional_assignment_id: Mapped[str | None] = mapped_column(String(36))
+    superseded_by_regional_assignment_id: Mapped[str | None] = mapped_column(String(36))
     valid_from: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )

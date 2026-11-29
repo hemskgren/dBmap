@@ -3764,7 +3764,10 @@
         addDetailField(ownershipMeta, 'Owner type', device.owner_type);
         addDetailField(ownershipMeta, 'Owner ID', device.owner_id);
         ownership.append(ownershipMeta);
-        if (currentRole === 'admin') {
+        if (device.management_source === 'regional') {
+          ownership.append(el('p', 'Ownership is managed by Regional Hub.', 'notice'));
+        }
+        if (currentRole === 'admin' && device.management_source !== 'regional') {
           const assignmentForm = el('form');
           const typeLabel = el('label', 'Owner type');
           const ownerTypeSelect = document.createElement('select');
@@ -3833,17 +3836,24 @@
             ownership.append(el('p', `Could not load owners: ${error.message}`, 'notice error'));
             assignButton.disabled = true;
           });
+        }
+        if (currentRole === 'admin') {
           api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}/ownership`).then((history) => {
-            if (!history.assignments.length) return;
-            const historyDetails = document.createElement('details');
-            historyDetails.append(el('summary', 'Assignment history'));
-            const historyList = document.createElement('ul');
-            for (const assignment of history.assignments) {
-              const end = assignment.valid_to ? ` to ${formatSeen(assignment.valid_to)}` : ' (current)';
-              historyList.append(el('li', `${assignment.owner_display_name}: ${formatSeen(assignment.valid_from)}${end}`));
+            for (const [title, assignments, effective] of [
+              ['Assignment history', history.assignments, true],
+              ['Original assignment records', history.superseded_assignments || [], false],
+            ]) {
+              if (!assignments.length) continue;
+              const historyDetails = document.createElement('details');
+              historyDetails.append(el('summary', title));
+              const historyList = document.createElement('ul');
+              for (const assignment of assignments) {
+                const end = assignment.valid_to ? ` to ${formatSeen(assignment.valid_to)}` : effective ? ' (current)' : '';
+                historyList.append(el('li', `${assignment.owner_display_name}: ${formatSeen(assignment.valid_from)}${end}`));
+              }
+              historyDetails.append(historyList);
+              ownership.append(historyDetails);
             }
-            historyDetails.append(historyList);
-            ownership.append(historyDetails);
           }).catch((error) => {
             ownership.append(el('p', `Could not load assignment history: ${error.message}`, 'notice error'));
           });

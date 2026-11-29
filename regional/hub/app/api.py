@@ -1586,6 +1586,8 @@ def update_device_metadata(
     principal: Principal = Depends(require_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    if body.owner_type is not None and db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
     device = db.get(Device, str(device_id))
     if device is None:
         raise HTTPException(status_code=404, detail="device not found")
@@ -1664,10 +1666,90 @@ def list_registration_requests(
     ]
 
 
+def _ownership_scope(hub_id: str) -> tuple:
+    return (
+        Device.hub_id == hub_id, Device.management_source == "regional",
+        Device.regional_hub_id == settings.hub_id,
+    )
+
+
+def _ownership_snapshot(db: Session, hub_id: str) -> str:
+    """Detect edits to eligible mappings, assignments and identity data across pages."""
+    # SQLite's legacy transaction mode does not start a snapshot on SELECT.
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN"))
+    rows = db.execute(
+        select(
+            Device.device_id, Device.local_device_id, DeviceOwnership.assignment_id,
+            DeviceOwnership.owner_type, DeviceOwnership.owner_user_id, DeviceOwnership.owner_group_id,
+            DeviceOwnership.valid_from, DeviceOwnership.valid_to,
+            User.display_name, User.status, User.identity_source, User.regional_hub_id,
+            Group.name, Group.status, Group.identity_source, Group.regional_hub_id,
+        )
+        .select_from(Device)
+        .outerjoin(DeviceOwnership, DeviceOwnership.device_id == Device.device_id)
+        .outerjoin(User, User.user_id == DeviceOwnership.owner_user_id)
+        .outerjoin(Group, Group.group_id == DeviceOwnership.owner_group_id)
+        .where(*_ownership_scope(hub_id))
+        .order_by(Device.device_id, DeviceOwnership.valid_from, DeviceOwnership.assignment_id)
+    )
+    digest = hashlib.sha256()
+    for row in rows:
+        digest.update(json.dumps(tuple(row), default=str, separators=(",", ":")).encode())
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+@router.get("/api/v1/local-hubs/{hub_id}/ownership")
+def list_sync_ownership(
+    hub_id: str,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    order: ListOrder = Query(default="oldest"),
+    snapshot_id: int | None = Query(default=None, ge=1),
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_hub(authorization, hub_id, db)
+    version = _ownership_snapshot(db, hub_id)
+    result = list_rows_page(
+        db, Device, [*_ownership_scope(hub_id), Device.local_device_id.is_not(None)],
+        (Device.created_at, Device.device_id),
+        page=page, page_size=page_size, order=order, snapshot_id=snapshot_id,
+    )
+    histories = {device.device_id: [] for device in result.items}
+    rows = db.scalars(
+        select(DeviceOwnership)
+        .where(DeviceOwnership.device_id.in_(histories))
+        .order_by(DeviceOwnership.valid_from, DeviceOwnership.assignment_id)
+    )
+    for row in rows:
+        histories[row.device_id].append({
+            "assignment_id": row.assignment_id, "owner_type": row.owner_type,
+            "owner_id": row.owner_user_id or row.owner_group_id,
+            "valid_from": _iso(row.valid_from), "valid_to": _iso(row.valid_to),
+        })
+    items = []
+    for device in result.items:
+        history = histories[device.device_id]
+        current = next((item["assignment_id"] for item in history if item["valid_to"] is None), None)
+        # Each new interval adds two units. Closing an open interval adds one.
+        revision = 2 * len(history) + sum(item["valid_to"] is not None for item in history)
+        items.append({
+            "regional_device_id": device.device_id, "local_device_id": device.local_device_id,
+            "revision": revision, "current_assignment_id": current, "assignments": history,
+        })
+    return {
+        "hub_id": hub_id, "regional_hub_id": settings.hub_id, "ownership_snapshot": version,
+        "pagination": result.pagination, "items": items,
+    }
+
+
 @router.get("/api/v1/local-hubs/{hub_id}/owners")
 def list_sync_owners(
     hub_id: str,
     owner_type: Literal["user", "group"],
+    include_history: bool = False,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     order: ListOrder = Query(default="newest"),
@@ -1676,6 +1758,7 @@ def list_sync_owners(
     db: Session = Depends(get_db),
 ) -> dict:
     _require_hub(authorization, hub_id, db)
+    version = _ownership_snapshot(db, hub_id) if include_history else None
     model, identity_id, owner_id = (
         (User, User.user_id, DeviceOwnership.owner_user_id) if owner_type == "user"
         else (Group, Group.group_id, DeviceOwnership.owner_group_id)
@@ -1684,11 +1767,11 @@ def list_sync_owners(
         select(owner_id)
         .join(Device, Device.device_id == DeviceOwnership.device_id)
         .where(
-            Device.hub_id == hub_id, Device.management_source == "regional",
-            Device.regional_hub_id == settings.hub_id,
-            DeviceOwnership.valid_to.is_(None), DeviceOwnership.owner_type == owner_type,
+            *_ownership_scope(hub_id), DeviceOwnership.owner_type == owner_type,
         )
     )
+    if not include_history:
+        owners = owners.where(DeviceOwnership.valid_to.is_(None))
     result = list_rows_page(
         db, model, [
             identity_id.in_(owners), model.identity_source == "regional",
@@ -1699,6 +1782,7 @@ def list_sync_owners(
     )
     return {
         "regional_hub_id": settings.hub_id,
+        **({"hub_id": hub_id, "ownership_snapshot": version} if include_history else {}),
         "pagination": result.pagination,
         "items": [
             {

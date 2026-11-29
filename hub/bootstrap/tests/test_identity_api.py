@@ -224,6 +224,7 @@ def test_admin_can_assign_reassign_and_clear_device_ownership_without_changing_d
         "current_owner_id": None,
         "current_owner_display_name": None,
         "assignments": [],
+        "superseded_assignments": [],
     }
     assert (
         client.get(

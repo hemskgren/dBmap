@@ -203,8 +203,14 @@ def clean_regional_owners(
                 matches = select(1).select_from(table).where(column == identity_id)
                 if table.name == "device_ownership":
                     for predicate, reason in (
-                        (table.c.valid_to.is_(None), "Current Local device ownership"),
-                        (table.c.valid_to.is_not(None), "Local device assignment history"),
+                        (
+                            table.c.valid_to.is_(None) & table.c.superseded_by_regional_assignment_id.is_(None),
+                            "Current Local device ownership",
+                        ),
+                        (
+                            table.c.valid_to.is_not(None) | table.c.superseded_by_regional_assignment_id.is_not(None),
+                            "Local device assignment history",
+                        ),
                     ):
                         if db.scalar(matches.where(predicate).limit(1)):
                             reasons.append(reason)

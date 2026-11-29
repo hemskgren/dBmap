@@ -2141,6 +2141,87 @@ paths:
       description: Allowed only while the node is still pending. The previous unused token is invalidated.
       security:
         - bearerAuth: []
+  /api/v1/identity-sync/assignments:
+    post:
+      summary: Import authoritative Regional device ownership history
+      operationId: importRegionalAssignments
+      description: >-
+        Local administrator only. Validates Hub and device bindings and applies
+        each history atomically. Dry run uses the same reconciliation without
+        persisting the proposed identities, histories, or revisions.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hub_id, regional_hub_id, items]
+              properties:
+                hub_id:
+                  type: string
+                regional_hub_id:
+                  type: string
+                dry_run:
+                  type: boolean
+                  default: false
+                planned_identities:
+                  type: array
+                  description: Optional Regional owner upsert items for a dry run.
+                  items:
+                    type: object
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [regional_device_id, local_device_id, revision, current_assignment_id, assignments]
+                    properties:
+                      regional_device_id:
+                        type: string
+                        format: uuid
+                      local_device_id:
+                        type: string
+                      revision:
+                        type: integer
+                        minimum: 0
+                      current_assignment_id:
+                        type: string
+                        format: uuid
+                        nullable: true
+                      assignments:
+                        type: array
+                        items:
+                          type: object
+                          required: [assignment_id, owner_type, owner_id, valid_from, valid_to]
+                          properties:
+                            assignment_id:
+                              type: string
+                              format: uuid
+                            owner_type:
+                              type: string
+                              enum: [user, group]
+                            owner_id:
+                              type: string
+                              format: uuid
+                            valid_from:
+                              type: string
+                              format: date-time
+                            valid_to:
+                              type: string
+                              format: date-time
+                              nullable: true
+      responses:
+        "200":
+          description: Per-device results and changed, unchanged, and conflict counts.
+        "401":
+          description: Missing or invalid Local bearer token.
+        "403":
+          description: OPA denied the action.
+        "409":
+          description: Inventory belongs to another Hub.
+        "422":
+          description: Invalid history, revision, or request shape.
   "/api/v1/nodes/{node_id}/ownership":
     get:
       summary: Get ownership history
@@ -2188,7 +2269,7 @@ paths:
       security:
         - bearerAuth: []
     put:
-      summary: Assign or clear the current owner
+      summary: Assign or clear the current owner of a Local-managed device
       operationId: putNodeOwnership
       parameters:
         - name: node_id
@@ -3310,6 +3391,11 @@ components:
             $ref: "#/components/schemas/OwnershipAssignmentView"
           type: array
           title: Assignments
+        superseded_assignments:
+          type: array
+          description: Original assignment records retained separately for audit.
+          items:
+            $ref: "#/components/schemas/OwnershipAssignmentView"
       type: object
       required:
         - node_id
@@ -4806,6 +4892,10 @@ components:
         assignment_id:
           type: string
           title: Assignment Id
+        regional_assignment_id:
+          type: string
+          format: uuid
+          nullable: true
         owner_type:
           type: string
           enum:

@@ -316,3 +316,17 @@ test_only_authenticated_admin_can_delete_local_device if {
 		not authz.allow with input as object.union(request, {"subject": subject})
 	}
 }
+
+test_regional_ownership_import_is_local_admin_only if {
+	request := {
+		"subject": {"id": "local-admin", "role": "admin", "authenticated": true},
+		"action": "ownership.import_regional",
+		"resource": {"type": "nodes"},
+		"context": {},
+	}
+	authz.allow with input as request
+	every role in ["viewer", "user", "regional_service"] {
+		subject := {"id": "regional-service", "role": role, "authenticated": true}
+		not authz.allow with input as object.union(request, {"subject": subject})
+	}
+}

@@ -42,6 +42,7 @@ def init_db() -> None:
             connection.exec_driver_sql("ALTER TABLE installation_metadata ADD COLUMN first_completed_at DATETIME")
     _migrate_bootstrap_token_active_index()
     _migrate_device_ownership_to_user_or_group()
+    _migrate_regional_ownership()
     _migrate_desired_state_firmware_id()
     node_columns = {column["name"] for column in inspect(engine).get_columns("nodes")}
     if "lifecycle_state" not in node_columns:
@@ -396,6 +397,40 @@ def _migrate_device_ownership_to_user_or_group() -> None:
         )
         connection.exec_driver_sql(
             "CREATE INDEX ix_device_ownership_owner_group_id ON device_ownership(owner_group_id)"
+        )
+
+
+def _migrate_regional_ownership() -> None:
+    if engine.dialect.name != "sqlite":
+        return
+    with engine.begin() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        node_columns = {column["name"] for column in inspect(connection).get_columns("nodes")}
+        for name, kind in (
+            ("ownership_regional_hub_id", "VARCHAR(64)"), ("ownership_regional_device_id", "VARCHAR(36)"),
+            ("ownership_revision", "INTEGER"), ("ownership_digest", "VARCHAR(64)"),
+        ):
+            if name not in node_columns:
+                connection.exec_driver_sql(f"ALTER TABLE nodes ADD COLUMN {name} {kind}")
+        columns = {column["name"] for column in inspect(connection).get_columns("device_ownership")}
+        if "regional_assignment_id" not in columns:
+            connection.exec_driver_sql("ALTER TABLE device_ownership ADD COLUMN regional_assignment_id VARCHAR(36)")
+        if "superseded_by_regional_assignment_id" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE device_ownership ADD COLUMN superseded_by_regional_assignment_id VARCHAR(36)"
+            )
+        current_index = connection.exec_driver_sql(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'uq_device_ownership_current'"
+        ).scalar()
+        if current_index and "superseded_by_regional_assignment_id" not in current_index:
+            connection.exec_driver_sql("DROP INDEX uq_device_ownership_current")
+        connection.exec_driver_sql(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_device_ownership_current ON device_ownership(node_id) "
+            "WHERE valid_to IS NULL AND superseded_by_regional_assignment_id IS NULL"
+        )
+        connection.exec_driver_sql(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_device_ownership_regional_assignment "
+            "ON device_ownership(node_id, regional_assignment_id)"
         )
 
 

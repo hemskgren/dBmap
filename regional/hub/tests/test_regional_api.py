@@ -1316,3 +1316,71 @@ def test_usb_registration_checks_deleted_identity_and_cross_hub_conflicts(client
     assert not any(method == "POST" for _, method, _ in calls)
     devices = client.get("/api/v1/devices/", headers=_auth(admin)).json()["items"]
     assert [device["device_id"] for device in devices] == [result.json()["device_id"]]
+
+
+def test_hub_ownership_inventory_exports_history_and_detects_in_place_edits(client):
+    admin, administrator = _login(client, "test-admin", "secure-test-admin-password")
+    _, member = _login(client, "member-one", "secure-test-member-one-password")
+    hub, credential = _create_hub(client, admin)
+    prefix = f"/api/v1/local-hubs/{hub['hub_id']}"
+    second = client.post("/api/v1/local-hubs", headers=_auth(admin), json={
+        "hub_id": "local-02", "name": "Second Local Hub", "https_url": "https://second.example.test",
+        "mqtt_host": "mqtt.example.test", "mqtt_port": 8883, "mqtt_use_tls": True,
+    }).json()
+    created_group = client.post("/api/v1/groups", headers=_auth(admin), json={
+        "name": "member-1g", "owner_user_id": administrator["user_id"],
+    })
+    assert created_group.status_code == 201, created_group.text
+    group = created_group.json()
+
+    def register(local_id, owner_id, target, token):
+        request = client.post("/api/v1/devices/", headers=_auth(admin), json={
+            "node_type": "ear", "hub_id": target["hub_id"], "owner_type": "user", "owner_id": owner_id,
+        }).json()
+        response = client.post(f"/api/v1/local-hubs/{target['hub_id']}/sync", headers=_auth(token), json={
+            "batch_id": str(uuid4()), "acknowledgments": [{
+                "request_id": request["request_id"], "local_device_id": local_id, "outcome": "accepted",
+            }],
+        })
+        assert response.status_code == 200, response.text
+        return request["device_id"]
+
+    regional_id = register("EAR-006", member["user_id"], hub, credential)
+    register("EAR-007", member["user_id"], hub, credential)
+    register("EAR-006", member["user_id"], second, second["api_credential"])
+
+    first = client.get(prefix + "/ownership", headers=_auth(credential), params={"page_size": 1}).json()
+    original = first["items"][0]
+    assert original["regional_device_id"] == regional_id
+    assert original["revision"] == 2
+    assert original["current_assignment_id"] == original["assignments"][0]["assignment_id"]
+    assert first["pagination"]["total_count"] == 2
+    assert client.get(prefix + "/ownership", headers=_auth(second["api_credential"])).status_code == 401
+    assert client.get(prefix + "/ownership", headers=_auth(admin)).status_code == 401
+
+    transferred = client.put(f"/api/v1/devices/{regional_id}/metadata", headers=_auth(admin), json={
+        "owner_type": "group", "owner_id": group["group_id"],
+    })
+    assert transferred.status_code == 200, transferred.text
+    after = client.get(prefix + "/ownership", headers=_auth(credential), params={
+        "page": 1, "page_size": 1, "snapshot_id": first["pagination"]["snapshot_id"],
+    }).json()
+    assert after["ownership_snapshot"] != first["ownership_snapshot"]
+    updated = after["items"][0]
+    assert updated["revision"] == 5
+    prior, current = updated["assignments"]
+    assert prior["assignment_id"] == original["current_assignment_id"]
+    assert prior["valid_to"] == current["valid_from"]
+    assert current["owner_id"] == group["group_id"]
+
+    # A disabled historical identity keeps its status and remains available to import.
+    disabled = client.put(f"/api/v1/users/{member['user_id']}/status", headers=_auth(admin), json={"status": "disabled"})
+    assert disabled.status_code == 200, disabled.text
+    history = client.get(prefix + "/owners", headers=_auth(credential), params={
+        "owner_type": "user", "include_history": True,
+    }).json()
+    assert history["items"][0]["identity_id"] == member["user_id"]
+    assert history["items"][0]["status"] == "disabled"
+    assert "password_hash" not in history["items"][0]
+    assert history["ownership_snapshot"] != after["ownership_snapshot"]
+    assert client.get(prefix + "/ownership", headers=_auth(credential)).json()["ownership_snapshot"] == history["ownership_snapshot"]

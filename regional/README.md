@@ -195,6 +195,76 @@ USB: Console & Logs reuses the Local live serial controls, highlighted search,
 bounded log buffer, and download. The Local diagnostic snapshot comparison
 requires diagnostic data outside the Regional projection.
 
+## Publish existing Local devices manually
+
+From the repository root, put the enrolled Local Hub's existing credential in
+the private root `.env` as `REGIONAL_HUB_TOKEN`. Set
+`REGIONAL_HUB_URL` to the certificate-valid Regional HTTPS origin. Use
+`DBMAP_REGIONAL_CA_FILE` if the public CA differs from the default
+`regional/shared/trust/ca.crt`. The CLI also accepts `--regional-url`,
+`--regional-ca`, and the standard Local Hub connection arguments.
+
+```sh
+uv run python scripts/hub_regional_sync.py devices --dry-run
+uv run python scripts/hub_regional_sync.py devices
+uv run python scripts/hub_regional_sync.py owner --dry-run
+uv run python scripts/hub_regional_sync.py owner
+```
+
+The `owner` command pulls Regional identities used by current and historical
+ownership, then imports complete device histories. It reports identity and
+device counts separately. Dry run validates the same plan without writing to
+either Hub. An assignment conflict leaves that device untouched and makes the
+command exit nonzero. Earlier completed devices can be replayed safely.
+
+Each page uses the normal pagination snapshot. The CLI also compares a scoped
+fingerprint across device, User, and Group reads to detect in-place edits. The
+Local importer binds the Regional device UUID to the Local technical ID and
+keeps the last accepted revision. History intervals preserve the Regional UUID
+and UTC timestamps. A device omitted from the inventory keeps its Local state.
+An explicit unassigned state closes a prior assignment only when the inventory
+provides its authoritative end time.
+
+Local startup adds nullable assignment provenance and revision fields and
+updates the unique current-owner index to exclude archived rows. The migration
+preserves existing assignments. On first import, the importer can archive the
+original open C5 registration row when the owner ID and type match the first
+Regional interval and the Local registration evidence is present. Its original
+timestamps remain visible under **Original assignment records**. Earlier
+nonoverlapping Local history remains visible in **Assignment history**.
+Ambiguous overlaps and changed bindings require operator review. Administrators
+edit Regional-managed ownership in Regional Web. The existing Local management
+switch remains available.
+
+Set a stable, deployment-unique `REGIONAL_HUB_ID` in Regional and the matching
+`DBMAP_REGIONAL_HUB_ID` in Local before connecting devices. Existing Local devices
+start under Local management. Select Regional management in Local Show device
+to opt a device in. An empty device selection does not send a batch.
+
+Device dry run reads both APIs. It prints proposed new, changed, and unchanged device
+counts without sending a batch. The publisher reads Local Hub identity and
+hardware state through `/api/v1/hub/status`, `/api/v1/nodes`, and the node detail
+API. It sends an allowlisted projection and compact 24-hour, 7-day, and
+30-day availability summaries when available. Local operating mode strings
+such as `OPERATIONAL` are separate from observed availability and are never
+used to infer connectivity or health.
+
+The Hub-authenticated GET on `/api/v1/local-hubs/{hub_id}/sync` exposes the
+calling Hub's paginated revision state. POST on the same path publishes new
+or changed projections and confirms unchanged revisions. Regional reconciles
+by Hub ID and Local node ID. Local names are copied as supplied, and imported
+devices have no Regional owner until explicitly assigned. They are visible
+only to platform administrators in the meantime.
+
+Regional advances **Last sync** when it commits a successful POST. A device's
+sync age reflects when its revision was last confirmed. An outdated Regional
+projection can be stale even if Local last reported the device online.
+Each POST batch is atomic. Transport retries reuse the same batch ID and body.
+If a run exits after an uncertain or partial result, rerun the command to
+reconcile against the acknowledged revisions. Omitted devices remain in the
+registry. The publisher has no scheduler and does not process registration
+requests or apply Regional operations on Local Hub.
+
 ### Regional registry removal
 
 An administrator can use the confirmed removal action in Regional Show device
@@ -204,7 +274,17 @@ Local Hub. A Regional-managed Local device may reappear on later publication.
 This tool does not implement permanent measurement-point deletion or lifecycle
 management.
 
-## Local API connections
+## Owner cleanup and Local API connections
+
+Cleanup is an explicit operation separate from owner import. It reads the
+complete paginated Regional owner inventory, then checks Local relationships
+before removing unused identities from the configured Regional Hub's source.
+Local identities and references in current or retained Local and Regional assignment history are protected.
+
+```sh
+uv run python scripts/hub_regional_sync.py owner --clean --dry-run
+uv run python scripts/hub_regional_sync.py owner --clean
+```
 
 Configure a dedicated `DBMAP_REGIONAL_TOKEN` in the Local Hub root `.env`.
 Use a value distinct from the Local administrator and viewer credentials.

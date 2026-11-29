@@ -78,6 +78,7 @@ from app.schemas import (
     PaginationMeta,
     ProvisionRequest,
     ProvisionResponse,
+    RegionalAssignmentImport,
     RegionalOwnerImport,
     RegistrationChipView,
     RegistrationIdentityView,
@@ -317,6 +318,16 @@ def import_regional_owners(
             db.add(record)
         db.commit()
     return {"dry_run": body.dry_run, **counts}
+
+
+@router.post(
+    "/api/v1/identity-sync/assignments",
+    dependencies=[Depends(require_policy("ownership.import_regional", "nodes"))],
+)
+def import_regional_assignments(body: RegionalAssignmentImport, db: Session = Depends(get_db)) -> dict:
+    if body.hub_id != settings.hub_id or body.regional_hub_id != settings.regional_hub_id:
+        raise HTTPException(status_code=409, detail="Ownership inventory belongs to another Hub.")
+    return ownership_service.import_regional_assignments(db, body)
 
 
 @router.put(
@@ -1432,6 +1443,8 @@ def put_node_ownership(
 ) -> DeviceOwnershipView:
     try:
         return ownership_service.set_owner(db, node_id, body.owner_type, body.owner_id)
+    except ownership_service.RegionalOwnershipConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     except ownership_service.OwnershipTargetNotFound:
         raise HTTPException(status_code=404, detail="unknown node or owner") from None
     except ownership_service.InactiveOwner:
