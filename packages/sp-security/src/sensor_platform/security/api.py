@@ -1,6 +1,6 @@
 """Shared read-only routes for an explicitly authorized host."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -13,18 +13,30 @@ from .usage import UsageCollector
 
 def security_router(
     inventory: Inventory, authorize: Callable, collector: UsageCollector, audit: AuditStore,
+    identity: Callable[[], dict] | None = None, telemetry: Callable[[], Iterable] | None = None,
+    prefix: str = "/api/v1/security",
 ) -> APIRouter:
     def disable_cache(response: Response) -> None:
         response.headers["Cache-Control"] = "no-store"
 
     router = APIRouter(
-        prefix="/api/v1/security",
+        prefix=prefix,
         dependencies=[Depends(authorize), Depends(disable_cache)],
     )
+
+    def described_identity() -> dict:
+        if identity is None:
+            return {
+                "contract_version": 1, "configuration_status": "legacy",
+                "domain": None, "service_id": None, "participants": [],
+                "correlation": "unverified",
+            }
+        return identity()
 
     @router.get("/overview")
     def overview():
         return {
+            **described_identity(),
             **collector.coverage(),
             "credential_count": sum(1 for _ in inventory.credentials()),
             "principal_count": sum(1 for _ in inventory.principals()),
@@ -50,7 +62,12 @@ def security_router(
     def credential(credential_id: str):
         for record in inventory.credentials():
             if record.id == credential_id:
-                usage = collector.store.get(record.id)
+                if record.generation is not None and record.epoch is not None:
+                    usage = collector.store.get_generation(
+                        record.id, record.generation, record.epoch,
+                    )
+                else:
+                    usage = collector.store.get(record.id)
                 latest = next(iter(usage["recent_source_ips"]), {})
                 coverage = collector.coverage()
                 collection_status = coverage["collection_status"]
@@ -91,6 +108,7 @@ def security_router(
         ("policies", inventory.policies),
         ("access-conditions", inventory.conditions),
         ("audit", audit.iter_recent),
+        ("telemetry", telemetry or (lambda: ())),
     ):
         register_list(name, rows)
 

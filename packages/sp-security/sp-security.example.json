@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "domain": "local-01",
+  "participants": [
+    {"service": "hub", "base_path": "/api/v1/security"}
+  ],
+  "credentials": [
+    {
+      "id": "local.admin",
+      "principal_id": "local-admin",
+      "generation": 1,
+      "epoch": "admin-1",
+      "secret_env": "DBMAP_ADMIN_TOKEN",
+      "purpose": "administration",
+      "method": "bearer",
+      "direction": "inbound"
+    }
+  ],
+  "bootstrap_principals": []
+}

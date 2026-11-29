@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import socket
 import time
 from contextlib import ExitStack
@@ -14,14 +15,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Event, Lock, Thread
-from uuid import UUID
 
 from .audit import AuditEvent
 from .source import canonical_address
-from .usage import Failure, UsageCollector, Use
+from .usage import Failure, PolicyGap, UsageCollector, Use
 
 log = logging.getLogger(__name__)
-Packet = Use | Failure | AuditEvent
+Packet = Use | Failure | AuditEvent | PolicyGap
+_CREDENTIAL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_EPOCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 _MAX_PACKET = 2048
 _RELAY_TIMEOUT = 15
 _POLL = 0.05
@@ -74,6 +76,8 @@ class DomainCollector(UsageCollector):
             value = ["audit", event.model_dump(mode="json")]
         elif isinstance(event, Failure):
             value = ["failure", asdict(event)]
+        elif isinstance(event, PolicyGap):
+            value = ["policy", {}]
         else:
             value = ["use", asdict(event)]
         data = json.dumps(value, separators=(",", ":")).encode()
@@ -95,9 +99,26 @@ class DomainCollector(UsageCollector):
                 kind, fields = json.loads(data)
                 if kind == "use":
                     address = fields["address"]
-                    event = Use(str(UUID(fields["credential_id"])), canonical_address(address) if address else None)
+                    credential_id = fields["credential_id"]
+                    if not isinstance(credential_id, str) or _CREDENTIAL_ID.fullmatch(credential_id) is None:
+                        continue
+                    generation, epoch = fields.get("generation"), fields.get("epoch")
+                    if generation is None and epoch is None:
+                        event = Use(credential_id, canonical_address(address) if address else None)
+                    elif (
+                        type(generation) is int and 1 <= generation <= 1_000_000
+                        and isinstance(epoch, str) and _EPOCH.fullmatch(epoch)
+                    ):
+                        event = Use(
+                            credential_id, canonical_address(address) if address else None,
+                            generation, epoch,
+                        )
+                    else:
+                        continue
                 elif kind == "failure" and fields["status"] in {401, 403}:
                     event = Failure(fields["status"])
+                elif kind == "policy" and fields == {}:
+                    event = PolicyGap()
                 elif kind == "audit":
                     event = AuditEvent.model_validate(fields)
                 else:
