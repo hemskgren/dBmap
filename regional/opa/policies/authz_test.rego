@@ -1,0 +1,142 @@
+package regional.authz_test
+
+import rego.v1
+import data.regional.authz
+
+test_admin_can_enroll_hubs if {
+	authz.allow with input as {
+		"subject": {"id": "admin-1", "role": "admin", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "hubs.enroll",
+		"resource": {"type": "local_hubs"},
+		"context": {},
+	}
+}
+
+test_member_can_create_group_but_cannot_manage_members_or_status if {
+	authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "groups.create",
+		"resource": {"type": "groups"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": ["group-1"], "editable_groups": ["group-1"]},
+		"action": "groups.members.update",
+		"resource": {"type": "group", "id": "group-1"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": ["group-1"], "editable_groups": ["group-1"]},
+		"action": "groups.status.update",
+		"resource": {"type": "group", "id": "group-1"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "users.create",
+		"resource": {"type": "users"},
+		"context": {},
+	}
+}
+
+test_member_can_read_individual_and_group_owned_device if {
+	authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": ["group-1"], "editable_groups": ["group-1"]},
+		"action": "device.read",
+		"resource": {"type": "device", "owner_type": "user", "owner_id": "member-1"},
+		"context": {},
+	}
+	authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": ["group-1"], "editable_groups": ["group-1"]},
+		"action": "device.read",
+		"resource": {"type": "device", "owner_type": "group", "owner_id": "group-1"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": ["group-1"], "editable_groups": ["group-1"]},
+		"action": "device.read",
+		"resource": {"type": "device", "owner_type": "user", "owner_id": "member-2"},
+		"context": {},
+	}
+}
+
+test_member_cannot_read_admin_reference_or_enroll_hub if {
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "device.admin_reference.read",
+		"resource": {"type": "device", "owner_type": "user", "owner_id": "member-1"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "hubs.enroll",
+		"resource": {"type": "local_hubs"},
+		"context": {},
+	}
+}
+
+test_group_viewer_can_read_but_cannot_manage_device if {
+	authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": ["group-1"], "editable_groups": []},
+		"action": "device.read",
+		"resource": {"type": "device", "owner_type": "group", "owner_id": "group-1"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": ["group-1"], "editable_groups": []},
+		"action": "device.metadata.update",
+		"resource": {"type": "device", "owner_type": "group", "owner_id": "group-1"},
+		"context": {},
+	}
+}
+
+test_members_can_read_but_not_upload_or_flash_candidate_firmware if {
+	authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "firmware.catalog.read",
+		"resource": {"type": "firmware_catalog"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "firmware.catalog.upload",
+		"resource": {"type": "firmware_catalog"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "firmware.deploy.flash.candidate.read",
+		"resource": {"type": "firmware_catalog"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "firmware.catalog.promote",
+		"resource": {"type": "firmware_catalog"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "firmware.catalog.unpromote",
+		"resource": {"type": "firmware_catalog"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "firmware.catalog.delete",
+		"resource": {"type": "firmware_catalog"},
+		"context": {},
+	}
+}
+
+test_manual_registration_is_admin_only if {
+	request := {
+		"subject": {"id": "owner-one", "role": "member", "authenticated": true},
+		"action": "device.registration.manual",
+		"resource": {"type": "device", "owner_type": "user", "owner_id": "owner-one"},
+		"context": {},
+	}
+	not authz.allow with input as request
+	admin := {"id": "admin-one", "role": "admin", "authenticated": true}
+	authz.allow with input as object.union(request, {"subject": admin})
+}
