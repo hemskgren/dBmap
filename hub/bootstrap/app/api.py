@@ -86,7 +86,7 @@ from app.schemas import (
     UserStatusBody,
     UserView,
 )
-from app.sp_security import track, track_configured
+from app.sp_security import record_rotation, track, track_configured
 
 router = APIRouter()
 FIRMWARE_CATALOG_DIR = Path(settings.firmware_catalog_dir)
@@ -1406,6 +1406,7 @@ def rotate_node_bootstrap_token(
 ) -> BootstrapTokenResponse:
     try:
         token = service.rotate_pending_bootstrap_token(db, node_id)
+        record_rotation("bootstrap", token_hash(token))
         node = service.get_node(db, node_id)
     except KeyError:
         raise HTTPException(status_code=404, detail="unknown node") from None
@@ -1754,6 +1755,7 @@ def rotate_device_api_token(
 ) -> DeviceApiTokenResponse:
     try:
         body = service.rotate_device_api_token(db, node_id)
+        record_rotation("device", token_hash(body.device_api_token))
     except KeyError:
         raise HTTPException(status_code=404, detail="unknown node") from None
     except service.DeviceCredentialUnavailable as exc:

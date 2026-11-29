@@ -9,7 +9,7 @@ from sqlalchemy import Engine, text
 
 class AuditEvent(BaseModel):
     occurred_at: datetime
-    kind: Literal["authentication", "authorization", "credential", "inventory"]
+    kind: Literal["authentication", "authorization", "credential", "credential_created", "credential_rotated", "inventory"]
     outcome: Literal["success", "denied", "unavailable"]
     credential_id: str | None = None
     principal_id: str | None = None
@@ -62,10 +62,23 @@ class AuditStore:
                 )
             """), {"cap": self.cap})
 
+    def generations(self) -> dict[str, AuditEvent]:
+        with self.engine.connect() as db:
+            events = db.execute(text("""
+                SELECT occurred_at, kind, outcome, credential_id, principal_id, count
+                FROM sp_security_audit WHERE kind IN ('credential_created', 'credential_rotated')
+                    AND credential_id IS NOT NULL
+                ORDER BY occurred_at, id
+            """))
+            return {row["credential_id"]: AuditEvent.model_validate(row) for row in events.mappings()}
+
     def recent(self, limit: int) -> list[AuditEvent]:
+        return list(self.iter_recent(max(0, min(limit, 500))))
+
+    def iter_recent(self, limit: int | None = None):
         with self.engine.connect() as db:
             events = db.execute(text("""
                 SELECT occurred_at, kind, outcome, credential_id, principal_id, count
                 FROM sp_security_audit ORDER BY occurred_at DESC, id DESC LIMIT :limit
-            """), {"limit": max(0, min(limit, 500))})
-            return [AuditEvent.model_validate(row) for row in events.mappings()]
+            """), {"limit": limit if limit is not None else self.cap})
+            yield from (AuditEvent.model_validate(row) for row in events.mappings())

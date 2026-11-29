@@ -68,7 +68,7 @@ from app.security import (
     revoke_session,
     token_digest,
 )
-from app.sp_security import track
+from app.sp_security import record_peer_generation, track
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -1026,6 +1026,7 @@ def enroll_local_hub(
     )
     db.add(hub)
     db.commit()
+    record_peer_generation(token_hash, principal.user_id, rotated=False)
     return {**_hub_view(hub), "api_credential": token}
 
 
@@ -1041,6 +1042,7 @@ def rotate_hub_credential(
         raise HTTPException(status_code=404, detail="Local Hub not found")
     token, hub.api_token_hash = issue_hub_credential()
     db.commit()
+    record_peer_generation(hub.api_token_hash, principal.user_id, rotated=True)
     return {"hub_id": hub_id, "api_credential": token}
 
 

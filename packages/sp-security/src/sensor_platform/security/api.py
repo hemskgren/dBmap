@@ -37,11 +37,29 @@ def security_router(
             "principal_count": sum(1 for _ in inventory.principals()),
         }
 
+    @router.get("/principals/{principal_id}")
+    def principal(principal_id: str):
+        for record in inventory.principals():
+            if record.id == principal_id:
+                return {
+                    **record.model_dump(),
+                    "role_bindings": [
+                        row for row in inventory.bindings() if row["principal_id"] == principal_id
+                    ],
+                }
+        raise HTTPException(404, "principal not found")
+
     @router.get("/credentials/{credential_id}")
     def credential(credential_id: str):
         for record in inventory.credentials():
             if record.id == credential_id:
-                return {**record.model_dump(), **collector.store.get(record.id)}
+                usage = collector.store.get(record.id)
+                latest = next(iter(usage["recent_source_ips"]), {})
+                return {
+                    **record.model_dump(), **usage,
+                    "last_observed_source_ip": latest.get("address"),
+                    "last_observed_source_ip_at": latest.get("last_used"),
+                }
         raise HTTPException(404, "credential not found")
 
     snapshots = Snapshots()
@@ -63,7 +81,7 @@ def security_router(
         ("role-bindings", inventory.bindings),
         ("policies", inventory.policies),
         ("access-conditions", inventory.conditions),
-        ("audit", lambda: audit.recent(500)),
+        ("audit", audit.iter_recent),
     ):
         register_list(name, rows)
 

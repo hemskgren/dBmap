@@ -1,5 +1,8 @@
 """Local Hub adapters for the Sensor Platform security capability."""
 
+from datetime import UTC, datetime
+
+from sensor_platform.security.audit import AuditEvent
 from sensor_platform.security.contracts import (
     Credential,
     Inventory,
@@ -38,6 +41,15 @@ def track_configured(subject: str) -> None:
             return
 
 
+def record_rotation(source: str, reference: str) -> None:
+    credential = security.handle(source, reference)
+    if credential is not None:
+        security.collector.submit(AuditEvent(
+            occurred_at=datetime.now(UTC), kind="credential_rotated",
+            outcome="success", credential_id=credential,
+        ))
+
+
 def principals():
     for principal, purpose, _secret, active in configured_credentials():
         yield Principal(
@@ -52,6 +64,7 @@ def principals():
 
 
 def credentials():
+    generations = security.audit.generations()
     for principal, purpose, secret, active in configured_credentials():
         yield Credential(
             id=security.handle(principal, secret), principal_id=principal, purpose=purpose,
@@ -66,16 +79,22 @@ def credentials():
         )
     with SessionLocal() as db:
         for row in db.scalars(select(BootstrapToken)):
+            credential_id = security.handle("bootstrap", row.token_hash)
+            event = generations.get(credential_id)
             yield Credential(
-                id=security.handle("bootstrap", row.token_hash), principal_id=row.node_id,
+                id=credential_id, principal_id=row.node_id,
+                rotated_at=event.occurred_at if event else None,
                 purpose="device provisioning", method="bootstrap", direction="inbound",
                 status="consumed" if row.consumed_at else "active", created_at=row.created_at,
                 tracking="available",
             )
         for row in db.scalars(select(NodeCredential)):
             if row.device_api_token_hash:
+                credential_id = security.handle("device", row.device_api_token_hash)
+                event = generations.get(credential_id)
                 yield Credential(
-                    id=security.handle("device", row.device_api_token_hash), principal_id=row.node_id,
+                    id=credential_id, principal_id=row.node_id,
+                    rotated_at=event.occurred_at if event else None,
                     purpose="device firmware access", method="bearer", direction="inbound",
                     status="active", created_at=row.device_api_issued_at, tracking="available",
                 )
@@ -97,15 +116,34 @@ def policies():
         enforcement="enforced",
     )
 
-    yield PolicyDescription(
-        id="viewer", layer="policy", action="documented read actions",
-        predicate="Authenticated viewer with an action allowed by deployed policy", enforcement="enforced",
-    )
-    yield PolicyDescription(
-        id="ownership", layer="policy", action="device owner access",
-        predicate="Owner predicates require a routable ordinary-user authentication path",
-        enforcement="unreachable",
-    )
+    for action in (
+        "session.read", "devices.list_summary", "nodes.read_detail", "nodes.lookup_chip",
+        "hub.status.read", "operations.status.read", "operations.events.read",
+        "operations.details.read", "operations.logs.read", "observations.read",
+        "users.read", "groups.read", "firmware.catalog.read", "analysis.scratch.read",
+    ):
+        yield PolicyDescription(
+            id=f"viewer/{action}", layer="policy", action=action,
+            predicate="Authenticated viewer", enforcement="enforced",
+        )
+    for action, scope in (
+        ("regional.integration.read", "regional integration"),
+        ("nodes.lookup_chip", "nodes"), ("nodes.create", "nodes"),
+        ("identities.import_regional", "users"),
+    ):
+        yield PolicyDescription(
+            id=f"peer/{action}", layer="policy", action=action,
+            predicate=f"Enabled Regional service credential scoped to {scope}", enforcement="enforced",
+        )
+    for action, predicate in (
+        ("devices.list_summary", "Authenticated ordinary user"),
+        ("nodes.read_detail", "Resource owner matches the authenticated ordinary user"),
+        ("provisioning.create", "Pending device count is below the ordinary user's provisioning limit"),
+    ):
+        yield PolicyDescription(
+            id=f"user/{action}", layer="policy", action=action,
+            predicate=predicate, enforcement="unreachable",
+        )
 
 
 def bindings():

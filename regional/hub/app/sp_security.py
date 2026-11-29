@@ -3,6 +3,7 @@
 import os
 from datetime import UTC, datetime
 
+from sensor_platform.security.audit import AuditEvent
 from sensor_platform.security.contracts import (
     Credential,
     Inventory,
@@ -34,6 +35,15 @@ def track_outbound(hub_id: str, token: str) -> None:
         security.collector.submit(Use(credential, None))
 
 
+def record_peer_generation(reference: str, actor: str, *, rotated: bool) -> None:
+    credential = security.handle("peer", reference)
+    if credential is not None:
+        security.collector.submit(AuditEvent(
+            occurred_at=datetime.now(UTC), kind="credential_rotated" if rotated else "credential_created",
+            outcome="success", credential_id=credential, principal_id=actor,
+        ))
+
+
 def principals():
     with SessionLocal() as db:
         for row in db.scalars(select(User)):
@@ -43,6 +53,7 @@ def principals():
 
 
 def credentials():
+    generations = security.audit.generations()
     with SessionLocal() as db:
         for row in db.scalars(select(User).where(User.password_hash.is_not(None))):
             yield Credential(
@@ -67,8 +78,13 @@ def credentials():
                     principal_id=row.hub_id, purpose="peer API client", method="bearer",
                     direction="outbound", status="configured", tracking="available",
                 )
+            credential_id = security.handle("peer", row.api_token_hash)
+            event = generations.get(credential_id)
             yield Credential(
-                id=security.handle("peer", row.api_token_hash), principal_id=row.hub_id,
+                id=credential_id, principal_id=row.hub_id,
+                created_at=event.occurred_at if event else None,
+                created_by=event.principal_id if event else None,
+                rotated_at=event.occurred_at if event and event.kind == "credential_rotated" else None,
                 purpose="peer synchronization", method="bearer", direction="inbound",
                 status=row.status, tracking="available",
             )
@@ -84,11 +100,28 @@ def policies():
         predicate="Active enrolled peer authenticated for its own Hub ID", enforcement="enforced",
     )
 
-    yield PolicyDescription(
-        id="member", layer="policy and application", action="member access",
-        predicate="Existing grants depend on membership, ownership and handler filters",
-        enforcement="enforced",
-    )
+    member_actions = {
+        "session.read": "Authenticated account",
+        "hub.status.read": "Authenticated account",
+        "users.read": "Authenticated account, with member directory visibility filtered by the handler",
+        "groups.read": "Authenticated account, with group visibility filtered by the handler",
+        "hubs.read": "Authenticated account",
+        "devices.list": "Authenticated account, with device visibility filtered by the handler",
+        "registration_requests.read": "Authenticated account, with handler-level filtering",
+        "firmware.catalog.read": "Authenticated account",
+        "firmware.deploy.flash.read": "Authenticated account, subject to firmware availability",
+        "groups.create": "Authenticated member",
+        "device.read": "Member is the direct owner or a member of the owning group",
+        "device.member_reference.read": "Member is the direct owner or a member of the owning group",
+        "device.registration.request": "Proposed owner is the member or an editable group",
+        "device.metadata.update": "Member owns the device and can manage its current owner",
+        "device.ownership.update": "Member can manage the current owner and the proposed owner is self or editable group",
+    }
+    for action, predicate in member_actions.items():
+        yield PolicyDescription(
+            id=f"member/{action}", layer="policy and application", action=action,
+            predicate=predicate, enforcement="enforced",
+        )
 
 
 def bindings():

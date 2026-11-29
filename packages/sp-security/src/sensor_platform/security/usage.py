@@ -144,7 +144,7 @@ class UsageCollector:
         self.store = store
         self.audit = audit
         self.interval = interval
-        self.queue: Queue[Use | Failure] = Queue(maxsize=capacity)
+        self.queue: Queue[Use | Failure | AuditEvent] = Queue(maxsize=capacity)
         self.stopped = Event()
         self.thread: Thread | None = None
         self.last_flush: datetime | None = None
@@ -152,7 +152,7 @@ class UsageCollector:
         self.dropped = 0
         self.storage_unavailable = False
 
-    def submit(self, event: Use | Failure) -> None:
+    def submit(self, event: Use | Failure | AuditEvent) -> None:
         try:
             self.queue.put_nowait(event)
         except Full:
@@ -169,7 +169,7 @@ class UsageCollector:
         if self.thread is not None:
             self.thread.join(timeout=5)
 
-    def _drain(self) -> tuple[Use | Failure, ...]:
+    def _drain(self) -> tuple[Use | Failure | AuditEvent, ...]:
         drained = []
         for _ in range(self.queue.maxsize):
             try:
@@ -198,8 +198,9 @@ class UsageCollector:
                     self.loss_observed = True
                     self.dropped += len(events)
             if self.audit is not None:
+                audits = tuple(event for event in drained if isinstance(event, AuditEvent))
                 try:
-                    self.audit.append(tuple(
+                    self.audit.append(audits + tuple(
                         AuditEvent(
                             occurred_at=received, kind="authorization" if status == 403 else "authentication",
                             outcome="denied", count=count,
@@ -208,8 +209,8 @@ class UsageCollector:
                     ), received)
                 except SQLAlchemyError:
                     self.storage_unavailable = True
-                    if failures:
+                    if failures or audits:
                         self.loss_observed = True
-                        self.dropped += sum(failures.values())
+                        self.dropped += sum(failures.values()) + len(audits)
             if stopping:
                 return

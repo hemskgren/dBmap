@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-MAX_SNAPSHOT_ROWS = 25_000
+MAX_SNAPSHOT_ROWS = 50_000
 
 
 class Snapshots:
