@@ -9,6 +9,14 @@ allow if {
 	input.subject.role == "admin"
 }
 
+# Names the Security read action. Administrator access is unchanged.
+allow if {
+	input.subject.authenticated == true
+	input.subject.role == "admin"
+	input.action == "security.read"
+	input.resource.type == "security"
+}
+
 allow if {
 	input.subject.authenticated == true
 	input.action in {

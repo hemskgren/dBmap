@@ -50,7 +50,7 @@ def _verify_password(password: str, encoded: str) -> bool:
         return False
 
 
-def bootstrap_accounts(db: Session) -> None:
+def bootstrap_accounts(db: Session, principal_ids: dict[str, str] | None = None) -> None:
     configured = [
         (
             settings.bootstrap_admin_username,
@@ -84,11 +84,15 @@ def bootstrap_accounts(db: Session) -> None:
     for username, password, display_name, role in configured:
         user = db.scalar(select(User).where(User.username == username))
         if user is None:
+            pinned = (principal_ids or {}).get(username)
+            if pinned is not None and db.get(User, pinned) is not None:
+                pinned = None
             user = User(
                 username=username,
                 display_name=display_name,
                 password_hash=_password_hash(password),
                 role=role,
+                **({"user_id": pinned} if pinned else {}),
             )
             db.add(user)
             db.flush()

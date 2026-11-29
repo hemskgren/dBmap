@@ -10,6 +10,15 @@ allow if {
 	input.subject.role == "admin"
 }
 
+# Names the Security read action. Administrator access is unchanged: the rule
+# above already allows every authenticated admin action, and viewers are not listed.
+allow if {
+	input.subject.authenticated == true
+	input.subject.role == "admin"
+	input.action == "security.read"
+	input.resource.type == "security"
+}
+
 # Local viewers can read shared status, device details, and the internal user directory.
 allow if {
 	input.subject.authenticated == true

@@ -3,6 +3,21 @@ package regional.authz_test
 import rego.v1
 import data.regional.authz
 
+test_security_read_is_administrator_only if {
+	authz.allow with input as {
+		"subject": {"id": "admin-1", "role": "admin", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "security.read",
+		"resource": {"type": "security"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "security.read",
+		"resource": {"type": "security"},
+		"context": {},
+	}
+}
+
 test_admin_can_enroll_hubs if {
 	authz.allow with input as {
 		"subject": {"id": "admin-1", "role": "admin", "authenticated": true, "groups": [], "editable_groups": []},

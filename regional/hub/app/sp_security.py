@@ -24,6 +24,8 @@ security = SecurityHost(engine)
 
 
 def track(source: str, reference: str) -> None:
+    if security.attribute_reference(source, reference):
+        return
     authorize_current(security.handle(source, reference))
 
 
@@ -32,6 +34,8 @@ def outbound_reference(hub_id: str, token: str) -> str:
 
 
 def track_outbound(hub_id: str, token: str) -> None:
+    if security.submit_use(hub_id, token):
+        return
     credential = security.handle("outbound peer", outbound_reference(hub_id, token))
     if credential is not None:
         security.collector.submit(Use(credential, None))
@@ -75,11 +79,22 @@ def credentials():
             prefix = row.hub_id.upper().replace("-", "_")
             token = os.getenv(f"{prefix}_API_TOKEN", "")
             if token and os.getenv(f"{prefix}_API_URL"):
-                yield Credential(
-                    id=security.handle("outbound peer", outbound_reference(row.hub_id, token)),
-                    principal_id=row.hub_id, purpose="peer API client", method="bearer",
-                    direction="outbound", status="configured", tracking="available",
-                )
+                credential, handled = security.resolve(row.hub_id, token)
+                if handled and credential is not None:
+                    state = security.binding_states.get(credential.id, "unavailable")
+                    yield Credential(
+                        id=credential.id, principal_id=row.hub_id, purpose=credential.purpose,
+                        method=credential.method, direction=credential.direction,
+                        generation=credential.generation, epoch=credential.epoch,
+                        binding_state=state, correlation="unverified", status="configured",
+                        tracking="available" if state in {"established", "initialized"} else "unavailable",
+                    )
+                else:
+                    yield Credential(
+                        id=security.handle("outbound peer", outbound_reference(row.hub_id, token)),
+                        principal_id=row.hub_id, purpose="peer API client", method="bearer",
+                        direction="outbound", status="configured", tracking="available",
+                    )
             credential_id = security.handle("peer", row.api_token_hash)
             event = generations.get(credential_id)
             yield Credential(
@@ -96,6 +111,10 @@ def policies():
     yield PolicyDescription(
         id="admin", layer="policy", action="*", predicate="Authenticated administrator",
         enforcement="enforced",
+    )
+    yield PolicyDescription(
+        id="admin/security.read", layer="policy", action="security.read",
+        predicate="Authenticated administrator", enforcement="enforced",
     )
     yield PolicyDescription(
         id="peer-sync", layer="application", action="peer synchronization",
@@ -147,7 +166,7 @@ def conditions():
 def policy_revision():
     return read_policy_revision(
         settings.opa_decision_url, settings.opa_ca_file, settings.opa_timeout_s,
-        "regional.authz", "045de4101a4e4cbfc32d860b9a034d9f12810d4805b4e2030ee31a1cfab5dcfa",
+        "regional.authz", "a054f183365b2f18d9edbb589d76197391474c9746afaa8a7725796737d8ef45",
     )
 
 

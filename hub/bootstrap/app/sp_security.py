@@ -31,17 +31,26 @@ def local_outbound():
     global outbound_available
     path = os.getenv("SP_SECURITY_OUTBOUND_SOCKET", "")
     token = settings.regional_hub_token
-    credential_id = security.handle("outbound-regional", token) if token else None
-    if not path or credential_id is None:
+    handled = False
+    credential_id = None
+    if token:
+        _credential, handled = security.resolve("outbound-regional", token)
+        if not handled:
+            credential_id = security.handle("outbound-regional", token)
+    if not path or not token or (not handled and credential_id is None):
         yield
         return
     from contextlib import ExitStack
 
     with ExitStack() as stack:
         try:
-            stack.enter_context(outbound_receiver(
-                path, token, lambda: security.collector.submit(Use(credential_id, None)),
-            ))
+            def accepted():
+                if security.submit_use("outbound-regional", token):
+                    return
+                if credential_id is not None:
+                    security.collector.submit(Use(credential_id, None))
+
+            stack.enter_context(outbound_receiver(path, token, accepted))
         except OSError:
             security.collector.loss_observed = True
         else:
@@ -63,6 +72,8 @@ def configured_credentials():
 
 
 def track(source: str, reference: str) -> None:
+    if security.attribute_reference(source, reference):
+        return
     authorize_current(security.handle(source, reference))
 
 
@@ -95,21 +106,51 @@ def principals():
             yield Principal(id=node.node_id, kind="device", label=node.node_id, status=node.lifecycle_state)
 
 
+def _configured_credential(principal: str, secret: str, **fields) -> Credential | None:
+    credential, handled = security.resolve(principal, secret)
+    if not handled or credential is None:
+        return None
+    state = security.binding_states.get(credential.id, "unavailable")
+    connected = fields.pop("connected", True)
+    attributable = state in {"established", "initialized"}
+    return Credential(
+        id=credential.id, principal_id=principal, purpose=credential.purpose,
+        method=credential.method, direction=credential.direction,
+        generation=credential.generation, epoch=credential.epoch,
+        binding_state=state, correlation="unverified",
+        tracking="available" if connected and attributable else "unavailable",
+        **fields,
+    )
+
+
 def credentials():
     generations = security.audit.generations()
     for principal, purpose, secret, active in configured_credentials():
+        configured = _configured_credential(
+            principal, secret, status="active" if active else "disabled",
+        )
+        if configured is not None:
+            yield configured
+            continue
         yield Credential(
             id=security.handle(principal, secret), principal_id=principal, purpose=purpose,
             method="bearer", direction="inbound", status="active" if active else "disabled",
             tracking="available",
         )
     if settings.regional_hub_token:
-        yield Credential(
-            id=security.handle("outbound-regional", settings.regional_hub_token),
-            principal_id="outbound-regional", purpose="peer synchronization",
-            method="bearer", direction="outbound", status="configured",
-            tracking="available" if outbound_available else "unavailable",
+        configured = _configured_credential(
+            "outbound-regional", settings.regional_hub_token, status="configured",
+            connected=outbound_available,
         )
+        if configured is not None:
+            yield configured
+        else:
+            yield Credential(
+                id=security.handle("outbound-regional", settings.regional_hub_token),
+                principal_id="outbound-regional", purpose="peer synchronization",
+                method="bearer", direction="outbound", status="configured",
+                tracking="available" if outbound_available else "unavailable",
+            )
     with SessionLocal() as db:
         for row in db.scalars(select(BootstrapToken)):
             credential_id = security.handle("bootstrap", row.token_hash)
@@ -142,6 +183,10 @@ def policies():
     yield PolicyDescription(
         id="admin", layer="policy", action="*", predicate="Authenticated administrator",
         enforcement="enforced",
+    )
+    yield PolicyDescription(
+        id="admin/security.read", layer="policy", action="security.read",
+        predicate="Authenticated administrator", enforcement="enforced",
     )
     yield PolicyDescription(
         id="device-firmware", layer="application", action="device firmware access",
@@ -199,7 +244,7 @@ def conditions():
 def policy_revision():
     return read_policy_revision(
         settings.opa_decision_url, settings.opa_ca_file, settings.opa_timeout_s,
-        "dbmap.authz", "ef6c2e9a476dec3dd1e9272560fa328b112c90759a94ee5fd23c91bbb0fbb2b3",
+        "dbmap.authz", "83e5b9e74bdaef386009938367ad4802c8603d5e2419d93f80a4d7a5fd1a6eef",
     )
 
 

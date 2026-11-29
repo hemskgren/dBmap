@@ -3,6 +3,24 @@ package dbmap.authz_test
 import rego.v1
 import data.dbmap.authz
 
+test_security_read_is_administrator_only if {
+	authz.allow with input as {
+		"subject": {"id": "local-admin", "role": "admin", "authenticated": true},
+		"action": "security.read",
+		"resource": {"type": "security"},
+		"context": {},
+	}
+	every role in ["viewer", "user", "regional_service"] {
+		subject := {"id": "local-viewer", "role": role, "authenticated": true}
+		not authz.allow with input as {
+			"subject": subject,
+			"action": "security.read",
+			"resource": {"type": "security"},
+			"context": {},
+		}
+	}
+}
+
 test_admin_can_perform_any_action if {
 	authz.allow with input as {
 		"subject": {"id": "local-admin", "role": "admin", "authenticated": true},
