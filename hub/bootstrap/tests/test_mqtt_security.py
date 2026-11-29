@@ -98,7 +98,7 @@ def test_ear_role_can_publish_observations_on_its_own_topic(monkeypatch) -> None
     )
 
 
-def test_node_lifecycle_suspends_and_restores_acls_without_changing_client(
+def test_node_lifecycle_suspends_and_restores_acls_and_client_access(
     monkeypatch,
 ) -> None:
     commands = []
@@ -115,6 +115,7 @@ def test_node_lifecycle_suspends_and_restores_acls_without_changing_client(
     suspended = next(body for body in commands if body["command"] == "modifyRole")
     assert suspended["rolename"] == "node-out-001"
     assert suspended["acls"] == []
+    assert commands[-1] == {"command": "disableClient", "username": "out-001"}
     assert all(
         body["command"] not in {"getClient", "modifyClient", "deleteClient"}
         for body in commands
@@ -125,6 +126,7 @@ def test_node_lifecycle_suspends_and_restores_acls_without_changing_client(
 
     restored = next(body for body in commands if body["command"] == "modifyRole")
     assert restored["rolename"] == "node-out-001"
+    assert commands[-1] == {"command": "enableClient", "username": "out-001"}
     assert {acl["topic"] for acl in restored["acls"]} == {
         "esp-output/local/out-001/hello",
         "esp-output/local/out-001/keepalive",
@@ -175,3 +177,18 @@ def test_hub_defaults_deny_and_scope_access_to_dbmap_topics(monkeypatch) -> None
         "$SYS/broker/uptime",
         "$SYS/broker/version",
     }
+
+
+def test_permanent_device_broker_cleanup_is_scoped_and_retryable(monkeypatch):
+    commands = []
+
+    def command(body):
+        commands.append(body)
+        return {"error": "Client not found" if body["command"] == "deleteClient" else "Role not found"}
+
+    monkeypatch.setattr(mqtt_security, "_command", command)
+    mqtt_security.remove_node_security("EAR-001")
+    assert commands == [
+        {"command": "deleteClient", "username": "ear-001"},
+        {"command": "deleteRole", "rolename": "node-ear-001"},
+    ]

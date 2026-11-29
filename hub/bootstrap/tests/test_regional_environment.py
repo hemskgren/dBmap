@@ -1,29 +1,12 @@
 import json
 import threading
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from queue import Empty
 from uuid import uuid4
 
 import pytest
-from app.config import settings
-
-settings.database_url = "sqlite:///" + str(
-    Path("/tmp/dbmap-bootstrap-weather-test.db")
-)
-settings.admin_token = "test-admin-token-weather-0123456789ab"
-settings.viewer_token = "test-viewer-token-weather-0123456789ab"
-settings.mqtt_enabled = False
-settings.mqtt_host = "127.0.0.1"
-settings.weather_enabled = True
-settings.weather_region_id = "local-01"
-settings.weather_region_latitude = 59.337926
-settings.weather_region_longitude = 18.076283
-settings.weather_cache_ttl_s = 900.0
-settings.weather_live_max_age_hours = 6.0
-settings.weather_forecast_base_url = "https://forecast.test/v1/forecast"
-settings.weather_archive_base_url = "https://archive.test/v1/archive"
 from app import policy, regional_environment
+from app.config import settings
 from app.db import SessionLocal, engine, init_db
 from app.main import create_app
 from app.models import Base, Node, RegionalEnvironmentalContext
@@ -40,6 +23,16 @@ def setup_module() -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_weather_state(monkeypatch):
+    monkeypatch.setattr(settings, "admin_token", "test-admin-token-weather-0123456789ab")
+    monkeypatch.setattr(settings, "viewer_token", "test-viewer-token-weather-0123456789ab")
+    monkeypatch.setattr(settings, "weather_enabled", True)
+    monkeypatch.setattr(settings, "weather_region_id", "local-01")
+    monkeypatch.setattr(settings, "weather_region_latitude", 59.337926)
+    monkeypatch.setattr(settings, "weather_region_longitude", 18.076283)
+    monkeypatch.setattr(settings, "weather_cache_ttl_s", 900.0)
+    monkeypatch.setattr(settings, "weather_live_max_age_hours", 6.0)
+    monkeypatch.setattr(settings, "weather_forecast_base_url", "https://forecast.test/v1/forecast")
+    monkeypatch.setattr(settings, "weather_archive_base_url", "https://archive.test/v1/archive")
     regional_environment.stop_weather_worker()
     with regional_environment._inflight_lock:
         regional_environment._inflight.clear()

@@ -175,3 +175,27 @@ def test_devices_summary_includes_chip_fields() -> None:
     )
     assert match["chip_mac"] == "11:22:33:44:55:66"
     assert match["chip_variant"] == "ESP32-D0WD (revision 1)"
+
+
+def test_registration_lookup_checks_reported_id_and_mac_without_device_detail(monkeypatch):
+    client = TestClient(create_app())
+    admin = {"Authorization": f"Bearer {settings.admin_token}"}
+    viewer = {"Authorization": f"Bearer {settings.viewer_token}"}
+    monkeypatch.setattr(settings, "regional_token", "test-registration-lookup")
+    regional = {"Authorization": "Bearer test-registration-lookup"}
+    legacy = client.post("/api/v1/nodes", headers=admin, json={"node_type": "ear"})
+    assert legacy.status_code == 200, legacy.text
+    legacy_id = legacy.json()["node_id"]
+    route = "/api/v1/nodes/by-chip-mac/025B1B92901C"
+    legacy_lookup = client.get(route, headers=regional, params={"reported_node_id": legacy_id})
+    assert legacy_lookup.status_code == 200, legacy_lookup.text
+    result = legacy_lookup.json()
+    assert result["by_mac"] is None
+    assert result["by_reported_id"]["node_id"] == legacy_id
+    assert "installation" not in result["by_reported_id"]
+    assert "observation_statistics" not in result["by_reported_id"]
+    assert client.get(route, headers=viewer, params={"reported_node_id": legacy_id}).status_code == 403
+    assert client.get(f"/api/v1/nodes/{legacy_id}", headers=regional).status_code == 403
+    assert client.get(route, headers=regional, params={"reported_node_id": "EAR-ABSENT"}).json() == {
+        "by_mac": None, "by_reported_id": None,
+    }

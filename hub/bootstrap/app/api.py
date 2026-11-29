@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import (
     APIRouter,
@@ -34,9 +34,9 @@ from app import (
     service,
 )
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, lock_device_writes
 from app.ids import timing_safe_eq
-from app.models import DesiredState, Node
+from app.models import DesiredState, Group, Node, User
 from app.mqtt_listener import get_broker_metrics, is_connected
 from app.mqtt_security import MqttSecurityError
 from app.pagination import (
@@ -68,6 +68,7 @@ from app.schemas import (
     HardwareRevisionBody,
     InstallationMetadataBody,
     LinkExternalIdentityBody,
+    ManagementSourceBody,
     NodeLifecycleBody,
     NodeView,
     ObservationCountView,
@@ -77,6 +78,10 @@ from app.schemas import (
     PaginationMeta,
     ProvisionRequest,
     ProvisionResponse,
+    RegionalAssignmentImport,
+    RegionalOwnerImport,
+    RegistrationChipView,
+    RegistrationIdentityView,
     UserListEnvelope,
     UserStatusBody,
     UserView,
@@ -103,6 +108,10 @@ def _authenticate(authorization: str | None) -> Principal:
     if authorization is not None:
         scheme, separator, token = authorization.partition(" ")
         if separator and scheme.lower() == "bearer":
+            if settings.regional_token and timing_safe_eq(token, settings.regional_token):
+                if settings.regional_inbound_configured():
+                    return Principal(subject_id="regional-service", role="regional_service")
+                raise HTTPException(status_code=401, detail="Regional service credential is disabled")
             if settings.admin_token and timing_safe_eq(token, settings.admin_token):
                 return Principal(subject_id="local-admin", role="admin")
             if settings.viewer_token and timing_safe_eq(token, settings.viewer_token):
@@ -154,6 +163,13 @@ def get_session(
     principal: Principal = Depends(require_policy("session.read", "session")),
 ) -> dict[str, str]:
     return {"role": principal.role}
+
+
+@router.get("/api/v1/regional/integration")
+def get_regional_integration(
+    principal: Principal = Depends(require_policy("regional.integration.read", "regional_integration")),
+) -> dict:
+    return {"hub_id": settings.hub_id, "principal": principal.subject_id}
 
 
 def _pagination_meta(result: PageResult) -> PaginationMeta:
@@ -239,6 +255,81 @@ def get_user(user_id: str, db: Session = Depends(get_db)) -> UserView:
         raise HTTPException(status_code=404, detail="unknown user") from None
 
 
+def _require_local_identity(identity: User | Group | None) -> None:
+    if identity is not None and identity.identity_source == "regional":
+        raise HTTPException(status_code=409, detail="Regional-managed identity is read-only")
+
+
+@router.post(
+    "/api/v1/identity-sync/owners",
+)
+def import_regional_owners(
+    body: RegionalOwnerImport,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_policy("identities.import_regional", "users")),
+) -> dict:
+    if principal.role == "regional_service" and (
+        body.clean or len(body.items) != 1 or body.items[0].status != "active"
+    ):
+        raise HTTPException(status_code=403, detail="Regional registration requires one active owner")
+    if body.regional_hub_id != settings.regional_hub_id:
+        raise HTTPException(status_code=409, detail="Regional identity source is not configured")
+    if not body.dry_run and db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
+    seen = set()
+    if body.clean:
+        for item in body.items:
+            key = (item.identity_type, str(item.identity_id))
+            if item.regional_hub_id != body.regional_hub_id or key in seen:
+                raise HTTPException(status_code=422, detail="invalid Regional owner inventory")
+            seen.add(key)
+        return identity_service.clean_regional_owners(
+            db, body.regional_hub_id, seen, dry_run=body.dry_run,
+        )
+    changes = []
+    counts = {"created": 0, "updated": 0, "unchanged": 0}
+    for item in body.items:
+        if item.regional_hub_id != body.regional_hub_id:
+            raise HTTPException(status_code=422, detail="owner source does not match the batch")
+        identity_id = str(item.identity_id)
+        key = (item.identity_type, identity_id)
+        if key in seen:
+            raise HTTPException(status_code=422, detail="duplicate owner identity")
+        seen.add(key)
+        model, name_field = (User, "display_name") if item.identity_type == "user" else (Group, "name")
+        existing = db.get(model, identity_id)
+        if existing is None:
+            changes.append((model(**{
+                ("user_id" if model is User else "group_id"): identity_id,
+                "identity_source": "regional", "regional_hub_id": body.regional_hub_id,
+            }), name_field, item))
+            counts["created"] += 1
+        elif existing.identity_source != "regional" or existing.regional_hub_id != body.regional_hub_id:
+            raise HTTPException(status_code=409, detail=f"Identity conflict for {item.identity_type} {identity_id}")
+        elif getattr(existing, name_field) == item.display_name and existing.status == item.status:
+            counts["unchanged"] += 1
+        else:
+            changes.append((existing, name_field, item))
+            counts["updated"] += 1
+    if not body.dry_run:
+        for record, field, item in changes:
+            setattr(record, field, item.display_name)
+            record.status = item.status
+            db.add(record)
+        db.commit()
+    return {"dry_run": body.dry_run, **counts}
+
+
+@router.post(
+    "/api/v1/identity-sync/assignments",
+    dependencies=[Depends(require_policy("ownership.import_regional", "nodes"))],
+)
+def import_regional_assignments(body: RegionalAssignmentImport, db: Session = Depends(get_db)) -> dict:
+    if body.hub_id != settings.hub_id or body.regional_hub_id != settings.regional_hub_id:
+        raise HTTPException(status_code=409, detail="Ownership inventory belongs to another Hub.")
+    return ownership_service.import_regional_assignments(db, body)
+
+
 @router.put(
     "/api/v1/users/{user_id}/status",
     response_model=UserView,
@@ -247,6 +338,7 @@ def get_user(user_id: str, db: Session = Depends(get_db)) -> UserView:
 def put_user_status(
     user_id: str, body: UserStatusBody, db: Session = Depends(get_db)
 ) -> UserView:
+    _require_local_identity(db.get(User, user_id))
     try:
         return identity_service.set_user_status(db, user_id, body.status)
     except identity_service.UserNotFound:
@@ -263,6 +355,7 @@ def link_user_identity(
     body: LinkExternalIdentityBody,
     db: Session = Depends(get_db),
 ) -> UserView:
+    _require_local_identity(db.get(User, user_id))
     try:
         return identity_service.link_github_identity(db, user_id, body.provider_subject)
     except identity_service.UserNotFound:
@@ -284,6 +377,7 @@ def put_identity_status(
     body: UserStatusBody,
     db: Session = Depends(get_db),
 ) -> UserView:
+    _require_local_identity(db.get(User, user_id))
     try:
         return identity_service.set_identity_status(
             db, user_id, identity_id, body.status
@@ -368,6 +462,7 @@ def put_group_member(
     body: GroupMemberBody,
     db: Session = Depends(get_db),
 ) -> GroupView:
+    _require_local_identity(db.get(Group, group_id))
     try:
         return group_service.set_member_role(db, group_id, user_id, body.role)
     except group_service.GroupNotFound:
@@ -390,6 +485,7 @@ def put_group_member(
 def delete_group_member(
     group_id: str, user_id: str, db: Session = Depends(get_db)
 ) -> GroupView:
+    _require_local_identity(db.get(Group, group_id))
     try:
         return group_service.remove_member(db, group_id, user_id)
     except group_service.GroupNotFound:
@@ -410,6 +506,7 @@ def put_group_status(
     body: GroupStatusBody,
     db: Session = Depends(get_db),
 ) -> GroupView:
+    _require_local_identity(db.get(Group, group_id))
     try:
         return group_service.set_group_status(db, group_id, body.status)
     except group_service.GroupNotFound:
@@ -426,6 +523,8 @@ def list_devices(db: Session = Depends(get_db)) -> list[DeviceSummaryView]:
     return [
         DeviceSummaryView(
             node_id=node.node_id,
+            management_source=node.management_source,
+            regional_hub_id=node.regional_hub_id,
             node_type=node.node_type,
             hardware_revision=node.hardware_revision,
             chip_mac=node.chip_mac,
@@ -914,6 +1013,8 @@ def get_hub_status(db: Session = Depends(get_db)) -> dict:
     return {
         "mode": "Local Hub",
         "hub_id": settings.hub_id,
+        "regional_hub_id": settings.regional_hub_id or None,
+        "regional_integration": settings.regional_integration_status(),
         "addresses": {
             "local_hub_url": settings.local_hub_url(),
             "external_hub_url": settings.public_hub_url.strip().rstrip("/") or None,
@@ -1092,13 +1193,36 @@ def _hub_components(mqtt_status: str, edge: dict[str, str]) -> list[dict]:
 @router.post(
     "/api/v1/nodes",
     response_model=CreateNodeResponse,
-    dependencies=[Depends(require_policy("nodes.create", "nodes"))],
 )
 def create_node(
     body: CreateNodeRequest,
+    response: Response,
     idempotency_key: UUID | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_policy("nodes.create", "nodes")),
 ) -> CreateNodeResponse:
+    response.headers["Cache-Control"] = "no-store"
+    regional_hub_id = None
+    registration_key = str(idempotency_key) if idempotency_key else None
+    if principal.role == "regional_service":
+        if (
+            not settings.regional_hub_id or idempotency_key is None or not body.chip_mac
+            or body.simulated or body.management_source != "regional" or not body.owner_type
+            or body.replace_existing_chip_mac != bool(body.replaces_node_id)
+        ):
+            raise HTTPException(status_code=422, detail="invalid Regional device registration")
+        regional_hub_id = settings.regional_hub_id
+        registration_key = str(uuid5(NAMESPACE_URL, f"dbmap:{regional_hub_id}:{idempotency_key}"))
+        if db.get_bind().dialect.name == "sqlite":
+            db.execute(text("BEGIN IMMEDIATE"))
+        owner = db.get(User if body.owner_type == "user" else Group, body.owner_id)
+        if (
+            owner is None or owner.identity_source != "regional" or owner.status != "active"
+            or owner.regional_hub_id != regional_hub_id
+        ):
+            raise HTTPException(status_code=409, detail="active Regional owner required")
+    elif body.management_source != "local" or body.replaces_node_id is not None:
+        raise HTTPException(status_code=422, detail="standalone registration creates Local-managed devices")
     try:
         if body.firmware_id:
             entry = firmware_catalog.get_entry(
@@ -1127,7 +1251,7 @@ def create_node(
                 )
             body.desired_firmware_version = metadata["firmware_version"]
         return service.create_node(
-            db, body, str(idempotency_key) if idempotency_key else None
+            db, body, registration_key, regional_hub_id=regional_hub_id,
         )
     except firmware_catalog.FirmwareNotFound:
         raise HTTPException(
@@ -1145,6 +1269,20 @@ def create_node(
             status_code=409, detail="disabled owners cannot own devices"
         ) from None
     except service.DuplicateRegistration as exc:
+        if regional_hub_id:
+            node = db.get(Node, exc.node_id)
+            owner = ownership_service.get_current_owner(db, exc.node_id)
+            if (
+                node is None or node.regional_hub_id != regional_hub_id or node.management_source != "regional"
+                or node.lifecycle_state != "active" or node.node_type != body.node_type
+                or node.chip_mac != body.chip_mac or not owner or owner[:2] != (body.owner_type, body.owner_id)
+            ):
+                raise HTTPException(status_code=409, detail="Regional registration no longer matches this attempt") from None
+            try:
+                token = service.rotate_pending_bootstrap_token(db, exc.node_id)
+            except service.BootstrapTokenRotationUnavailable as error:
+                raise HTTPException(status_code=409, detail=str(error)) from None
+            return CreateNodeResponse(node_id=exc.node_id, bootstrap_token=token, provisioning_state="pending")
         raise HTTPException(
             status_code=409,
             detail=f"registration already completed for this attempt as {exc.node_id}; bootstrap token cannot be recovered",
@@ -1180,12 +1318,26 @@ def list_nodes(db: Session = Depends(get_db)) -> list[NodeView]:
 
 @router.get(
     "/api/v1/nodes/by-chip-mac/{chip_mac}",
-    response_model=NodeView,
-    dependencies=[Depends(require_policy("nodes.read_detail", "nodes"))],
+    response_model=NodeView | RegistrationChipView | RegistrationIdentityView,
 )
-def get_node_by_chip_mac(chip_mac: str, db: Session = Depends(get_db)) -> NodeView:
+def get_node_by_chip_mac(
+    chip_mac: str,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_policy("nodes.lookup_chip", "nodes")),
+    reported_node_id: str | None = Query(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$"),
+) -> NodeView | RegistrationChipView | RegistrationIdentityView:
+    if reported_node_id is not None:
+        if principal.role not in {"admin", "regional_service"}:
+            raise HTTPException(status_code=403, detail="access denied by policy")
+        try:
+            return service.lookup_registration_identity(db, chip_mac, reported_node_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
     try:
-        return service.get_node_by_chip_mac(db, chip_mac)
+        device = service.get_node_by_chip_mac(db, chip_mac)
+        if principal.role == "regional_service":
+            return RegistrationChipView.model_validate(device, from_attributes=True)
+        return device
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except KeyError:
@@ -1202,6 +1354,26 @@ def get_node(node_id: str, db: Session = Depends(get_db)) -> NodeView:
         return service.get_node(db, node_id)
     except KeyError:
         raise HTTPException(status_code=404, detail="unknown node") from None
+
+
+@router.delete(
+    "/api/v1/nodes/{node_id}",
+    status_code=204,
+    dependencies=[Depends(require_policy("nodes.delete", "nodes"))],
+)
+def delete_node(node_id: str, db: Session = Depends(get_db)) -> Response:
+    try:
+        service.delete_node(db, node_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="unknown node") from None
+    except service.DeviceMustBeDeactivated:
+        raise HTTPException(status_code=409, detail={
+            "code": "device_must_be_deactivated",
+            "message": "Deactivate the device before deleting it.",
+        }) from None
+    except MqttSecurityError as exc:
+        raise HTTPException(status_code=503, detail="Could not remove device broker credentials. Retry deletion.") from exc
+    return Response(status_code=204)
 
 
 @router.get(
@@ -1271,6 +1443,8 @@ def put_node_ownership(
 ) -> DeviceOwnershipView:
     try:
         return ownership_service.set_owner(db, node_id, body.owner_type, body.owner_id)
+    except ownership_service.RegionalOwnershipConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     except ownership_service.OwnershipTargetNotFound:
         raise HTTPException(status_code=404, detail="unknown node or owner") from None
     except ownership_service.InactiveOwner:
@@ -1293,6 +1467,29 @@ def put_desired(
         raise HTTPException(status_code=404, detail="unknown node") from None
     except service.DesiredFirmwareInconsistent as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@router.put(
+    "/api/v1/nodes/{node_id}/management-source",
+    response_model=NodeView,
+    dependencies=[Depends(require_policy("nodes.update_management_source", "nodes"))],
+)
+def put_node_management_source(
+    node_id: str, body: ManagementSourceBody, db: Session = Depends(get_db),
+) -> NodeView:
+    lock_device_writes(db)
+    node = db.get(Node, node_id.upper())
+    if node is None:
+        raise HTTPException(status_code=404, detail="unknown node")
+    if body.management_source == "regional" and not settings.regional_hub_id:
+        raise HTTPException(status_code=409, detail="Regional Hub identity is not configured")
+    if (body.management_source == "regional" and node.regional_hub_id
+            and node.regional_hub_id != settings.regional_hub_id):
+        raise HTTPException(status_code=409, detail="Device is associated with another Regional Hub")
+    node.management_source = body.management_source
+    node.regional_hub_id = settings.regional_hub_id if body.management_source == "regional" else None
+    db.commit()
+    return service.get_node(db, node_id)
 
 
 @router.put(

@@ -444,3 +444,75 @@ latest diagnostic snapshot and Device page. The new fields have no device
 diagnostic event, connectivity sample, health assessment, or Observation
 persistence rule. See [EAR runtime diagnostic snapshot](protocol.md#ear-runtime-diagnostic-snapshot)
 for field and publish outcome semantics.
+
+
+## Device observation statistics
+
+The Local Hub device detail endpoint (`GET /api/v1/nodes/{node_id}`) exposes
+`created_at`, `first_installation_completed_at`, and
+`installation_updated_at`. Creation uses the registered node's timestamp.
+The first installation timestamp is populated for new installations. For
+older installations whose first completion was unrecorded, it stays null.
+The existing installation update time is preserved.
+
+Ear details include `observation_statistics` with UTC `started_at` and
+`updated_at`, `hub_measured` and `device_reported` lifetime counters, and
+`aggregations`. A null counter group means that source has supplied no usable
+samples. A populated group with zero counters represents an observed zero.
+Empty aggregation slots are omitted. The two resolutions overlap and should
+be compared separately.
+
+- Hub measurements count broker deliveries on the registered Ear's
+  observation topic. The broker's per-device topic ACL supplies attribution.
+  The Hub cannot see attempts the broker rejected before delivery. Received
+  messages are classified as accepted report rows, rejected validation or
+  retained deliveries, or duplicate report deliveries. Duplicates use the
+  existing ingest identity and retained-row check. These are message counts,
+  not distinct observation lifecycles.
+- Ear device measurements reuse the Sensor Platform health/keepalive payload
+  and the Audio Engine observation manager diagnostics. `created` counts
+  allocated observation episodes, including pending candidates that were
+  subsequently allocated. `published` counts accepted START, PERIODIC, and
+  END publish calls. `publish_failures` counts failed publish attempts,
+  including pre-MQTT failures such as disconnected attempts. Retries can
+  contribute more than one attempt. Neither result confirms Hub persistence.
+  Raw Audio Engine jobs, Candidate Engine candidates, queue high-water marks
+  and evidence-drop counters are different units and are not added to these
+  totals. Legacy firmware and builds without this diagnostic path have no
+  device-reported statistics.
+- The first valid device report and a recognized new boot contribute their
+  current cumulative values. Later reports contribute deltas. The last
+  snapshot sequence, boot marker, and raw counters are saved with the totals
+  in the same transaction. Duplicate and older snapshots are ignored.
+  Recent retired boot markers are remembered in a fixed window. For older
+  markers the Hub estimates boot time from arrival and reported uptime.
+  Device counters are approximate, and unreported increments can be lost on
+  restart. Device deltas are assigned to the bucket in which the report
+  arrives. Saturating counters stay at their ceiling, and the wrapping
+  allocation counter supports uint32 rollover.
+
+The Hub replaces fixed UTC ring slots in SQLite. It writes a maximum of 48
+hourly buckets and 30 daily buckets per reporting device plus a lifetime row.
+The two buckets are upserted together. Accepted-message statistics share the
+observation ingest transaction. The device snapshot shares the existing
+reported-state transaction. There is no per-observation statistics table
+insert or additional retention worker. Observation TTL and selective
+observation deletion leave these counters intact. The existing full
+`wipe-device-data` operation includes the device statistics tables.
+
+Incremental SQLite file measurements for fully populated synthetic rings
+with representative integer counts and a 300-byte baseline follow. This
+includes table and primary-key index pages and excludes observation payloads
+and transient SQLite journals.
+
+| Devices | Maximum statistic rows | Estimated additional file size |
+| ---: | ---: | ---: |
+| 10 | 790 | 72 KiB |
+| 100 | 7,900 | 648 KiB |
+| 1,000 | 79,000 | 6.44 MiB |
+
+Firmware adds one RAM-only random uint32 marker and one uint32 per diagnostic
+snapshot copy. A normal existing diagnostic report adds up to 25 JSON bytes
+and one cJSON number. When there is no other diagnostic object the Ear adds a
+compact object with the existing sequence and only the accounting counters.
+The existing health cadence, counter updates, and MQTT topics are unchanged.

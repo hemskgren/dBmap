@@ -115,6 +115,12 @@ Open `https://hub.local:${DBMAP_HTTPS_PORT:-8443}${DBMAP_PUBLIC_BASE_PATH:-}/` w
 
 Viewer is read-mostly; admin can register devices and change lifecycle. The browser is not the security boundary — the API checks the token.
 
+To permanently remove one Local Hub device, open **Devices → Show device** as an
+administrator. Select **Deactivate device** first, then **Delete device** and
+confirm. Deletion removes the device credentials, installation, monitoring
+history, and observation statistics. Recorded observations retain the original
+device ID. The same MAC can register again under a new ID.
+
 Installation coordinates (WGS84) are Hub-side metadata, not firmware-reported:
 
 ```bash

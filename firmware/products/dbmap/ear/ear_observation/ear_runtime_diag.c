@@ -82,7 +82,7 @@ void ear_runtime_diag_attach(cJSON *state, const ear_runtime_snapshot_t *snapsho
         }
         cJSON_AddNumberToObject(diag, s_fields[i].key, snapshot->values[i]);
     }
-    if (diag == NULL) {
+    if (diag == NULL && snapshot->boot_id == 0u) {
         return;
     }
 
@@ -93,8 +93,10 @@ void ear_runtime_diag_attach(cJSON *state, const ear_runtime_snapshot_t *snapsho
         return;
     }
     if (!stage_number(extension, "ear_p8", 1)
-        || (snapshot->sequence != 0u
-            && !stage_number(extension, "ear_p8_seq", snapshot->sequence))) {
+        || ((snapshot->sequence != 0u || snapshot->boot_id != 0u)
+            && !stage_number(extension, "ear_p8_seq", snapshot->sequence))
+        || (snapshot->boot_id != 0u
+            && !stage_number(extension, "ear_p8_boot", snapshot->boot_id))) {
         cJSON_Delete(extension);
         return;
     }
@@ -102,10 +104,22 @@ void ear_runtime_diag_attach(cJSON *state, const ear_runtime_snapshot_t *snapsho
         if (s_fields[i].legacy || snapshot->values[i] == 0u) {
             continue;
         }
+        /* On a clean report with no other diagnostics, attach only the
+         * fields the Hub needs for observation accounting. */
+        if (diag == NULL && i != EAR_RUNTIME_om_promote_commit_bound
+            && i != EAR_RUNTIME_ear_p8_saturated
+            && (i < EAR_RUNTIME_obs_start_publish_accepted || i > EAR_RUNTIME_obs_end_pre_mqtt_fail)) {
+            continue;
+        }
         if (!stage_number(extension, s_fields[i].key, snapshot->values[i])) {
             cJSON_Delete(extension);
             return;
         }
+    }
+
+    if (diag == NULL) {
+        cJSON_AddItemToObjectCS(state, "diag", extension);
+        return;
     }
 
     /* Move the staged nodes without allocating or replacing the base diag. */

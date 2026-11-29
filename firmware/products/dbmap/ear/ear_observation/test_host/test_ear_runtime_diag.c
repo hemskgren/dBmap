@@ -105,6 +105,20 @@ static void test_serialization(void)
     ear_runtime_diag_attach(state, &snapshot);
     assert(cJSON_GetObjectItem(state, "diag") == NULL);
 
+    cJSON *quiet_state = cJSON_CreateObject();
+    ear_runtime_snapshot_t quiet = {.boot_id = 123, .valid = true};
+    quiet.values[EAR_RUNTIME_ce_created] = 3u;
+    quiet.values[EAR_RUNTIME_om_promote_commit_bound] = 2u;
+    ear_runtime_diag_attach(quiet_state, &quiet);
+    cJSON *quiet_diag = cJSON_GetObjectItem(quiet_state, "diag");
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItem(quiet_diag, "ear_p8")) == 1);
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItem(quiet_diag, "ear_p8_boot")) == 123);
+    assert(cJSON_IsNumber(cJSON_GetObjectItem(quiet_diag, "ear_p8_seq")));
+    assert(cJSON_GetObjectItem(quiet_diag, "ce_created") == NULL);
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItem(quiet_diag, "om_promote_commit_bound")) == 2);
+    assert(cJSON_GetObjectItem(quiet_diag, "obs_start_publish_accepted") == NULL);
+    cJSON_Delete(quiet_state);
+
     snapshot.values[EAR_RUNTIME_ce_create_dropped_full] = 5u;
     ear_runtime_diag_attach(state, &snapshot);
     cJSON *diag = cJSON_GetObjectItem(state, "diag");

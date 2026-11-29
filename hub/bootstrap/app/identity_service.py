@@ -1,8 +1,8 @@
-from sqlalchemy import select
+from sqlalchemy import MetaData, Table, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import ExternalIdentity, User
+from app.models import ExternalIdentity, Group, User
 from app.pagination import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -33,6 +33,8 @@ def _user_view(user: User) -> UserView:
     )
     return UserView(
         user_id=user.user_id,
+        identity_source=user.identity_source,
+        regional_hub_id=user.regional_hub_id,
         display_name=user.display_name,
         status=user.status,
         created_at=user.created_at,
@@ -165,3 +167,61 @@ def set_identity_status(
     identity.status = status
     db.commit()
     return _user_view(user)
+
+def clean_regional_owners(
+    db: Session, hub_id: str, inventory: set[tuple[str, str]], *, dry_run: bool,
+) -> dict:
+    """Select unreferenced identities under the caller's transaction."""
+    connection = db.connection()
+    inspector = inspect(connection)
+    tables = MetaData()
+    dependencies = {"users": [], "groups": []}
+    for name in inspector.get_table_names():
+        for fk in inspector.get_foreign_keys(name):
+            target = fk["referred_table"]
+            if target in dependencies:
+                table = Table(name, tables, autoload_with=connection, resolve_fks=False)
+                dependencies[target].extend(
+                    (table, table.c[column]) for column in fk["constrained_columns"]
+                )
+    retained, removals = [], []
+    for kind, model, pk, name in (
+        ("user", User, User.user_id, User.display_name),
+        ("group", Group, Group.group_id, Group.name),
+    ):
+        records = db.execute(
+            select(model, pk, name).where(
+                model.identity_source == "regional", model.regional_hub_id == hub_id,
+            ).order_by(pk)
+        )
+        for record, identity_id, display_name in records:
+            entry = {"identity_type": kind, "identity_id": identity_id, "display_name": display_name}
+            reasons = []
+            if (kind, identity_id) in inventory:
+                reasons.append("Required by Regional device ownership")
+            for table, column in dependencies[model.__tablename__]:
+                matches = select(1).select_from(table).where(column == identity_id)
+                if table.name == "device_ownership":
+                    for predicate, reason in (
+                        (
+                            table.c.valid_to.is_(None) & table.c.superseded_by_regional_assignment_id.is_(None),
+                            "Current Local device ownership",
+                        ),
+                        (
+                            table.c.valid_to.is_not(None) | table.c.superseded_by_regional_assignment_id.is_not(None),
+                            "Local device assignment history",
+                        ),
+                    ):
+                        if db.scalar(matches.where(predicate).limit(1)):
+                            reasons.append(reason)
+                elif db.scalar(matches.limit(1)):
+                    reasons.append(f"Local references in {table.name}")
+            if reasons:
+                retained.append({**entry, "reasons": reasons})
+            else:
+                removals.append(entry)
+                if not dry_run:
+                    db.delete(record)
+    if not dry_run:
+        db.commit()
+    return {"dry_run": dry_run, "removals": removals, "retained": retained}

@@ -1749,6 +1749,38 @@ paths:
         - Hub
       security:
         - bearerAuth: []
+  /api/v1/nodes/{node_id}/management-source:
+    put:
+      summary: Set publication eligibility as a Local Hub administrator
+      operationId: setManagementSource
+      parameters:
+        - name: node_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [management_source]
+              properties:
+                management_source:
+                  type: string
+                  enum: [local, regional]
+      responses:
+        "200":
+          description: Updated device
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeView"
+        "403":
+          description: Local administrator access required
+        "409":
+          description: Regional Hub identity unavailable or mismatched
   /api/v1/nodes:
     post:
       summary: Register a node
@@ -1862,13 +1894,26 @@ paths:
           schema:
             type: string
             title: Chip Mac
+        - name: reported_node_id
+          in: query
+          required: false
+          description: >-
+            Return scoped registration matches for the physical MAC and reported ID.
+            Available to Local administrators and the Regional service identity.
+            A successful lookup returns null for each missing match.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
       responses:
         "200":
           description: Successful Response
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/NodeView"
+                oneOf:
+                  - $ref: "#/components/schemas/NodeView"
+                  - $ref: "#/components/schemas/RegistrationChipView"
+                  - $ref: "#/components/schemas/RegistrationIdentityView"
         "422":
           description: Request body or query failed validation.
           content:
@@ -1945,6 +1990,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
+      tags:
+        - Nodes
+      security:
+        - bearerAuth: []
+    delete:
+      summary: Permanently delete a deactivated Local Hub device
+      operationId: deleteNode
+      description: >-
+        Admin only. Removes device credentials, installation and operational history,
+        including observation statistics. Recorded observations retain their original device ID.
+        The physical MAC address becomes available for registration under a new device ID.
+      parameters:
+        - name: node_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Device deleted.
+        "401":
+          description: Missing or invalid Local bearer token.
+        "403":
+          description: OPA denied the action.
+        "404":
+          description: Unknown device.
+        "409":
+          description: Deactivate the device before deleting it.
+          content:
+            application/json:
+              example:
+                detail:
+                  code: device_must_be_deactivated
+                  message: Deactivate the device before deleting it.
+        "503":
+          description: OPA or the MQTT credential service is unavailable.
       tags:
         - Nodes
       security:
@@ -2060,6 +2141,87 @@ paths:
       description: Allowed only while the node is still pending. The previous unused token is invalidated.
       security:
         - bearerAuth: []
+  /api/v1/identity-sync/assignments:
+    post:
+      summary: Import authoritative Regional device ownership history
+      operationId: importRegionalAssignments
+      description: >-
+        Local administrator only. Validates Hub and device bindings and applies
+        each history atomically. Dry run uses the same reconciliation without
+        persisting the proposed identities, histories, or revisions.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hub_id, regional_hub_id, items]
+              properties:
+                hub_id:
+                  type: string
+                regional_hub_id:
+                  type: string
+                dry_run:
+                  type: boolean
+                  default: false
+                planned_identities:
+                  type: array
+                  description: Optional Regional owner upsert items for a dry run.
+                  items:
+                    type: object
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [regional_device_id, local_device_id, revision, current_assignment_id, assignments]
+                    properties:
+                      regional_device_id:
+                        type: string
+                        format: uuid
+                      local_device_id:
+                        type: string
+                      revision:
+                        type: integer
+                        minimum: 0
+                      current_assignment_id:
+                        type: string
+                        format: uuid
+                        nullable: true
+                      assignments:
+                        type: array
+                        items:
+                          type: object
+                          required: [assignment_id, owner_type, owner_id, valid_from, valid_to]
+                          properties:
+                            assignment_id:
+                              type: string
+                              format: uuid
+                            owner_type:
+                              type: string
+                              enum: [user, group]
+                            owner_id:
+                              type: string
+                              format: uuid
+                            valid_from:
+                              type: string
+                              format: date-time
+                            valid_to:
+                              type: string
+                              format: date-time
+                              nullable: true
+      responses:
+        "200":
+          description: Per-device results and changed, unchanged, and conflict counts.
+        "401":
+          description: Missing or invalid Local bearer token.
+        "403":
+          description: OPA denied the action.
+        "409":
+          description: Inventory belongs to another Hub.
+        "422":
+          description: Invalid history, revision, or request shape.
   "/api/v1/nodes/{node_id}/ownership":
     get:
       summary: Get ownership history
@@ -2107,7 +2269,7 @@ paths:
       security:
         - bearerAuth: []
     put:
-      summary: Assign or clear the current owner
+      summary: Assign or clear the current owner of a Local-managed device
       operationId: putNodeOwnership
       parameters:
         - name: node_id
@@ -3009,6 +3171,15 @@ components:
           title: Owner Id
           type: string
           nullable: true
+        management_source:
+          type: string
+          enum: [local, regional]
+          default: local
+          description: Regional registration requires the dedicated Regional service credential and an idempotency key.
+        replaces_node_id:
+          type: string
+          nullable: true
+          description: Exact deactivated Regional-managed node being replaced by the Regional service.
         replace_existing_chip_mac:
           type: boolean
           title: Replace Existing Chip Mac
@@ -3220,6 +3391,11 @@ components:
             $ref: "#/components/schemas/OwnershipAssignmentView"
           type: array
           title: Assignments
+        superseded_assignments:
+          type: array
+          description: Original assignment records retained separately for audit.
+          items:
+            $ref: "#/components/schemas/OwnershipAssignmentView"
       type: object
       required:
         - node_id
@@ -3230,6 +3406,13 @@ components:
       title: DeviceOwnershipView
     DeviceSummaryView:
       properties:
+        management_source:
+          type: string
+          enum: [local, regional]
+          default: local
+        regional_hub_id:
+          type: string
+          nullable: true
         node_id:
           type: string
           title: Node Id
@@ -3374,6 +3557,13 @@ components:
       title: GroupStatusBody
     GroupView:
       properties:
+        identity_source:
+          type: string
+          enum: [local, regional]
+          default: local
+        regional_hub_id:
+          type: string
+          nullable: true
         group_id:
           type: string
           title: Group Id
@@ -3388,6 +3578,7 @@ components:
           title: Status
         created_by_user_id:
           type: string
+          nullable: true
           title: Created By User Id
         created_at:
           type: string
@@ -3541,8 +3732,65 @@ components:
       required:
         - lifecycle_state
       title: NodeLifecycleBody
+    RegistrationChipView:
+      type: object
+      additionalProperties: false
+      required: [node_id, node_type, lifecycle_state, provisioning_state, management_source, regional_hub_id, owner_type, owner_id]
+      properties:
+        node_id:
+          type: string
+        node_type:
+          type: string
+        lifecycle_state:
+          type: string
+        provisioning_state:
+          type: string
+        management_source:
+          type: string
+        regional_hub_id:
+          type: [string, "null"]
+        owner_type:
+          type: [string, "null"]
+        owner_id:
+          type: [string, "null"]
+    RegistrationIdentityView:
+      type: object
+      required: [by_mac, by_reported_id]
+      properties:
+        by_mac:
+          anyOf:
+            - $ref: "#/components/schemas/RegistrationChipView"
+            - type: "null"
+        by_reported_id:
+          anyOf:
+            - $ref: "#/components/schemas/RegistrationChipView"
+            - type: "null"
     NodeView:
       properties:
+        management_source:
+          type: string
+          enum: [local, regional]
+          default: local
+        regional_hub_id:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        first_installation_completed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: First completed installation recorded by the Hub, or null for legacy rows with no recorded first completion.
+        installation_updated_at:
+          type: string
+          format: date-time
+          nullable: true
+        observation_statistics:
+          type: object
+          nullable: true
+          description: Retention-independent lifetime counters and bounded UTC aggregations in Ear device details.
         node_id:
           type: string
           title: Node Id
@@ -4644,6 +4892,10 @@ components:
         assignment_id:
           type: string
           title: Assignment Id
+        regional_assignment_id:
+          type: string
+          format: uuid
+          nullable: true
         owner_type:
           type: string
           enum:
@@ -4851,6 +5103,13 @@ components:
       title: UserStatusBody
     UserView:
       properties:
+        identity_source:
+          type: string
+          enum: [local, regional]
+          default: local
+        regional_hub_id:
+          type: string
+          nullable: true
         user_id:
           type: string
           title: User Id

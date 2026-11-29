@@ -18,6 +18,7 @@ allow if {
 		"session.read",
 		"devices.list_summary",
 		"nodes.read_detail",
+		"nodes.lookup_chip",
 		"hub.status.read",
 		"operations.status.read",
 		"operations.events.read",
@@ -53,4 +54,30 @@ allow if {
 	input.subject.role == "user"
 	input.action == "provisioning.create"
 	input.context.pending_device_count < input.context.provisioning_limit
+}
+
+# Regional service credentials can verify the linked Local Hub identity.
+allow if {
+	input.subject.authenticated == true
+	input.subject.id == "regional-service"
+	input.subject.role == "regional_service"
+	input.action == "regional.integration.read"
+	input.resource.type == "regional_integration"
+}
+
+# The Regional registration service can use only these existing Local operations.
+allow if {
+	input.subject.authenticated == true
+	input.subject.id == "regional-service"
+	input.subject.role == "regional_service"
+	input.resource.type == "nodes"
+	input.action in {"nodes.lookup_chip", "nodes.create"}
+}
+
+allow if {
+	input.subject.authenticated == true
+	input.subject.id == "regional-service"
+	input.subject.role == "regional_service"
+	input.resource.type == "users"
+	input.action == "identities.import_regional"
 }

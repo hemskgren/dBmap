@@ -33,6 +33,8 @@ class User(Base):
     )
     display_name: Mapped[str] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(16), default="active")
+    identity_source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
+    regional_hub_id: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
@@ -53,10 +55,12 @@ class Group(Base):
         String(36), primary_key=True, default=lambda: str(uuid4())
     )
     name: Mapped[str] = mapped_column(String(128))
-    created_by_user_id: Mapped[str] = mapped_column(
+    created_by_user_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.user_id", ondelete="RESTRICT"), index=True
     )
     status: Mapped[str] = mapped_column(String(16), default="active")
+    identity_source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
+    regional_hub_id: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
@@ -141,12 +145,26 @@ class Node(Base):
         DateTime(timezone=True), nullable=True
     )
     availability: Mapped[str] = mapped_column(String(32), default="SERVICE")
+    management_source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
+    regional_hub_id: Mapped[str | None] = mapped_column(String(64))
+    ownership_regional_hub_id: Mapped[str | None] = mapped_column(String(64))
+    ownership_regional_device_id: Mapped[str | None] = mapped_column(String(36))
+    ownership_revision: Mapped[int | None] = mapped_column(Integer)
+    ownership_digest: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+
+
+class RetiredNodeIdentity(Base):
+    """Reserve a deleted technical ID without retaining the device record."""
+
+    __tablename__ = "retired_node_identities"
+
+    node_id: Mapped[str] = mapped_column(String(64), primary_key=True)
 
 
 class DeviceOwnership(Base):
@@ -162,9 +180,10 @@ class DeviceOwnership(Base):
             "uq_device_ownership_current",
             "node_id",
             unique=True,
-            sqlite_where=text("valid_to IS NULL"),
-            postgresql_where=text("valid_to IS NULL"),
+            sqlite_where=text("valid_to IS NULL AND superseded_by_regional_assignment_id IS NULL"),
+            postgresql_where=text("valid_to IS NULL AND superseded_by_regional_assignment_id IS NULL"),
         ),
+        Index("uq_device_ownership_regional_assignment", "node_id", "regional_assignment_id", unique=True),
     )
 
     assignment_id: Mapped[str] = mapped_column(
@@ -186,6 +205,8 @@ class DeviceOwnership(Base):
         nullable=True,
         index=True,
     )
+    regional_assignment_id: Mapped[str | None] = mapped_column(String(36))
+    superseded_by_regional_assignment_id: Mapped[str | None] = mapped_column(String(36))
     valid_from: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
@@ -305,9 +326,46 @@ class InstallationMetadata(Base):
     mount_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     environment: Mapped[str | None] = mapped_column(String(64), nullable=True)
     orientation_deg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    first_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+
+
+class ObservationCounterColumns:
+    received: Mapped[int] = mapped_column(Integer, default=0)
+    accepted: Mapped[int] = mapped_column(Integer, default=0)
+    rejected: Mapped[int] = mapped_column(Integer, default=0)
+    duplicates: Mapped[int] = mapped_column(Integer, default=0)
+    created: Mapped[int] = mapped_column(Integer, default=0)
+    published: Mapped[int] = mapped_column(Integer, default=0)
+    publish_failures: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class DeviceObservationStats(ObservationCounterColumns, Base):
+    __tablename__ = "device_observation_stats"
+
+    node_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("nodes.node_id", ondelete="CASCADE"), primary_key=True,
+    )
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    hub_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device_baseline: Mapped[str | None] = mapped_column(Text)
+
+
+class DeviceObservationBucket(ObservationCounterColumns, Base):
+    __tablename__ = "device_observation_buckets"
+
+    node_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("nodes.node_id", ondelete="CASCADE"), primary_key=True,
+    )
+    resolution_s: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slot: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bucket: Mapped[int] = mapped_column(Integer)
+    has_hub: Mapped[bool] = mapped_column(default=False)
+    has_device: Mapped[bool] = mapped_column(default=False)
 
 
 class BootstrapToken(Base):

@@ -26,6 +26,7 @@ from app.db import (
     SessionLocal,
     cleanup_legacy_monitor_tables,
     legacy_monitor_cleanup_pending,
+    lock_device_writes,
 )
 from app.models import (
     DeviceMonitorCheckpoint,
@@ -387,6 +388,7 @@ def run_monitor_cycle(
     }
 
     if settings.device_monitor_enabled:
+        lock_device_writes(db)
         checkpoint = db.get(DeviceMonitorCheckpoint, settings.hub_id)
         checkpoint_value = checkpoint.last_check_at if checkpoint is not None else None
         checkpoint_at = _checkpoint_datetime(checkpoint_value, now)

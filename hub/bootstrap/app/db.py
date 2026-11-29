@@ -2,12 +2,13 @@ import logging
 from collections.abc import Generator
 from datetime import UTC, datetime
 
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import MetaData, create_engine, inspect, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.schema import CreateTable
 
 from app.config import settings
-from app.models import Base
+from app.models import Base, Group, User
 
 log = logging.getLogger("hub-bootstrap.db")
 
@@ -33,8 +34,15 @@ _legacy_monitor_cleanup_pending = False
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    _migrate_management_sources()
+    if "first_completed_at" not in {
+        column["name"] for column in inspect(engine).get_columns("installation_metadata")
+    }:
+        with engine.begin() as connection:
+            connection.exec_driver_sql("ALTER TABLE installation_metadata ADD COLUMN first_completed_at DATETIME")
     _migrate_bootstrap_token_active_index()
     _migrate_device_ownership_to_user_or_group()
+    _migrate_regional_ownership()
     _migrate_desired_state_firmware_id()
     node_columns = {column["name"] for column in inspect(engine).get_columns("nodes")}
     if "lifecycle_state" not in node_columns:
@@ -60,6 +68,50 @@ def init_db() -> None:
     _migrate_node_chip_identity()
     _migrate_observations_report_identity()
     cleanup_legacy_monitor_tables(force=True)
+
+
+def _migrate_management_sources() -> None:
+    with engine.begin() as connection:
+        for table, source in (
+            ("users", "identity_source"), ("groups", "identity_source"), ("nodes", "management_source"),
+        ):
+            columns = {column["name"] for column in inspect(connection).get_columns(table)}
+            if source not in columns:
+                connection.exec_driver_sql(
+                    f"ALTER TABLE {table} ADD COLUMN {source} VARCHAR(16) NOT NULL DEFAULT 'local'"
+                )
+            if "regional_hub_id" not in columns:
+                connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN regional_hub_id VARCHAR(64)")
+    creator = next(c for c in inspect(engine).get_columns("groups") if c["name"] == "created_by_user_id")
+    if creator["nullable"]:
+        return
+
+    # SQLite cannot drop a NOT NULL constraint in place. Copy IDs and history
+    # links to a replacement of the same table with a nullable creator.
+    with engine.connect() as connection:
+        foreign_keys = connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one()
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.commit()
+        try:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            metadata = MetaData()
+            User.__table__.to_metadata(metadata)
+            replacement = Group.__table__.to_metadata(metadata, name="groups_source_migration")
+            connection.execute(CreateTable(replacement))
+            columns = ", ".join(column.name for column in Group.__table__.columns)
+            connection.exec_driver_sql(
+                f"INSERT INTO groups_source_migration ({columns}) SELECT {columns} FROM groups"
+            )
+            connection.exec_driver_sql("DROP TABLE groups")
+            connection.exec_driver_sql("ALTER TABLE groups_source_migration RENAME TO groups")
+            for index in Group.__table__.indexes:
+                index.create(connection)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.exec_driver_sql(f"PRAGMA foreign_keys={foreign_keys}")
 
 
 def _valid_monitor_checkpoint(value: object, now: datetime) -> bool:
@@ -346,6 +398,47 @@ def _migrate_device_ownership_to_user_or_group() -> None:
         connection.exec_driver_sql(
             "CREATE INDEX ix_device_ownership_owner_group_id ON device_ownership(owner_group_id)"
         )
+
+
+def _migrate_regional_ownership() -> None:
+    if engine.dialect.name != "sqlite":
+        return
+    with engine.begin() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        node_columns = {column["name"] for column in inspect(connection).get_columns("nodes")}
+        for name, kind in (
+            ("ownership_regional_hub_id", "VARCHAR(64)"), ("ownership_regional_device_id", "VARCHAR(36)"),
+            ("ownership_revision", "INTEGER"), ("ownership_digest", "VARCHAR(64)"),
+        ):
+            if name not in node_columns:
+                connection.exec_driver_sql(f"ALTER TABLE nodes ADD COLUMN {name} {kind}")
+        columns = {column["name"] for column in inspect(connection).get_columns("device_ownership")}
+        if "regional_assignment_id" not in columns:
+            connection.exec_driver_sql("ALTER TABLE device_ownership ADD COLUMN regional_assignment_id VARCHAR(36)")
+        if "superseded_by_regional_assignment_id" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE device_ownership ADD COLUMN superseded_by_regional_assignment_id VARCHAR(36)"
+            )
+        current_index = connection.exec_driver_sql(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'uq_device_ownership_current'"
+        ).scalar()
+        if current_index and "superseded_by_regional_assignment_id" not in current_index:
+            connection.exec_driver_sql("DROP INDEX uq_device_ownership_current")
+        connection.exec_driver_sql(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_device_ownership_current ON device_ownership(node_id) "
+            "WHERE valid_to IS NULL AND superseded_by_regional_assignment_id IS NULL"
+        )
+        connection.exec_driver_sql(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_device_ownership_regional_assignment "
+            "ON device_ownership(node_id, regional_assignment_id)"
+        )
+
+
+def lock_device_writes(db: Session) -> None:
+    # The Local deployment uses SQLite. Acquire its write lock before reading
+    # lifecycle state so device-scoped writers cannot race permanent deletion.
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
 
 
 def get_db() -> Generator[Session, None, None]:

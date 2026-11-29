@@ -224,6 +224,7 @@ def test_admin_can_assign_reassign_and_clear_device_ownership_without_changing_d
         "current_owner_id": None,
         "current_owner_display_name": None,
         "assignments": [],
+        "superseded_assignments": [],
     }
     assert (
         client.get(
@@ -466,3 +467,202 @@ def test_admin_can_rotate_only_a_pending_nodes_bootstrap_token() -> None:
         f"/api/v1/nodes/{node_id}/bootstrap-token", headers=admin_headers
     )
     assert refused.status_code == 409
+
+
+def test_regional_owner_imports_are_stable_read_only_and_memberless(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "regional_hub_id", "test-regional")
+    client = TestClient(create_app())
+    admin = {"Authorization": f"Bearer {settings.admin_token}"}
+    viewer = {"Authorization": f"Bearer {settings.viewer_token}"}
+    path = "/api/v1/identity-sync/owners"
+    user_id, group_id = str(uuid4()), str(uuid4())
+    items = [
+        {
+            "identity_id": identity_id, "identity_type": kind, "display_name": "Shared label",
+            "status": "active", "identity_source": "regional", "regional_hub_id": "test-regional",
+        }
+        for identity_id, kind in ((user_id, "user"), (group_id, "group"))
+    ]
+    batch = {"regional_hub_id": "test-regional", "items": items}
+    assert client.post(path, json=batch, headers=viewer).status_code == 403
+    assert client.post(path, json={**batch, "dry_run": True}, headers=admin).json()["created"] == 2
+    assert client.get(f"/api/v1/users/{user_id}", headers=admin).status_code == 404
+    assert client.post(path, json=batch, headers=admin).json()["created"] == 2
+    assert client.post(path, json=batch, headers=admin).json()["unchanged"] == 2
+    user = client.get(f"/api/v1/users/{user_id}", headers=admin).json()
+    assert user["identity_source"] == "regional"
+    assert user["external_identities"] == []
+    groups = client.get("/api/v1/groups", headers=admin, params={"page_size": 500}).json()["items"]
+    group = next(item for item in groups if item["group_id"] == group_id)
+    assert group["identity_source"] == "regional"
+    assert group["regional_hub_id"] == "test-regional"
+    assert group["created_by_user_id"] is None
+    assert group["members"] == []
+    for kind, identity_id in (("users", user_id), ("groups", group_id)):
+        assert client.put(
+            f"/api/v1/{kind}/{identity_id}/status", headers=admin, json={"status": "disabled"},
+        ).status_code == 409
+    assert client.put(
+        f"/api/v1/groups/{group_id}/members/{user_id}", headers=admin, json={"role": "owner"},
+    ).status_code == 409
+    local = client.post("/api/v1/users", headers=admin, json={"display_name": "Shared label"}).json()
+    conflict = client.post(
+        path, headers=admin, json={**batch, "items": [{**items[0], "identity_id": local["user_id"]}]},
+    )
+    assert conflict.status_code == 409
+    assert client.get(f"/api/v1/users/{local['user_id']}", headers=admin).json()["identity_source"] == "local"
+
+
+def test_device_management_source_is_admin_only_and_preserves_owner(monkeypatch):
+    from app.db import SessionLocal
+    from app.models import DeviceOwnership, Node, User
+
+    monkeypatch.setattr(settings, "regional_hub_id", "test-regional")
+    node_id = f"EAR-TEST-{uuid4().hex.upper()}"
+    with SessionLocal() as db:
+        db.add(Node(node_id=node_id, node_type="ear"))
+        owner = User(display_name="Local owner")
+        db.add(owner)
+        db.flush()
+        db.add(DeviceOwnership(node_id=node_id, owner_type="user", owner_user_id=owner.user_id))
+        db.commit()
+    client = TestClient(create_app())
+    admin = {"Authorization": f"Bearer {settings.admin_token}"}
+    viewer = {"Authorization": f"Bearer {settings.viewer_token}"}
+    path = f"/api/v1/nodes/{node_id}"
+    original = client.get(path, headers=admin).json()
+    assert original["management_source"] == "local"
+    assert original["owner_id"] is not None
+    body = {"management_source": "regional"}
+    assert client.put(f"{path}/management-source", json=body, headers=viewer).status_code == 403
+    updated = client.put(f"{path}/management-source", json=body, headers=admin).json()
+    assert updated["management_source"] == "regional"
+    assert updated["regional_hub_id"] == "test-regional"
+    for field in ("node_id", "owner_id", "owner_type", "lifecycle_state"):
+        assert updated[field] == original[field]
+
+
+def test_regional_service_is_opt_in_and_cannot_use_admin_endpoints(monkeypatch):
+    monkeypatch.setattr(settings, "regional_token", "")
+    client = TestClient(create_app())
+    path = "/api/v1/regional/integration"
+    headers = {"Authorization": "Bearer fixture-regional-token"}
+    assert client.get(path, headers=headers).status_code == 401
+    monkeypatch.setattr(settings, "regional_token", "fixture-regional-token")
+    assert client.get(path, headers=headers).json() == {
+        "hub_id": settings.hub_id, "principal": "regional-service",
+    }
+    assert client.get(path, headers={"Authorization": "Bearer invalid"}).status_code == 401
+    for endpoint in ("/api/v1/session", "/api/v1/users", "/api/v1/nodes", "/api/v1/hub/status"):
+        assert client.get(endpoint, headers=headers).status_code == 403
+    assert client.post("/api/v1/users", headers=headers, json={"display_name": "Denied"}).status_code == 403
+
+
+def test_owner_cleanup_preserves_local_dependencies_and_inventory(monkeypatch):
+    from datetime import UTC, datetime
+
+    from app.db import SessionLocal
+    from app.models import DeviceOwnership, Group, Node, User
+
+    monkeypatch.setattr(settings, "regional_hub_id", "cleanup-region")
+    source = {"identity_source": "regional", "regional_hub_id": "cleanup-region"}
+    with SessionLocal() as db:
+        current, historic, inventoried, remover, local, other = [
+            User(display_name=name, **attrs)
+            for name, attrs in (
+                ("Current", source), ("Historic", source), ("Inventoried", source),
+                ("Remove user", source), ("Local", {}),
+                ("Other", {**source, "regional_hub_id": "other-region"}),
+            )
+        ]
+        removable_group = Group(name="Remove group", **source)
+        referenced_group = Group(name="Creator dependency", created_by_user_id=None)
+        node = Node(node_id="EAR-CLEANUP", node_type="ear")
+        db.add_all([current, historic, inventoried, remover, local, other, removable_group, node])
+        db.flush()
+        referenced_group.created_by_user_id = historic.user_id
+        db.add(referenced_group)
+        timestamp = datetime.now(UTC)
+        db.add_all([
+            DeviceOwnership(node_id=node.node_id, owner_type="user", owner_user_id=current.user_id),
+            DeviceOwnership(node_id=node.node_id, owner_type="user", owner_user_id=historic.user_id,
+                            valid_from=timestamp, valid_to=timestamp),
+        ])
+        ids = {u.display_name: u.user_id for u in (current, historic, inventoried, remover, local, other)}
+        group_id = removable_group.group_id
+        db.commit()
+
+    client = TestClient(create_app())
+    headers = {"Authorization": f"Bearer {settings.admin_token}"}
+    payload = {"regional_hub_id": "cleanup-region", "clean": True, "items": [{
+        **source, "identity_type": "user", "identity_id": ids["Inventoried"],
+        "status": "active", "display_name": "Inventoried",
+    }]}
+    endpoint = "/api/v1/identity-sync/owners"
+    preview = client.post(endpoint, headers=headers, json={**payload, "dry_run": True})
+    assert preview.status_code == 200, preview.text
+    result = preview.json()
+    assert {row["identity_id"] for row in result["removals"]} == {ids["Remove user"], group_id}
+    reasons = {row["identity_id"]: row["reasons"] for row in result["retained"]}
+    assert "Current Local device ownership" in reasons[ids["Current"]]
+    assert "Local device assignment history" in reasons[ids["Historic"]]
+    assert "Local references in groups" in reasons[ids["Historic"]]
+    assert "Required by Regional device ownership" in reasons[ids["Inventoried"]]
+    assert client.get(f"/api/v1/users/{ids['Remove user']}", headers=headers).status_code == 200
+    assert client.post(endpoint, headers=headers, json=payload).json()["removals"] == result["removals"]
+    assert client.get(f"/api/v1/users/{ids['Remove user']}", headers=headers).status_code == 404
+    for key in ("Local", "Other", "Current", "Historic", "Inventoried"):
+        assert client.get(f"/api/v1/users/{ids[key]}", headers=headers).status_code == 200
+    assert client.get("/api/v1/nodes/EAR-CLEANUP", headers=headers).json()["owner_id"] == ids["Current"]
+
+
+def test_regional_registration_uses_local_allocator_and_recovers_pending_token(monkeypatch):
+    monkeypatch.setattr(settings, "regional_hub_id", "test-regional")
+    monkeypatch.setattr(settings, "regional_token", "regional-device-test")
+    client = TestClient(create_app())
+    service_headers = {"Authorization": "Bearer regional-device-test"}
+    group_id = str(uuid4())
+    body = {"regional_hub_id": "test-regional", "items": [{
+        "identity_id": group_id, "identity_type": "group", "display_name": "Field Example",
+        "status": "active", "identity_source": "regional", "regional_hub_id": "test-regional",
+    }]}
+    assert client.post("/api/v1/identity-sync/owners", json={**body, "clean": True}, headers=service_headers).status_code == 403
+    assert client.post("/api/v1/identity-sync/owners", json=body, headers=service_headers).json()["created"] == 1
+    assert client.post("/api/v1/identity-sync/owners", json=body, headers=service_headers).json()["unchanged"] == 1
+
+    mac = uuid4().hex[:12]
+    headers = {**service_headers, "Idempotency-Key": str(uuid4())}
+    registration = {
+        "node_type": "ear", "owner_type": "group", "owner_id": group_id,
+        "management_source": "regional", "chip_mac": mac,
+    }
+    first = client.post("/api/v1/nodes", headers=headers, json=registration)
+    assert first.status_code == 200, first.text
+    assert first.headers["Cache-Control"] == "no-store"
+    node_id = first.json()["node_id"]
+    assert node_id.startswith("EAR-")
+    retry = client.post("/api/v1/nodes", headers=headers, json=registration)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["node_id"] == node_id
+    assert retry.json()["bootstrap_token"] != first.json()["bootstrap_token"]
+    chip = client.get(f"/api/v1/nodes/by-chip-mac/{mac}", headers=service_headers).json()
+    assert chip["node_id"] == node_id and chip["owner_id"] == group_id
+    assert chip["management_source"] == "regional"
+    assert "bootstrap_token" not in chip and "reported" not in chip
+    assert client.get(f"/api/v1/nodes/{node_id}", headers=service_headers).status_code == 403
+    assert client.post(f"/api/v1/nodes/{node_id}/bootstrap-token", headers=service_headers).status_code == 403
+    assert client.post("/api/v1/nodes", headers={**headers, "Idempotency-Key": str(uuid4())}, json={
+        **registration, "replaces_node_id": node_id, "replace_existing_chip_mac": True,
+    }).status_code == 409
+    admin_headers = {"Authorization": f"Bearer {settings.admin_token}"}
+    stopped = client.put(f"/api/v1/nodes/{node_id}/lifecycle", headers=admin_headers, json={
+        "lifecycle_state": "deactivated",
+    })
+    assert stopped.status_code == 200
+    replacement = client.post("/api/v1/nodes", headers={
+        **service_headers, "Idempotency-Key": str(uuid4()),
+    }, json={**registration, "replaces_node_id": node_id, "replace_existing_chip_mac": True})
+    assert replacement.status_code == 200, replacement.text
+    assert replacement.json()["node_id"] != node_id
+    previous = client.get(f"/api/v1/nodes/{node_id}", headers=admin_headers).json()
+    assert previous["lifecycle_state"] == "deactivated" and previous["chip_mac"] is None

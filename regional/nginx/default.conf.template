@@ -1,0 +1,65 @@
+server {
+    listen 80;
+    server_name ${REGIONAL_HOSTNAME};
+    return 308 https://$host:${REGIONAL_HTTPS_PORT}$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name ${REGIONAL_HOSTNAME};
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_certificate /certs/nginx.crt;
+    ssl_certificate_key /certs/nginx.key;
+    ssl_session_cache shared:TLS:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $hub_upstream hub:8443;
+    set $web_upstream web:8443;
+
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    location ^~ /api/v1/observations/ { return 404; }
+    location ^~ /api/v1/candidates/ { return 404; }
+    location ^~ /api/v1/events/ { return 404; }
+    location ^~ /api/v1/tracks/ { return 404; }
+
+    location /api/ {
+        proxy_pass https://$hub_upstream;
+        proxy_ssl_server_name on;
+        proxy_ssl_name hub;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /certs/ca.crt;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    location /health {
+        proxy_pass https://$hub_upstream;
+        proxy_ssl_server_name on;
+        proxy_ssl_name hub;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /certs/ca.crt;
+    }
+
+    location / {
+        proxy_pass https://$web_upstream;
+        proxy_ssl_server_name on;
+        proxy_ssl_name web;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /certs/ca.crt;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}

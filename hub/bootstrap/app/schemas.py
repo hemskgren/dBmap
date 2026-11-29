@@ -3,6 +3,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Discriminator,
@@ -43,6 +44,9 @@ class CreateNodeRequest(BaseModel):
     owner_id: str | None = None
     replace_existing_chip_mac: bool = False
 
+    management_source: Literal["local", "regional"] = "local"
+    replaces_node_id: str | None = Field(default=None, max_length=64)
+
     @field_validator("chip_mac")
     @classmethod
     def validate_chip_mac(cls, value: str | None) -> str | None:
@@ -79,6 +83,22 @@ class HardwareRevisionBody(BaseModel):
         if not normalized:
             raise ValueError("hardware_revision must not be blank")
         return normalized
+
+
+class RegistrationChipView(BaseModel):
+    node_id: str
+    node_type: str
+    lifecycle_state: str
+    provisioning_state: str
+    management_source: str
+    regional_hub_id: str | None
+    owner_type: str | None
+    owner_id: str | None
+
+
+class RegistrationIdentityView(BaseModel):
+    by_mac: RegistrationChipView | None
+    by_reported_id: RegistrationChipView | None
 
 
 class CreateNodeResponse(BaseModel):
@@ -806,6 +826,8 @@ class ObservationCountView(BaseModel):
 
 
 class NodeView(BaseModel):
+    management_source: Literal["local", "regional"] = "local"
+    regional_hub_id: str | None = None
     node_id: str
     node_type: str
     hardware_revision: str
@@ -820,6 +842,10 @@ class NodeView(BaseModel):
     reported: dict[str, Any]
     last_seen_at: str | None
     installation: InstallationMetadataBody | None = None
+    created_at: str | None = None
+    first_installation_completed_at: str | None = None
+    installation_updated_at: str | None = None
+    observation_statistics: dict[str, Any] | None = None
     owner_type: Literal["user", "group"] | None = None
     owner_id: str | None = None
     owner_display_name: str | None = None
@@ -827,6 +853,8 @@ class NodeView(BaseModel):
 
 
 class DeviceSummaryView(BaseModel):
+    management_source: Literal["local", "regional"] = "local"
+    regional_hub_id: str | None = None
     node_id: str
     node_type: str
     hardware_revision: str
@@ -872,7 +900,99 @@ class UserIdentityView(BaseModel):
     last_authenticated_at: datetime | None
 
 
+class ManagementSourceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    management_source: Literal["local", "regional"]
+
+
+class RegionalOwnerIdentity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    identity_id: UUID
+    identity_type: Literal["user", "group"]
+    display_name: str = Field(min_length=1, max_length=128)
+    status: Literal["active", "disabled"]
+    identity_source: Literal["regional"]
+    regional_hub_id: str = Field(min_length=1, max_length=64)
+
+
+class RegionalOwnerImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    regional_hub_id: str = Field(min_length=1, max_length=64)
+    dry_run: bool = False
+    clean: bool = False
+    items: list[RegionalOwnerIdentity]
+
+
+class RegionalAssignment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    assignment_id: UUID
+    owner_type: Literal["user", "group"]
+    owner_id: UUID
+    valid_from: AwareDatetime
+    valid_to: AwareDatetime | None
+
+    @field_validator("valid_from", "valid_to")
+    @classmethod
+    def normalize_utc(cls, value: datetime | None) -> datetime | None:
+        return value.astimezone(UTC) if value is not None else None
+
+
+class RegionalDeviceAssignments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    regional_device_id: UUID
+    local_device_id: str = Field(min_length=1, max_length=64)
+    revision: int = Field(ge=0)
+    current_assignment_id: UUID | None
+    assignments: list[RegionalAssignment]
+
+    @model_validator(mode="after")
+    def validate_history(self) -> "RegionalDeviceAssignments":
+        seen = set()
+        previous = None
+        for row in self.assignments:
+            if row.assignment_id in seen or (row.valid_to is not None and row.valid_to < row.valid_from):
+                raise ValueError("duplicate or invalid Regional assignment interval")
+            if previous is not None and (previous.valid_to is None or previous.valid_to > row.valid_from):
+                raise ValueError("Regional assignment intervals overlap or are out of order")
+            seen.add(row.assignment_id)
+            previous = row
+        current = previous.assignment_id if previous is not None and previous.valid_to is None else None
+        expected_revision = 2 * len(seen) + sum(row.valid_to is not None for row in self.assignments)
+        if current != self.current_assignment_id or self.revision != expected_revision:
+            raise ValueError("Regional current assignment or revision does not match history")
+        return self
+
+
+class RegionalAssignmentImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hub_id: str = Field(min_length=1, max_length=64)
+    regional_hub_id: str = Field(min_length=1, max_length=64)
+    dry_run: bool = False
+    planned_identities: list[RegionalOwnerIdentity] = Field(default_factory=list)
+    items: list[RegionalDeviceAssignments]
+
+    @model_validator(mode="after")
+    def validate_scope(self) -> "RegionalAssignmentImport":
+        if len({item.local_device_id for item in self.items}) != len(self.items) or len({
+            item.regional_device_id for item in self.items
+        }) != len(self.items):
+            raise ValueError("duplicate device in Regional assignment inventory")
+        if self.planned_identities and not self.dry_run:
+            raise ValueError("planned identities are supported only during dry runs")
+        if any(item.regional_hub_id != self.regional_hub_id for item in self.planned_identities):
+            raise ValueError("planned owner belongs to another Regional Hub")
+        return self
+
+
 class UserView(BaseModel):
+    identity_source: Literal["local", "regional"] = "local"
+    regional_hub_id: str | None = None
     user_id: str
     display_name: str
     status: Literal["active", "disabled"]
@@ -903,6 +1023,7 @@ class DeviceOwnerBody(BaseModel):
 
 class OwnershipAssignmentView(BaseModel):
     assignment_id: str
+    regional_assignment_id: str | None = None
     owner_type: Literal["user", "group"]
     owner_id: str
     owner_display_name: str
@@ -916,6 +1037,7 @@ class DeviceOwnershipView(BaseModel):
     current_owner_id: str | None
     current_owner_display_name: str | None
     assignments: list[OwnershipAssignmentView]
+    superseded_assignments: list[OwnershipAssignmentView] = Field(default_factory=list)
 
 
 class CreateGroupBody(BaseModel):
@@ -946,10 +1068,12 @@ class GroupMemberView(BaseModel):
 
 
 class GroupView(BaseModel):
+    identity_source: Literal["local", "regional"] = "local"
+    regional_hub_id: str | None = None
     group_id: str
     name: str
     status: Literal["active", "disabled"]
-    created_by_user_id: str
+    created_by_user_id: str | None
     created_at: datetime
     updated_at: datetime
     members: list[GroupMemberView]

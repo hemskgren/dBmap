@@ -30,6 +30,12 @@ Long-term platform direction (shared Sensor Platform, products, Community/Enterp
 
 AI coding agents: follow [`AGENTS.md`](AGENTS.md) for data-access, live-system safety, and related working rules (do not duplicate that file here).
 
+## Experimental Regional Hub
+
+Regional Hub is an opt-in experimental development foundation. It is not ready for normal operation or production use. Its APIs, configuration, and data models may change. Security and device lifecycle functionality are incomplete. Existing Local Hub installations run independently and do not require Regional Hub.
+
+See the [Regional Hub README](regional/README.md) for deployment and scope.
+
 ## Repository layout
 
 ```text

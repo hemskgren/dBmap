@@ -243,6 +243,8 @@ def _group_view(db: Session, group: Group) -> GroupView:
             )
     return GroupView(
         group_id=group.group_id,
+        identity_source=group.identity_source,
+        regional_hub_id=group.regional_hub_id,
         name=group.name,
         status=group.status,
         created_by_user_id=group.created_by_user_id,

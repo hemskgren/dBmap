@@ -11,6 +11,29 @@ class Settings(BaseSettings):
     firmware_catalog_dir: str = "/firmware-catalog"
     admin_token: str = ""
     viewer_token: str = ""
+    regional_token: str = ""
+    regional_hub_url: str = ""
+    regional_hub_token: str = ""
+
+    def regional_inbound_configured(self) -> bool:
+        return bool(self.regional_token and self.regional_token not in (self.admin_token, self.viewer_token))
+
+    def regional_integration_status(self) -> dict:
+        try:
+            url = urlsplit(self.regional_hub_url)
+            safe_url = (
+                url.scheme == "https" and url.hostname and "@" not in url.netloc
+                and not url.query and not url.fragment
+            )
+        except ValueError:
+            safe_url = False
+        return {
+            "configured": bool(self.regional_hub_url or self.regional_token or self.regional_hub_id),
+            "url": self.regional_hub_url if safe_url else None,
+            "outbound_configured": bool(safe_url and self.regional_hub_token and self.regional_hub_id),
+            "inbound_configured": self.regional_inbound_configured(),
+        }
+
     opa_decision_url: str = "https://opa:8181/v1/data/dbmap/authz/allow"
     opa_ca_file: str = "/certs/ca.crt"
     opa_timeout_s: float = 2.0
@@ -82,6 +105,7 @@ class Settings(BaseSettings):
         max_length=64,
         pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
     )
+    regional_hub_id: str = Field(default="", max_length=64)
     group_creation_limit_per_user: int = Field(default=1, ge=0, le=100)
 
     # Regional environmental weather (Open-Meteo). Hub-owned; optional for ingest.

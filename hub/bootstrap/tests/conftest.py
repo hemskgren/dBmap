@@ -30,10 +30,20 @@ def _test_policy(input_data: dict) -> bool:
         return False
     if subject.get("role") == "admin":
         return True
+    if subject.get("role") == "regional_service":
+        return subject.get("id") == "regional-service" and (
+            input_data.get("action"), input_data.get("resource", {}).get("type")
+        ) in {
+            ("regional.integration.read", "regional_integration"),
+            ("nodes.lookup_chip", "nodes"),
+            ("nodes.create", "nodes"),
+            ("identities.import_regional", "users"),
+        }
     return subject.get("role") == "viewer" and input_data.get("action") in {
         "session.read",
         "devices.list_summary",
         "nodes.read_detail",
+        "nodes.lookup_chip",
         "users.read",
         "groups.read",
         "firmware.catalog.read",

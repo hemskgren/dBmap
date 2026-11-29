@@ -3,12 +3,13 @@ import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import device_diag, device_monitor, firmware_catalog
+from app import device_diag, device_monitor, firmware_catalog, observation_stats
 from app.config import settings
+from app.db import lock_device_writes
 from app.pagination import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -30,7 +31,15 @@ from app.ids import (
 )
 from app.models import (
     BootstrapToken,
+    DeploymentAttempt,
+    DeploymentAttemptEvent,
     DesiredState,
+    DeviceDiagEvent,
+    DeviceDiagState,
+    DeviceMonitorEvent,
+    DeviceMonitorSample,
+    DeviceObservationBucket,
+    DeviceObservationStats,
     DeviceOwnership,
     InstallationMetadata,
     Node,
@@ -38,8 +47,14 @@ from app.models import (
     Observation,
     RegistrationRequest,
     ReportedState,
+    RetiredNodeIdentity,
 )
-from app.mqtt_security import ensure_node_security, set_node_security_active
+from app.mqtt_security import (
+    MqttSecurityError,
+    ensure_node_security,
+    remove_node_security,
+    set_node_security_active,
+)
 from app.ownership_service import add_initial_owner, get_current_owner
 from app.schemas import (
     CreateNodeRequest,
@@ -58,7 +73,10 @@ from app.schemas import (
     OutputCommandView,
     ProvisionRequest,
     ProvisionResponse,
+    RegistrationChipView,
+    RegistrationIdentityView,
     Topics,
+    normalize_chip_mac,
 )
 from app.topics import topics_for
 
@@ -104,7 +122,9 @@ class DeviceForbidden(Exception):
 
 def _node_id_is_taken(db: Session, node_id: str) -> bool:
     """True when a node id is already used by a node or leftover related rows."""
-    if db.get(Node, node_id) is not None:
+    if db.get(Node, node_id) is not None or db.get(RetiredNodeIdentity, node_id) is not None:
+        return True
+    if db.scalar(select(Observation.id).where(Observation.node_id == node_id).limit(1)) is not None:
         return True
     if (
         db.scalar(
@@ -155,6 +175,8 @@ def create_node(
     db: Session,
     body: CreateNodeRequest,
     idempotency_key: str | None = None,
+    *,
+    regional_hub_id: str | None = None,
 ) -> CreateNodeResponse:
     if idempotency_key is not None:
         previous = db.get(RegistrationRequest, idempotency_key)
@@ -165,13 +187,18 @@ def create_node(
         existing_mac = db.scalars(
             select(Node).where(Node.chip_mac == body.chip_mac)
         ).first()
+        if regional_hub_id and body.replace_existing_chip_mac and (
+            existing_mac is None or existing_mac.node_id != body.replaces_node_id
+            or existing_mac.management_source != "regional"
+            or existing_mac.regional_hub_id != regional_hub_id
+            or existing_mac.lifecycle_state != "deactivated"
+        ):
+            raise DuplicateChipMac(body.replaces_node_id or "unknown", body.chip_mac)
         if existing_mac is not None:
             if not body.replace_existing_chip_mac:
                 raise DuplicateChipMac(existing_mac.node_id, body.chip_mac)
             existing_mac.chip_mac = None
-            if body.chip_variant:
-                # Keep historical variant text on the prior node; new node gets the current reading.
-                pass
+            db.flush()
 
     node_id = _allocate_available_node_id(db, body.node_type, body.simulated)
 
@@ -182,6 +209,8 @@ def create_node(
         chip_mac=body.chip_mac,
         chip_variant=body.chip_variant,
         provisioning_state="pending",
+        management_source=body.management_source,
+        regional_hub_id=regional_hub_id,
         availability="SERVICE",
     )
     add_initial_owner(db, node_id, body.owner_type, body.owner_id)
@@ -255,6 +284,7 @@ def rotate_pending_bootstrap_token(db: Session, node_id: str) -> str:
 def provision(db: Session, body: ProvisionRequest) -> ProvisionResponse:
     if body.mqtt_profile == "external" and not settings.public_hub_url.strip():
         raise ValueError("external call-home route is not configured")
+    lock_device_writes(db)
     row = db.get(BootstrapToken, token_hash(body.bootstrap_token))
     if row is None or row.consumed_at is not None:
         raise ValueError("invalid or consumed bootstrap token")
@@ -483,8 +513,6 @@ def get_node(db: Session, node_id: str) -> NodeView:
 
 
 def get_node_by_chip_mac(db: Session, chip_mac: str) -> NodeView:
-    from app.schemas import normalize_chip_mac
-
     normalized = normalize_chip_mac(chip_mac)
     if normalized is None:
         raise KeyError(chip_mac)
@@ -492,6 +520,29 @@ def get_node_by_chip_mac(db: Session, chip_mac: str) -> NodeView:
     if node is None:
         raise KeyError(chip_mac)
     return node_view(db, node, include_monitoring=True)
+
+
+def lookup_registration_identity(
+    db: Session, chip_mac: str, reported_node_id: str,
+) -> RegistrationIdentityView:
+    normalized = normalize_chip_mac(chip_mac)
+    if normalized is None:
+        raise ValueError("chip_mac must be a 12-digit hexadecimal MAC address")
+    reported_node_id = reported_node_id.upper()
+    matches = db.scalars(select(Node).where(or_(Node.chip_mac == normalized, Node.node_id == reported_node_id)))
+    by_mac = by_reported_id = None
+    for node in matches:
+        if node.chip_mac == normalized:
+            by_mac = node
+        if node.node_id == reported_node_id:
+            by_reported_id = node
+
+    def registration(node: Node | None) -> RegistrationChipView | None:
+        if node is None:
+            return None
+        return RegistrationChipView.model_validate(node_view(db, node), from_attributes=True)
+
+    return RegistrationIdentityView(by_mac=registration(by_mac), by_reported_id=registration(by_reported_id))
 
 
 def set_desired(db: Session, node_id: str, body: DesiredStateBody) -> NodeView:
@@ -548,12 +599,44 @@ def set_desired_firmware(
     desired.firmware_version = firmware_version
 
 
+class DeviceMustBeDeactivated(Exception):
+    pass
+
+
+def delete_node(db: Session, node_id: str) -> None:
+    lock_device_writes(db)
+    node = db.get(Node, node_id.upper(), with_for_update=True)
+    if node is None:
+        raise KeyError(node_id)
+    if node.lifecycle_state != "deactivated":
+        raise DeviceMustBeDeactivated
+    if settings.mqtt_enabled:
+        remove_node_security(node.node_id)
+
+    node_id = node.node_id
+    attempts = select(DeploymentAttempt.attempt_id).where(DeploymentAttempt.node_id == node_id)
+    db.execute(delete(DeploymentAttemptEvent).where(DeploymentAttemptEvent.attempt_id.in_(attempts)))
+    for model in (
+        DeploymentAttempt, DeviceOwnership, RegistrationRequest,
+        InstallationMetadata, BootstrapToken, NodeCredential, DesiredState, ReportedState,
+        DeviceMonitorSample, DeviceMonitorEvent, DeviceDiagEvent, DeviceDiagState,
+        DeviceObservationBucket, DeviceObservationStats,
+    ):
+        db.execute(delete(model).where(model.node_id == node_id))
+    # Observations retain their original technical ID, even after retention
+    # removes the last row or the hardware registers with a different ID.
+    db.add(RetiredNodeIdentity(node_id=node_id))
+    db.delete(node)
+    db.commit()
+
+
 def set_node_lifecycle(
     db: Session,
     node_id: str,
     body: NodeLifecycleBody,
 ) -> NodeView:
-    node = db.get(Node, node_id.upper())
+    lock_device_writes(db)
+    node = db.get(Node, node_id.upper(), with_for_update=True)
     if node is None:
         raise KeyError(node_id)
 
@@ -561,10 +644,14 @@ def set_node_lifecycle(
         set_node_security_active(node.node_type, node.node_id, active=False)
 
     node.lifecycle_state = body.lifecycle_state
-    db.commit()
-
     if body.lifecycle_state == "active" and settings.mqtt_enabled:
-        set_node_security_active(node.node_type, node.node_id, active=True)
+        try:
+            set_node_security_active(node.node_type, node.node_id, active=True)
+        except MqttSecurityError:
+            # Preserve the established partial-reactivation behavior.
+            db.commit()
+            raise
+    db.commit()
 
     return node_view(db, node)
 
@@ -589,16 +676,22 @@ def set_installation(
     if node is None:
         raise KeyError(node_id)
     installation = db.get(InstallationMetadata, node.node_id)
+    now = datetime.now(UTC)
     if installation is None:
-        installation = InstallationMetadata(node_id=node.node_id)
+        installation = InstallationMetadata(node_id=node.node_id, first_completed_at=now)
         db.add(installation)
     for field, value in body.model_dump().items():
         setattr(installation, field, value)
+    installation.updated_at = now
     db.commit()
     return node_view(db, node)
 
 
-def ingest_observation(db: Session, topic_node_id: str, body: ObservationBody) -> bool:
+def ingest_observation(
+    db: Session, topic_node_id: str, body: ObservationBody, *, received_at: datetime | None = None,
+) -> bool:
+    if received_at is not None:
+        lock_device_writes(db)
     node_id = topic_node_id.upper()
     if body.identity.node_id.upper() != node_id:
         raise ValueError("observation node_id does not match topic")
@@ -623,6 +716,9 @@ def ingest_observation(db: Session, topic_node_id: str, body: ObservationBody) -
             raise ValueError(
                 "sequence_number already registered with a different observation_id"
             )
+        if received_at is not None:
+            observation_stats.record_hub(db, node_id, "duplicates", received_at)
+            db.commit()
         return False
 
     db.add(
@@ -632,8 +728,11 @@ def ingest_observation(db: Session, topic_node_id: str, body: ObservationBody) -
             sequence_number=sequence_number,
             event_time_utc=body.context.event_time_utc,
             payload_json=body.model_dump_json(by_alias=True),
+            received_time_utc=received_at or datetime.now(UTC),
         )
     )
+    if received_at is not None:
+        observation_stats.record_hub(db, node_id, "accepted", received_at)
     db.commit()
     return True
 
@@ -819,10 +918,13 @@ def count_unique_observations(
     return int(db.scalar(statement) or 0)
 
 
-def apply_reported(db: Session, node_id: str, payload: dict) -> None:
+def apply_reported(
+    db: Session, node_id: str, payload: dict, *, collect_observation_stats: bool = False,
+) -> None:
+    lock_device_writes(db)
     node_id = node_id.upper()
     node = db.get(Node, node_id)
-    if node is None:
+    if node is None or node.lifecycle_state != "active":
         return
 
     reported = db.get(ReportedState, node_id)
@@ -890,6 +992,9 @@ def apply_reported(db: Session, node_id: str, payload: dict) -> None:
     except Exception:
         log.exception("device diag ingest failed for %s", node_id)
 
+    if (collect_observation_stats and node.node_type == "ear"
+            and isinstance(payload.get("node_id"), str) and payload["node_id"].upper() == node_id):
+        observation_stats.record_device(db, node_id, payload, reported.last_seen_at)
     db.commit()
 
 
@@ -961,6 +1066,8 @@ def node_view(db: Session, node: Node, *, include_monitoring: bool = False) -> N
         hardware_revision=node.hardware_revision,
         chip_mac=node.chip_mac,
         chip_variant=node.chip_variant,
+        management_source=node.management_source,
+        regional_hub_id=node.regional_hub_id,
         provisioning_state=node.provisioning_state,
         lifecycle_state=node.lifecycle_state,
         availability=node.availability,
@@ -970,6 +1077,11 @@ def node_view(db: Session, node: Node, *, include_monitoring: bool = False) -> N
         reported=reported_dict,
         last_seen_at=isoformat(reported.last_seen_at) if reported else None,
         installation=installation_view,
+        created_at=isoformat(node.created_at),
+        first_installation_completed_at=isoformat(installation.first_completed_at) if installation else None,
+        installation_updated_at=isoformat(installation.updated_at) if installation else None,
+        observation_statistics=observation_stats.device_view(db, node.node_id)
+        if include_monitoring and node.node_type == "ear" else None,
         owner_type=owner[0] if owner else None,
         owner_id=owner[1] if owner else None,
         owner_display_name=owner[2] if owner else None,
