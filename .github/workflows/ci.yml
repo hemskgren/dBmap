@@ -83,7 +83,7 @@ jobs:
         run: ./firmware/scripts/run_firmware_fast_gate.sh --with-hub-observation-contract
 
   sp-security-clean-consumer:
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 

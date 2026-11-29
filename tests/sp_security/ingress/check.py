@@ -13,10 +13,10 @@ port = 8443 if os.environ["PROFILE"] == "local" else 443
 token = "fixture-administrator"
 
 
-def call(host, dest, path, forwarded=(), body=None):
+def call(host, dest, path, forwarded=(), body=None, *, credential_token=None):
     connection = http.client.HTTPSConnection(host, dest, context=context, timeout=3)
     connection.putrequest("POST" if body else "GET", path)
-    connection.putheader("Authorization", f"Bearer {token}")
+    connection.putheader("Authorization", f"Bearer {credential_token or token}")
     for value in forwarded:
         connection.putheader("X-Forwarded-For", value)
     payload = json.dumps(body).encode() if body else b""
@@ -82,27 +82,36 @@ def resources():
     rss = next(line for line in status.splitlines() if line.startswith("VmRSS:"))
     stat = Path("/proc/1/stat").read_text().rsplit(")", 1)[1].split()
     cpu = (int(stat[11]) + int(stat[12])) / os.sysconf("SC_CLK_TCK")
-    sizes = {
-        suffix or "database": file.stat().st_size if file.exists() else 0
-        for suffix in ("", "-wal", "-journal") if (file := Path(f"/fixture-data/sp-test.db{suffix}"))
-    }
+    sizes = {}
+    for suffix in ("", "-wal", "-journal"):
+        try:
+            size = Path(f"/fixture-data/sp-test.db{suffix}").stat().st_size
+        except FileNotFoundError:
+            size = 0
+        sizes[suffix or "database"] = size
     return {"rss_kib": int(rss.split()[1]), "cpu_seconds": cpu, **sizes}
 
 
-def requests_for(seconds):
+def requests_for(seconds, credentials=None, sample=None):
+    credentials = credentials or (token,)
     deadline = time.monotonic() + seconds
 
-    def worker():
+    def worker(index):
         timings = []
+        current = credentials[index % len(credentials)]
         while time.monotonic() < deadline:
             start = time.monotonic()
-            call("ingress", port, "/api/v1/session")
+            call("ingress", port, "/api/v1/session", credential_token=current)
             timings.append((time.monotonic() - start) * 1000)
             time.sleep(0.05)
         return timings
 
     with ThreadPoolExecutor(8) as pool:
-        return sorted(t for values in pool.map(lambda _: worker(), range(8)) for t in values)
+        workers = [pool.submit(worker, index) for index in range(8)]
+        while sample is not None and time.monotonic() < deadline and not all(job.done() for job in workers):
+            sample()
+            time.sleep(0.1)
+        return sorted(t for job in workers for t in job.result())
 
 
 if mode == "faults":
@@ -125,13 +134,56 @@ if mode == "faults":
     raise SystemExit(0)
 
 duration = int(os.getenv("SP_SECURITY_TEST_DURATION", "30"))
+if os.environ["PROFILE"] == "local":
+    secondary = "fixture-viewer"
+else:
+    secondary = call("ingress", port, "/api/v1/auth/login", body={
+        "username": "fixture-admin", "password": "fixture-admin-password",
+    })["access_token"]
+
 initial = resources()
-timings = requests_for(duration)
+peak = initial.copy()
+samples = []
+started = time.monotonic()
+next_sample = 0
+
+
+def sample_resources():
+    global next_sample
+    current = resources()
+    for key, value in current.items():
+        peak[key] = max(peak[key], value)
+    elapsed = round(time.monotonic() - started, 1)
+    if elapsed >= next_sample:
+        point = {"elapsed": elapsed, **current}
+        samples.append(point)
+        print(os.environ["PROFILE"], "sample", json.dumps(point), flush=True)
+        next_sample += 60
+
+
+timings = requests_for(duration, (token, secondary), sample_resources)
 final = resources()
+sample_resources()
 with sqlite3.connect("/fixture-data/sp-test.db") as db:
     journal_mode = db.execute("PRAGMA journal_mode").fetchone()[0]
 overview = call("ingress", port, "/api/v1/security/overview")
 assert timings and overview["dropped_since_start"] == 0, overview
+assert overview.get("worker_dropped_since_start", 0) == 0, overview
+if mode != "disabled":
+    assert overview["collector_owner"] and overview["collection_status"] == "collecting", overview
+    assert not overview["collector_continuity_unknown"], overview
+    observed = call("ingress", port, "/api/v1/security/credentials")["items"]
+    if os.environ["PROFILE"] == "local":
+        active = [row for row in observed if row["principal_id"] in {"local-admin", "local-viewer"}]
+    else:
+        active = sorted(
+            (row for row in observed if row["method"] == "bearer session"),
+            key=lambda row: row["created_at"], reverse=True,
+        )[:2]
+    assert len(active) == 2
+    for row in active:
+        view = call("ingress", port, f"/api/v1/security/credentials/{row['id']}")
+        assert view["last_success"] and 0 < len(view["recent_source_ips"]) <= 5, view
 print(os.environ["PROFILE"], json.dumps({
     "seconds": duration,
     "mode": mode,
@@ -140,10 +192,15 @@ print(os.environ["PROFILE"], json.dumps({
     "cpu_delta_seconds": round(final["cpu_seconds"] - initial["cpu_seconds"], 3),
     "rss_delta_kib": final["rss_kib"] - initial["rss_kib"],
     "concurrency": 8,
+    "credentials": 2,
     "request_count": len(timings),
     "p50_ms": round(timings[len(timings) // 2], 2),
     "p95_ms": round(timings[int(len(timings) * 0.95)], 2),
     "initial": initial,
     "final": final,
+    "peak_sample": peak,
+    "sample_count": len(samples),
+    "collector_status": overview["collection_status"],
+    "worker_dropped": overview.get("worker_dropped_since_start", 0),
     "dropped": overview["dropped_since_start"],
 }))
