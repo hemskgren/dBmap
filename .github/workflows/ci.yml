@@ -111,3 +111,37 @@ jobs:
           const view = createSecurityView({root: {replaceChildren() {}}, request: async () => ({})});
           view.clear();
           JS
+
+      - name: Exercise the same installed wheel in the two Hub applications
+        run: |
+          for profile in hub/bootstrap regional/hub; do
+            profile_env=$(mktemp -d "$RUNNER_TEMP/sp-hub.XXXXXX")
+            uv venv --python 3.14 "$profile_env/venv"
+            uv pip install --python "$profile_env/venv/bin/python" \
+              "$RUNNER_TEMP"/sp-artifacts/*.whl "./$profile" httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
+            (
+              cd "$profile"
+              "$profile_env/venv/bin/python" -c 'import pytest, uvloop; uvloop.install(); raise SystemExit(pytest.main(["-q", "tests/test_sp_security.py"]))'
+            )
+          done
+
+      - name: Build both image pairs from the verified artifacts
+        run: |
+          artifact_context="$RUNNER_TEMP/sp-image-context"
+          mkdir -p "$artifact_context/sp-security/wheels" "$artifact_context/sp-security-web/src"
+          cp "$RUNNER_TEMP"/sp-artifacts/*.whl "$artifact_context/sp-security/wheels/"
+          cp "$RUNNER_TEMP/sp-artifacts/security.js" "$artifact_context/sp-security-web/src/"
+          for profile in hub/bootstrap regional/hub web regional/web; do
+            tag="sp-security-check:${profile//\//-}"
+            docker buildx build --load --tag "$tag" --build-context "sp_packages=$artifact_context" "$profile"
+          done
+          for profile in web regional-web; do
+            root=/web
+            if [ "$profile" = web ]; then root=/app; fi
+            docker run --rm "sp-security-check:$profile" cat "$root/sp-security.js" | cmp "$RUNNER_TEMP/sp-artifacts/security.js"
+          done
+
+      - name: Exercise the packaged Web module in both browser shells
+        run: |
+          SP_SECURITY_WEB_ARTIFACT="$RUNNER_TEMP/sp-artifacts/security.js" \
+            "$RUNNER_TEMP/sp-consumer/bin/python" -m pytest -q tests/sp_security/test_web_browser.py

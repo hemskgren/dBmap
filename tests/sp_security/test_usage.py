@@ -80,3 +80,108 @@ def test_audit_age_and_count_limits(tmp_path):
     assert [event.principal_id for event in store.recent(100)] == ["operator-2", "operator-1"]
     store.append((), now + timedelta(days=31))
     assert store.recent(100) == []
+
+
+def test_snapshot_stays_frozen_and_rejects_scope_change():
+    import pytest
+    from fastapi import HTTPException
+    from sensor_platform.security.pagination import Snapshots
+
+    snapshots = Snapshots()
+    source = ["first", "second", "third"]
+    first = snapshots.page("credentials", lambda: iter(source), 1, 2, "newest", None)
+    snapshot = first["pagination"]["snapshot_id"]
+    source.insert(0, "inserted after page one")
+    second = snapshots.page("credentials", lambda: iter(source), 2, 2, "newest", snapshot)
+    assert second["items"] == ["third"]
+    assert second["pagination"]["total_count"] == 3
+    with pytest.raises(HTTPException) as error:
+        snapshots.page("policies", lambda: iter(source), 2, 2, "newest", snapshot)
+    assert error.value.status_code == 409
+
+
+def test_storage_lock_drops_bounded_batch_and_later_recovers(tmp_path):
+    from time import monotonic, sleep
+
+    from sensor_platform.security.usage import UsageCollector
+
+    def wait(predicate):
+        deadline = monotonic() + 5
+        while not predicate() and monotonic() < deadline:
+            sleep(0.005)
+        assert predicate()
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'lock.db'}", connect_args={"timeout": 0.02})
+    store = UsageStore(engine)
+    store.migrate()
+    collector = UsageCollector(store, capacity=8, interval=0.01)
+    event = Use("credential", "203.0.113.10")
+    with engine.connect() as blocker:
+        blocker.exec_driver_sql("BEGIN IMMEDIATE")
+        collector.start()
+        try:
+            collector.submit(event)
+            wait(lambda: collector.dropped >= 1)
+            assert collector.storage_unavailable
+            blocker.rollback()
+            collector.submit(event)
+            wait(lambda: store.get("credential")["last_success"] is not None)
+            wait(lambda: not collector.storage_unavailable)
+            assert collector.loss_observed and collector.dropped == 1
+        finally:
+            collector.stop()
+
+
+def test_outbound_bridge_accepts_only_matching_credential(tmp_path):
+    from threading import Event
+
+    from sensor_platform.security.outbound import outbound_receiver, submit_outbound
+
+    called = Event()
+    endpoint = str(tmp_path / "outbound.sock")
+    with outbound_receiver(endpoint, "synthetic-fixture-token", called.set):
+        assert submit_outbound(endpoint, "different-fixture-token")
+        assert not called.wait(0.08)
+        assert submit_outbound(endpoint, "synthetic-fixture-token")
+        assert called.wait(2)
+    assert not submit_outbound(endpoint, "synthetic-fixture-token")
+
+
+def test_ip_retention_runs_while_other_addresses_stay_active(tmp_path):
+    store = UsageStore(create_engine(f"sqlite:///{tmp_path / 'active.db'}"))
+    store.migrate()
+    old = datetime(2026, 1, 1, tzinfo=UTC)
+    store.apply("first", old, (Use("credential", "203.0.113.1"),))
+    for day in range(1, 34):
+        store.apply(f"daily-{day}", old + timedelta(days=day), (Use("credential", "203.0.113.2"),))
+    assert [(row["address"], row["request_count"]) for row in store.get("credential")["recent_source_ips"]] == [
+        ("203.0.113.2", 33)
+    ]
+
+
+def test_two_processes_retrying_the_same_batch_do_not_double_count(tmp_path):
+    import subprocess
+    import sys
+
+    url = f"sqlite:///{tmp_path / 'workers.db'}"
+    store = UsageStore(create_engine(url))
+    store.migrate()
+    command = '''
+from datetime import UTC, datetime
+from sqlalchemy import create_engine
+from sensor_platform.security.usage import Use, UsageStore
+import sys
+
+store = UsageStore(create_engine(sys.argv[1]))
+store.apply("shared", datetime(2026, 1, 1, tzinfo=UTC), (Use("credential", "203.0.113.1"),))
+'''
+    workers = [subprocess.Popen([sys.executable, "-c", command, url]) for _ in range(2)]
+    try:
+        for worker in workers:
+            assert worker.wait(timeout=15) == 0
+    finally:
+        for worker in workers:
+            if worker.poll() is None:
+                worker.kill()
+                worker.wait()
+    assert store.get("credential")["recent_source_ips"][0]["request_count"] == 1
