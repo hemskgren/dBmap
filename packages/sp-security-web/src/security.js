@@ -1,8 +1,86 @@
 // Sensor Platform Security view integration.
-export function createSecurityView({root, request}) {
+const TIME_FIELDS = new Set([
+  'last_flush', 'created_at', 'rotated_at', 'expires_at', 'rotation_due_at',
+  'last_success', 'first_seen', 'last_used', 'occurred_at', 'last_observed_source_ip_at',
+  'collection_started_at',
+]);
+const TONE_FIELDS = new Set([
+  'status', 'tracking', 'enforcement', 'outcome', 'collection_status',
+  'usage_state', 'policy_description_status',
+]);
+const LABELS = {
+  collection_status: 'Collection status',
+  last_flush: 'Last flush',
+  credential_count: 'Credentials',
+  principal_count: 'Principals',
+  policy_description_status: 'Policy description status',
+  active_policy_revision: 'Active policy revision',
+  described_policy_revision: 'Described policy revision',
+  principal_id: 'Principal ID',
+  role_id: 'Role ID',
+  created_at: 'Created',
+  created_by: 'Created by',
+  rotated_at: 'Rotated',
+  expires_at: 'Expires',
+  rotation_due_at: 'Rotation due',
+  last_success: 'Last success',
+  usage_state: 'Usage state',
+  first_seen: 'First seen',
+  last_used: 'Last used',
+  request_count: 'Request count',
+  occurred_at: 'Occurred',
+};
+
+const STYLE = `
+.sp-security-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.15rem 0.5rem; margin: 0 0 0.65rem; }
+.sp-security-heading h2 { margin: 0; }
+.sp-security-heading time { font-size: 0.8rem; font-weight: 400; color: #526078; }
+.sp-security-tabs { display: flex; flex-wrap: nowrap; gap: 0.45rem; overflow-x: auto; margin: 0 0 0.6rem; padding: 0 0 0.2rem; }
+.sp-security-tabs button, .sp-security-action, .sp-security-pager button {
+  flex: 0 0 auto; border: 0; border-radius: 7px; padding: 0.48rem 0.72rem; cursor: pointer;
+  color: #183153; background: #e6edf7; font: inherit; font-size: 0.94rem; font-weight: 600;
+}
+.sp-security-tabs button[aria-selected="true"] { color: #fff; background: #2457a7; }
+.sp-security button:focus-visible { outline: 2px solid #2457a7; outline-offset: 2px; }
+.sp-security-panel h3 { margin: 0 0 0.45rem; }
+.sp-security-panel h4 { margin: 0.85rem 0 0.35rem; }
+.sp-security-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.55rem; margin: 0; }
+.sp-security-card { min-width: 0; padding: 0.55rem 0.7rem; border: 1px solid #d8e0eb; border-radius: 10px; background: #fff; }
+.sp-security-card span { display: block; color: #526078; font-size: 0.82rem; }
+.sp-security-card strong { display: block; margin-top: 0.15rem; font-size: 1.05rem; overflow-wrap: anywhere; }
+.sp-security-meta { display: grid; grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr); gap: 0.35rem 0.75rem; margin: 0; }
+.sp-security-meta dt { color: #526078; }
+.sp-security-meta dd { margin: 0; overflow-wrap: anywhere; }
+.sp-security-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem; }
+.sp-security-group h4 { margin-top: 0; }
+.sp-security-wrap { overflow-x: auto; }
+.sp-security table { width: 100%; border-collapse: collapse; display: table; text-align: left; }
+.sp-security :is(th, td) { padding: 0.45rem 0.55rem; border-bottom: 1px solid #e3e9f1; vertical-align: middle; text-align: left; }
+.sp-security th { color: #526078; font-size: 0.88rem; font-weight: 600; }
+.sp-security tbody tr:last-child td { border-bottom: 0; }
+.sp-security-clip { display: inline-block; max-width: min(32rem, 42vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.sp-security-actions { width: 1%; white-space: nowrap; }
+.sp-security-action { padding: 0.2rem 0.5rem; font-size: 0.85rem; }
+.sp-security-pager { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
+.sp-security-pager span { color: #526078; font-size: 0.88rem; }
+.sp-security-empty { margin: 0.35rem 0 0; color: #526078; }
+.sp-security-ok { color: #157347; font-weight: 700; }
+.sp-security-bad { color: #a83232; font-weight: 700; }
+.sp-security-warn { color: #9a6700; font-weight: 700; }
+.sp-security-muted { color: #526078; font-weight: 700; }
+@media (max-width: 900px) {
+  .sp-security-summary, .sp-security-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .sp-security-summary, .sp-security-groups, .sp-security-meta { grid-template-columns: 1fr; }
+}
+`;
+
+export function createSecurityView({root, request, formatTime, timeZone}) {
   let generation = 0;
+  let updated;
   const sections = [
-    ['Overview', 'overview', ['collection_status', 'last_flush', 'credential_count', 'principal_count']],
+    ['Overview', 'overview', ['collection_status', 'last_flush', 'principal_count', 'credential_count']],
     ['Principals', 'principals', ['label', 'kind', 'status']],
     ['Credentials', 'credentials', ['purpose', 'method', 'direction', 'status', 'tracking']],
     ['Roles', 'roles', ['id', 'description']],
@@ -16,21 +94,150 @@ export function createSecurityView({root, request}) {
   function clear() {
     generation += 1;
     root.replaceChildren();
+    root.classList?.remove('sp-security');
   }
 
-  function add(parent, tag, value) {
+  function add(parent, tag, value, className) {
     const element = parent.ownerDocument.createElement(tag);
     if (value !== undefined) element.textContent = value;
+    if (className) element.className = className;
     parent.append(element);
     return element;
   }
 
-  function showFields(parent, record, fields) {
-    const list = add(parent, 'dl');
-    for (const field of fields) {
-      add(list, 'dt', field.replaceAll('_', ' '));
-      add(list, 'dd', record[field] ?? 'Unknown');
+  function ensureStyles() {
+    const doc = root.ownerDocument;
+    if (!doc?.head || doc.getElementById('sp-security-styles')) return;
+    const style = doc.createElement('style');
+    style.id = 'sp-security-styles';
+    style.textContent = STYLE;
+    doc.head.append(style);
+  }
+
+  function pad2(value) {
+    return String(value).padStart(2, '0');
+  }
+
+  function formatZonedDateTime(date, zone) {
+    const format = (resolved) => new Intl.DateTimeFormat('en-GB', {
+      timeZone: resolved,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+      timeZoneName: 'short',
+    }).formatToParts(date);
+    let parts;
+    try {
+      parts = format(zone);
+    } catch (_err) {
+      parts = format('UTC');
     }
+    const byType = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') byType[part.type] = part.value;
+    }
+    if (!byType.year || !byType.month || !byType.day) return 'Unknown';
+    const zoneName = byType.timeZoneName || zone || 'UTC';
+    return `${byType.year}-${byType.month}-${byType.day} ${pad2(byType.hour)}:${pad2(byType.minute)}:${pad2(byType.second)} ${zoneName}`;
+  }
+
+  function presentInstant(date) {
+    if (typeof formatTime === 'function') return formatTime(date);
+    if (typeof timeZone === 'string' && timeZone.trim()) return formatZonedDateTime(date, timeZone.trim());
+    if (typeof globalThis.formatDisplayDateTime === 'function') {
+      return globalThis.formatDisplayDateTime(date, {empty: 'Unknown', invalid: 'Unknown'});
+    }
+    return formatZonedDateTime(date, 'UTC');
+  }
+
+  function presentTime(value) {
+    if (value === null || value === undefined || value === '') return 'Unknown';
+    if (typeof value === 'string' && /^(unknown|unavailable)$/i.test(value.trim())) return value.trim();
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return 'Unknown';
+    return presentInstant(date);
+  }
+
+  function presentValue(field, value) {
+    if (TIME_FIELDS.has(field)) return presentTime(value);
+    if (value === null || value === undefined || value === '') return 'Unknown';
+    return String(value);
+  }
+
+  function labelFor(field) {
+    if (LABELS[field]) return LABELS[field];
+    return field.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+  }
+
+  function toneFor(field, value) {
+    if (!TONE_FIELDS.has(field) || value === null || value === undefined || value === '') return '';
+    const text = String(value).toLowerCase();
+    if (['active', 'collecting', 'enforced', 'available', 'recorded', 'success'].includes(text)) return 'sp-security-ok';
+    if (text.includes('unavailable') || ['denied', 'unreachable', 'disabled'].includes(text)) return 'sp-security-bad';
+    if (text.includes('partial') || ['unsupported', 'degraded'].includes(text)) return 'sp-security-warn';
+    if (text.includes('unknown') || text === 'not_observed') return 'sp-security-muted';
+    return '';
+  }
+
+  function paint(element, field, value) {
+    const tone = toneFor(field, value);
+    if (tone) element.classList.add(tone);
+  }
+
+  function renderMeta(parent, record, fields) {
+    const list = add(parent, 'dl', undefined, 'sp-security-meta');
+    for (const field of fields) {
+      add(list, 'dt', labelFor(field));
+      const dd = add(list, 'dd', presentValue(field, record[field]));
+      paint(dd, field, record[field]);
+    }
+  }
+
+  function renderSummary(parent, record, fields) {
+    const grid = add(parent, 'div', undefined, 'sp-security-summary');
+    for (const field of fields) {
+      const card = add(grid, 'div', undefined, 'sp-security-card');
+      add(card, 'span', labelFor(field));
+      const strong = add(card, 'strong', presentValue(field, record[field]));
+      paint(strong, field, record[field]);
+    }
+  }
+
+  function renderTable(parent, records, fields, onCredential) {
+    const wrap = add(parent, 'div', undefined, 'sp-security-wrap');
+    const table = add(wrap, 'table');
+    const head = add(add(table, 'thead'), 'tr');
+    for (const field of fields) add(head, 'th', labelFor(field));
+    if (onCredential) add(head, 'th', 'Actions', 'sp-security-actions');
+    const body = add(table, 'tbody');
+    for (const record of records) {
+      const row = add(body, 'tr');
+      for (const field of fields) {
+        const text = presentValue(field, record[field]);
+        const cell = add(row, 'td');
+        const clip = add(cell, 'span', text, 'sp-security-clip');
+        clip.title = text;
+        paint(clip, field, record[field]);
+      }
+      if (onCredential) {
+        const cell = add(row, 'td', undefined, 'sp-security-actions');
+        const button = add(cell, 'button', 'View credential', 'sp-security-action');
+        button.type = 'button';
+        button.addEventListener('click', () => onCredential(record.id));
+      }
+    }
+  }
+
+  function noteRefresh() {
+    if (!updated) return;
+    const now = new Date();
+    updated.dateTime = now.toISOString();
+    updated.textContent = `– Updated ${presentInstant(now)}`;
+    updated.hidden = false;
   }
 
   async function render(content, path, show) {
@@ -38,7 +245,9 @@ export function createSecurityView({root, request}) {
     content.replaceChildren();
     try {
       const data = await request(`/api/v1/security/${path}`);
-      if (current === generation) show(data);
+      if (current !== generation) return;
+      noteRefresh();
+      show(data);
     } catch {
       if (current === generation) {
         root.replaceChildren();
@@ -50,17 +259,20 @@ export function createSecurityView({root, request}) {
   function credentialDetail(content, id) {
     return render(content, `credentials/${encodeURIComponent(id)}`, (record) => {
       add(content, 'h3', 'Credential details');
-      showFields(content, record, [
-        'purpose', 'method', 'direction', 'status', 'created_at', 'created_by',
-        'rotated_at', 'expires_at', 'rotation_due_at', 'last_success', 'tracking', 'usage_state',
-      ]);
+      const groups = add(content, 'div', undefined, 'sp-security-groups');
+      for (const [title, fields] of [
+        ['Credential', ['purpose', 'method', 'direction', 'status']],
+        ['Lifecycle', ['created_at', 'created_by', 'rotated_at', 'expires_at', 'rotation_due_at']],
+        ['Usage', ['last_success', 'tracking', 'usage_state']],
+      ]) {
+        const group = add(groups, 'div', undefined, 'sp-security-group');
+        add(group, 'h4', title);
+        renderMeta(group, record, fields);
+      }
       add(content, 'h4', 'Recent source IP addresses');
-      if (!record.recent_source_ips.length) {
-        add(content, 'p', 'No trusted source addresses recorded.');
-      }
-      for (const address of record.recent_source_ips) {
-        showFields(content, address, ['address', 'first_seen', 'last_used', 'request_count']);
-      }
+      const addresses = Array.isArray(record.recent_source_ips) ? record.recent_source_ips : [];
+      if (!addresses.length) add(content, 'p', 'No trusted source addresses recorded.', 'sp-security-empty');
+      else renderTable(content, addresses, ['address', 'first_seen', 'last_used', 'request_count']);
     });
   }
 
@@ -68,49 +280,88 @@ export function createSecurityView({root, request}) {
     const [label, path, fields] = section;
     const query = new URLSearchParams({page: String(page)});
     if (snapshot) query.set('snapshot_id', snapshot);
-    const endpoint = path === 'overview' ? path : `${path}?${query}`;
+    const endpoint = path === 'overview' || path === 'policy-revision' ? path : `${path}?${query}`;
     return render(content, endpoint, (data) => {
       add(content, 'h3', label);
       if (!Array.isArray(data.items)) {
-        showFields(content, data, fields);
+        if (path === 'overview') renderSummary(content, data, fields);
+        else renderMeta(content, data, fields);
         return;
       }
-      if (data.items.length === 0) add(content, 'p', 'No entries.');
-      for (const record of data.items) {
-        const row = add(content, 'section');
-        showFields(row, record, fields);
-        if (path === 'credentials') {
-          const button = add(row, 'button', 'View credential');
-          button.type = 'button';
-          button.addEventListener('click', () => credentialDetail(content, record.id));
-        }
+      if (data.items.length === 0) {
+        add(content, 'p', 'No entries.', 'sp-security-empty');
+      } else {
+        renderTable(
+          content,
+          data.items,
+          fields,
+          path === 'credentials' ? (id) => credentialDetail(content, id) : null,
+        );
       }
-      const {total_pages, snapshot_id} = data.pagination;
+      const pagination = data.pagination || {};
+      const totalPages = pagination.total_pages;
+      const snapshotId = pagination.snapshot_id;
+      if (!(totalPages > 1)) return;
+      const pager = add(content, 'div', undefined, 'sp-security-pager');
       if (page > 1) {
-        const previous = add(content, 'button', 'Previous');
+        const previous = add(pager, 'button', 'Previous');
         previous.type = 'button';
-        previous.addEventListener('click', () => showSection(content, section, page - 1, snapshot_id));
+        previous.addEventListener('click', () => showSection(content, section, page - 1, snapshotId));
       }
-      if (page < total_pages) {
-        const next = add(content, 'button', 'Next');
+      add(pager, 'span', `Page ${page} of ${totalPages}`);
+      if (page < totalPages) {
+        const next = add(pager, 'button', 'Next');
         next.type = 'button';
-        next.addEventListener('click', () => showSection(content, section, page + 1, snapshot_id));
+        next.addEventListener('click', () => showSection(content, section, page + 1, snapshotId));
       }
     });
   }
 
   async function open() {
     clear();
-    add(root, 'h2', 'Security & Access');
-    const nav = add(root, 'nav');
+    ensureStyles();
+    root.classList?.add('sp-security');
+    const heading = add(root, 'div', undefined, 'sp-security-heading');
+    add(heading, 'h2', 'Security & Access');
+    updated = add(heading, 'time');
+    updated.hidden = true;
+    const nav = add(root, 'nav', undefined, 'sp-security-tabs');
+    nav.setAttribute('role', 'tablist');
     nav.setAttribute('aria-label', 'Security & Access');
-    const content = add(root, 'section');
+    const content = add(root, 'div', undefined, 'sp-security-panel');
+    content.setAttribute('role', 'tabpanel');
+    const tabs = [];
     for (const section of sections) {
       const button = add(nav, 'button', section[0]);
       button.type = 'button';
-      button.addEventListener('click', () => showSection(content, section));
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', 'false');
+      button.tabIndex = -1;
+      button.addEventListener('click', () => selectTab(button, section));
+      button.addEventListener('keydown', (event) => {
+        const index = tabs.indexOf(button);
+        let next = index;
+        if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+        else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        tabs[next].focus();
+        tabs[next].click();
+      });
+      tabs.push(button);
     }
-    await showSection(content, sections[0]);
+    function selectTab(button, section) {
+      for (const tab of tabs) {
+        const selected = tab === button;
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+      }
+      return showSection(content, section);
+    }
+    tabs[0].tabIndex = 0;
+    await selectTab(tabs[0], sections[0]);
   }
 
   return {clear, open};

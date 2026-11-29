@@ -32,30 +32,71 @@ def test_built_module_in_hub_shell(tmp_path, shell, open_security):
     html = (ROOT / shell / "index.html").read_text()
     fixture = f"""
 <script>
+const longPrincipal = 'principal-' + 'abcdefghij'.repeat(8);
 window.fetch = async (path) => {{
-  if (path.endsWith('/overview')) return Response.json({{collection_status: 'browser fixture'}});
+  if (path.endsWith('/overview')) return Response.json({{
+    collection_status: 'collecting',
+    last_flush: '2026-11-29T19:06:28.779835+00:00',
+    credential_count: 2,
+    principal_count: 3,
+  }});
+  if (path.includes('/principals?')) return Response.json({{
+    items: [
+      {{label: 'Community Admin', kind: 'human', status: 'active'}},
+      {{label: longPrincipal, kind: 'hub', status: 'active'}},
+    ],
+    pagination: {{total_pages: 1, snapshot_id: 'principals'}},
+  }});
   if (path.includes('/credentials?')) return Response.json({{
-    items: [{{id: 'fixture-id', purpose: 'Peer access'}}],
+    items: [{{id: 'fixture-id', purpose: 'Peer access', method: 'bearer', direction: 'inbound', status: 'active', tracking: 'unavailable'}}],
     pagination: {{total_pages: 1, snapshot_id: 'fixture'}},
   }});
   if (path.endsWith('/credentials/fixture-id')) return Response.json({{
-    purpose: 'Peer access', method: 'bearer', recent_source_ips: [{{address: '203.0.113.4'}}],
+    purpose: 'Peer access', method: 'bearer', direction: 'inbound', status: 'active',
+    created_at: '2026-07-01T10:00:00+00:00', expires_at: null, tracking: 'unavailable',
+    usage_state: 'unavailable', recent_source_ips: [{{
+      address: '203.0.113.4', first_seen: null, last_used: 'not-a-date', request_count: 2,
+    }}],
   }});
-  return Response.json({{}});
+  if (path.endsWith('/policy-revision')) return Response.json({{
+    policy_description_status: 'active revision unavailable',
+    active_policy_revision: null,
+    described_policy_revision: null,
+  }});
+  return Response.json({{items: [], pagination: {{total_pages: 0, snapshot_id: null}}}});
 }};
 {open_security}
 async function until(selector, label) {{
+  const match = typeof label === 'function' ? label : (node) => node.textContent === label;
   for (let n = 0; n < 100; n++) {{
-    const item = [...document.querySelectorAll(selector)].find(node => node.textContent === label);
+    const item = [...document.querySelectorAll(selector)].find(match);
     if (item) return item;
     await new Promise(resolve => setTimeout(resolve, 25));
   }}
-  throw Error(label);
+  throw Error(typeof label === 'string' ? label : selector);
+}}
+function textIncludes(selector, text) {{
+  return [...document.querySelectorAll(selector)].some((node) => node.textContent.includes(text));
 }}
 (async () => {{
+  await until('#tab-security time', (node) => node.textContent.includes('Updated') && !node.hidden);
+  if (!textIncludes('#tab-security strong', '2026-11-29 20:06:28')) throw Error('winter timestamp');
+  (await until('#tab-security button', 'Principals')).click();
+  await until('#tab-security th', 'Label');
+  if (document.querySelectorAll('#tab-security dt').length) throw Error('repeated labels');
+  if (!textIncludes('#tab-security td', longPrincipal)) throw Error('long principal');
   (await until('#tab-security button', 'Credentials')).click();
   (await until('#tab-security button', 'View credential')).click();
-  await until('#tab-security dd', '203.0.113.4');
+  await until('#tab-security td', '203.0.113.4');
+  if (!textIncludes('#tab-security dd', '2026-07-01 12:00:00')) throw Error('summer timestamp');
+  if (!textIncludes('#tab-security dd', 'Unknown')) throw Error('unknown timestamp');
+  if (!textIncludes('#tab-security dd', 'unavailable')) throw Error('unavailable state');
+  (await until('#tab-security button', 'Active policy source')).click();
+  await until('#tab-security dd', 'active revision unavailable');
+  const heading = document.querySelector('#tab-security time');
+  const refreshedAt = Date.parse(heading.dateTime);
+  if (!heading.textContent.includes('Updated') || Number.isNaN(refreshedAt)) throw Error('refresh timestamp');
+  if (Math.abs(Date.now() - refreshedAt) > 60_000) throw Error('refresh timestamp is not the data load');
   document.body.dataset.spSecurityBrowser = 'passed';
 }})();
 </script>

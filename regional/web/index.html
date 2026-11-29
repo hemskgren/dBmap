@@ -569,7 +569,11 @@
       if (name === 'security') {
         import('/sp-security.js').then(({createSecurityView}) => {
           if (load !== securityLoad || state.user?.role !== 'admin') return;
-          securityView ??= createSecurityView({root: $('#tab-security'), request: api});
+          securityView ??= createSecurityView({
+            root: $('#tab-security'),
+            request: api,
+            timeZone: (typeof DBMAP_DISPLAY_TIMEZONE === 'string' && DBMAP_DISPLAY_TIMEZONE.trim()) || 'Europe/Stockholm',
+          });
           return securityView.open();
         }).catch(() => {
           if (load === securityLoad) $('#tab-security').textContent = 'Security information is unavailable.';
