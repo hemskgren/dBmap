@@ -31,6 +31,8 @@ services:
     image: dbmap-web:local
     build:
       context: ./web
+      additional_contexts:
+        sp_packages: ./packages
     platform: linux/amd64
     restart: unless-stopped
     logging: *default-logging
@@ -114,6 +116,8 @@ services:
   hub-bootstrap:
     build:
       context: ./hub/bootstrap
+      additional_contexts:
+        sp_packages: ./packages
     platform: linux/amd64
     restart: unless-stopped
     logging: *default-logging
@@ -134,9 +138,11 @@ services:
       - --ssl-keyfile
       - /certs/hub-bootstrap.key
       # nginx sets X-Forwarded-For to the client. Trust it so access logs are not the proxy container IP.
-      - --forwarded-allow-ips
-      - "*"
+      - --no-proxy-headers
     environment:
+      SP_SECURITY_CAPTURE_SOCKET_PEER: "1"
+      SP_SECURITY_OUTBOUND_SOCKET: ${SP_SECURITY_OUTBOUND_SOCKET:-}
+      SP_SECURITY_TRUSTED_PROXY_IPS: ${SP_SECURITY_TRUSTED_PROXY_IPS:-}
       DBMAP_ADMIN_TOKEN: ${DBMAP_ADMIN_TOKEN:?Set DBMAP_ADMIN_TOKEN in .env}
       DBMAP_VIEWER_TOKEN: ${DBMAP_VIEWER_TOKEN:?Set DBMAP_VIEWER_TOKEN in .env}
       DBMAP_OPA_DECISION_URL: ${DBMAP_OPA_DECISION_URL:-https://opa:8181/v1/data/dbmap/authz/allow}

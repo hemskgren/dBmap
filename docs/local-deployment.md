@@ -16,7 +16,7 @@ Run dBmap’s **local Hub** on an Intel mini-PC (`linux/amd64` Docker). Ears lis
 10. [Ear simulator](#ear-simulator)
 11. [Layout and tests](#layout-and-tests)
 
-Related: [Connectivity](./connectivity.md) · [Health and availability](./health-and-availability.md) · [Device registration](./device-registration-and-deployment.md) · [Wiring](./device-wiring-and-pinout.md) · [Protocol](./protocol.md) · [Hub API](./hub-api.openapi.yaml) · [Simulator](./simulator.md) · [SECURITY.md](../SECURITY.md)
+Related: [Connectivity](./connectivity.md) · [Health and availability](./health-and-availability.md) · [Device registration](./device-registration-and-deployment.md) · [Wiring](./device-wiring-and-pinout.md) · [Protocol](./protocol.md) · [Hub API](./hub-api.openapi.yaml) · [Simulator](./simulator.md) · [SP Security operations](./security-operations.md) · [SECURITY.md](../SECURITY.md)
 
 ## What it is for
 
@@ -97,6 +97,12 @@ Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key on
 - Optional mDNS: `./scripts/publish-hub-mdns.sh "$DBMAP_LAN_IP"`.
 
 Local vs external device call-home pairs come from `.env` (`DBMAP_LOCAL_*` / `DBMAP_PUBLIC_*`), not the browser URL. After changing hosts or certs: re-run `gen-mqtt-certs.sh`, rebuild firmware that embeds the CA, then `docker compose up -d`.
+
+### Security & Access
+
+The administrator view shows credential inventory, observed use, policy evidence and collection status. For trusted source attribution, set `SP_SECURITY_TRUSTED_PROXY_IPS` in the Local Compose environment to the exact Nginx socket peer on the Hub network. Usage can still be recorded without an attributed client IP when the setting is empty.
+
+Local-to-Regional CLI activity requires the optional authenticated Unix socket bridge. Provision a private mount accessible to the Local Hub and the CLI, configure `SP_SECURITY_OUTBOUND_SOCKET` for both processes, and install the SP wheel in the CLI environment. See [SP Security operations](./security-operations.md) for the mount and credential requirements, retention, coverage gaps, and rollback guidance.
 
 ## Host fail2ban (HTTPS API and MQTT)
 

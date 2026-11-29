@@ -1,8 +1,11 @@
+import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
+from sensor_platform.security.source import CaptureOriginalPeer
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from app.api import router
+from app.api import Principal, require_policy, router
 from app.config import settings
 from app.db import init_db
 from app.device_monitor import start_monitor_thread as start_device_monitor_thread
@@ -10,6 +13,14 @@ from app.logging_config import configure_logging
 from app.mqtt_listener import start_mqtt_thread
 from app.mqtt_security import ensure_broker_security
 from app.regional_environment import start_weather_worker
+from app.sp_security import inventory, local_outbound, security
+
+
+def require_security_admin(
+    principal: Principal = Depends(require_policy("security.read", "security")),
+) -> None:
+    if principal.role != "admin":
+        raise HTTPException(403, "administrator required")
 
 configure_logging()
 
@@ -36,7 +47,8 @@ async def _lifespan(_app: FastAPI):
     # MQTT may already be running; Device Monitor tolerates MQTT being down.
     start_device_monitor_thread()
     start_weather_worker()
-    yield
+    with security.run(), local_outbound():
+        yield
 
 
 def create_app() -> FastAPI:
@@ -47,6 +59,12 @@ def create_app() -> FastAPI:
         start_mqtt_thread()
     app = FastAPI(title="dBmap hub-bootstrap", version="0.1.0", lifespan=_lifespan)
     app.include_router(router)
+    security.mount(app, inventory, require_security_admin)
+    if os.getenv("SP_SECURITY_CAPTURE_SOCKET_PEER") == "1":
+        # Uvicorn's outer proxy rewriting is disabled in this entry point.
+        # Preserve the legacy request/log behavior after the socket capture.
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
+        app.add_middleware(CaptureOriginalPeer)
     return app
 
 

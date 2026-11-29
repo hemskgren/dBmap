@@ -304,6 +304,12 @@ and supports `REGIONAL_LOCAL_API_CA_FILE` and `REGIONAL_LOCAL_API_TIMEOUT_S`.
 An authenticated Regional administrator can verify a single enrolled Hub
 with `GET /api/v1/local-hubs/{hub_id}/connection`.
 
+## Security & Access
+
+Regional administrators can view credential inventory, successful use, policy evidence and collection status. Set `SP_SECURITY_TRUSTED_PROXY_IPS` in the Regional Compose environment to the exact address of Regional Nginx on the shared Hub network to attribute inbound client IPs. This setting is independent of the Local Hub's trusted ingress.
+
+Regional outbound coverage comes from successful calls made by the configured Local peer client. Set the per-Hub HTTPS URL and dedicated bearer as described above, and use the existing Regional CA configuration. The Unix socket bridge applies to the Local sync CLI. See [SP Security operations](../docs/security-operations.md) for failure behavior, retention, active Rego verification, and upgrade and rollback guidance.
+
 ## Checks
 
 From the repository root:

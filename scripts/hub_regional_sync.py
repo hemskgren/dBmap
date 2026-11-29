@@ -43,6 +43,14 @@ class RegionalClient:
         self.url = url
         self.local = local
         self.headers = {"Authorization": f"Bearer {credential}"}
+        self._outbound_report = None
+        if not local and (path := os.getenv("SP_SECURITY_OUTBOUND_SOCKET")):
+            try:
+                from sensor_platform.security.outbound import submit_outbound
+            except ImportError:
+                pass
+            else:
+                self._outbound_report = lambda: submit_outbound(path, credential)
         self.opener = build_opener(
             HTTPSHandler(context=ssl.create_default_context(cafile=ca)),
             NoRedirect(),
@@ -57,7 +65,11 @@ class RegionalClient:
         for attempt in range(attempts):
             try:
                 with self.opener.open(request, timeout=30) as response:
-                    return json.load(response)
+                    result = json.load(response)
+                report = getattr(self, "_outbound_report", None)
+                if report is not None:
+                    report()
+                return result
             except HTTPError as exc:
                 status = exc.code
                 if status in (502, 503, 504) and attempt + 1 < attempts:

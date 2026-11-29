@@ -7,6 +7,7 @@ ADRs record durable architectural choices for this repository.
 | [0001](./0001-sensor-platform-architecture.md) | Shared Sensor Platform architecture | Accepted |
 | [0002](./0002-audio-and-candidate-engine.md) | Audio Engine and Candidate Engine | Proposed |
 | [0003](./0003-critical-observation-path-and-shared-evidence.md) | Critical Observation Path and shared acoustic evidence | Proposed |
+| [0004](./0004-sensor-platform-server-architecture.md) | Sensor Platform Server Architecture and Product Independence | Accepted |
 
 Companion overviews:
 

@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "dBmap hub-bootstrap: identity, provisioning, desired/reported state"
 requires-python = ">=3.11"
 dependencies = [
+    "sp-security>=0.1,<0.2",
     "fastapi==0.143.0",
     "uvicorn[standard]==0.32.1",
     "sqlalchemy==2.0.54",
@@ -27,3 +28,6 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["app*"]
+
+[tool.uv.sources]
+sp-security = { path = "../../packages/sp-security", editable = true }

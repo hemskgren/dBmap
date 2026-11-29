@@ -1,10 +1,20 @@
+import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
+from sensor_platform.security.source import CaptureOriginalPeer
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from app.api import router
+from app.api import Principal, _require_action, require_user, router
 from app.db import SessionLocal, init_db
 from app.security import bootstrap_accounts
+from app.sp_security import inventory, security
+
+
+def require_security_admin(principal: Principal = Depends(require_user)) -> None:
+    if principal.role != "admin":
+        raise HTTPException(403, "administrator required")
+    _require_action(principal, "security.read", {"type": "security"})
 
 
 @asynccontextmanager
@@ -15,7 +25,8 @@ async def lifespan(_app: FastAPI):
         bootstrap_accounts(db)
     finally:
         db.close()
-    yield
+    with security.run():
+        yield
 
 
 def create_app() -> FastAPI:
@@ -26,6 +37,12 @@ def create_app() -> FastAPI:
         description="Regional identity, Local Hub registry, and synchronized device registry.",
     )
     app.include_router(router)
+    security.mount(app, inventory, require_security_admin)
+    if os.getenv("SP_SECURITY_CAPTURE_SOCKET_PEER") == "1":
+        # Uvicorn's outer proxy rewriting is disabled in this entry point.
+        # Preserve the legacy request/log behavior after the socket capture.
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
+        app.add_middleware(CaptureOriginalPeer)
     return app
 
 
