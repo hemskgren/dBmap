@@ -3174,7 +3174,11 @@
         if (activeTab === 'security') {
           import(`${publicBasePath}/sp-security.js`).then(({createSecurityView}) => {
             if (load !== securityLoad || currentRole !== 'admin') return;
-            securityView ??= createSecurityView({root: document.getElementById('tab-security'), request: api});
+            securityView ??= createSecurityView({
+              root: document.getElementById('tab-security'),
+              request: api,
+              formatTime: formatSeen,
+            });
             return securityView.open();
           }).catch(() => {
             if (load === securityLoad) document.getElementById('tab-security').textContent = 'Security information is unavailable.';
