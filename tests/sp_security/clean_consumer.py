@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from fastapi import FastAPI, HTTPException, Request
 from httpx import ASGITransport, AsyncClient
 from sensor_platform.security.api import security_router
+from sensor_platform.security.audit import AuditStore
 from sensor_platform.security.contracts import Credential, Inventory, Principal
 from sensor_platform.security.instrumentation import TrackUsage, authorize_credential
 from sensor_platform.security.usage import UsageCollector, UsageStore
@@ -36,8 +37,10 @@ async def main() -> None:
         store = UsageStore(engine)
         store.migrate()
         collector = UsageCollector(store)
+        audit = AuditStore(engine)
+        audit.migrate()
         app = FastAPI()
-        app.include_router(security_router(inventory, authorize, collector))
+        app.include_router(security_router(inventory, authorize, collector, audit))
         app.add_middleware(TrackUsage, collector=collector, trusted_peers=frozenset())
         collector.start()
         try:

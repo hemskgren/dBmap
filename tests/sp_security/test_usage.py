@@ -60,3 +60,23 @@ def test_concurrent_queue_is_bounded_and_flushes_on_stop(tmp_path):
     collector.stop()
     assert collector.last_flush is not None
     assert store.get("credential")["recent_source_ips"][0]["request_count"] == 128
+
+
+def test_audit_age_and_count_limits(tmp_path):
+    from sensor_platform.security.audit import AuditEvent, AuditStore
+
+    store = AuditStore(create_engine(f"sqlite:///{tmp_path / 'audit.db'}"), cap=2)
+    store.migrate()
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    store.append(tuple(
+        AuditEvent(
+            occurred_at=now + timedelta(seconds=index),
+            kind="inventory",
+            outcome="success",
+            principal_id=f"operator-{index}",
+        )
+        for index in range(3)
+    ), now + timedelta(seconds=3))
+    assert [event.principal_id for event in store.recent(100)] == ["operator-2", "operator-1"]
+    store.append((), now + timedelta(days=31))
+    assert store.recent(100) == []

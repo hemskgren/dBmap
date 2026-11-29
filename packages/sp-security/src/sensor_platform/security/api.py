@@ -5,12 +5,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
+from .audit import AuditEvent, AuditStore
 from .contracts import Credential, Inventory, PolicyDescription, Principal
 from .usage import UsageCollector
 
 
 def security_router(
-    inventory: Inventory, authorize: Callable, collector: UsageCollector,
+    inventory: Inventory, authorize: Callable, collector: UsageCollector, audit: AuditStore,
 ) -> APIRouter:
     def disable_cache(response: Response) -> None:
         response.headers["Cache-Control"] = "no-store"
@@ -52,5 +53,9 @@ def security_router(
     @router.get("/policies")
     def policies() -> list[PolicyDescription]:
         return list(inventory.policies())
+
+    @router.get("/audit")
+    def audit_events(limit: Annotated[int, Query(ge=1, le=500)] = 200) -> list[AuditEvent]:
+        return audit.recent(limit)
 
     return router
