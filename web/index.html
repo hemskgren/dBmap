@@ -625,6 +625,11 @@
               </div>
             </div>
           </section>
+          <section id="regional-integration" hidden>
+            <h3>Regional Hub integration</h3>
+            <dl id="regional-integration-status" class="meta"></dl>
+            <p class="notice">Configuration status only. Live connectivity is checked separately.</p>
+          </section>
         </section>
         <section id="tab-operations" role="tabpanel" aria-labelledby="tab-button-operations" hidden>
           <div class="toolbar">
@@ -840,7 +845,7 @@
             </dialog>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Device</th><th>Type</th><th>Status</th><th>Provisioning</th><th>Lifecycle</th><th>Assigned owner</th><th>Location</th><th></th></tr></thead>
+                <thead><tr><th>Device</th><th>Type</th><th>Status</th><th>Provisioning</th><th>Lifecycle</th><th>Management</th><th>Assigned owner</th><th>Location</th><th></th></tr></thead>
                 <tbody id="device-list" aria-live="polite"></tbody>
               </table>
             </div>
@@ -986,7 +991,7 @@
           </form>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>User ID</th><th>Name</th><th>Status</th><th>GitHub identities</th><th id="users-actions-heading">Actions</th></tr></thead>
+              <thead><tr><th>User ID</th><th>Name</th><th>Status</th><th>Source</th><th>GitHub identities</th><th id="users-actions-heading">Actions</th></tr></thead>
               <tbody id="user-list" aria-live="polite"></tbody>
             </table>
           </div>
@@ -1008,7 +1013,7 @@
           </form>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Group</th><th>Group ID</th><th>Status</th><th>Members</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Group</th><th>Group ID</th><th>Status</th><th>Source</th><th>Members</th><th>Actions</th></tr></thead>
               <tbody id="group-list" aria-live="polite"></tbody>
             </table>
           </div>
@@ -2970,7 +2975,19 @@
         }
       }
 
+      function renderRegionalIntegration(integration) {
+        const section = document.getElementById('regional-integration');
+        const fields = document.getElementById('regional-integration-status');
+        section.hidden = !integration?.configured;
+        fields.replaceChildren();
+        if (section.hidden) return;
+        if (integration.url) addDetailField(fields, 'Regional Hub URL', integration.url);
+        addDetailField(fields, 'Outbound synchronization', integration.outbound_configured ? 'Configured' : 'Not configured');
+        addDetailField(fields, 'Inbound Regional API', integration.inbound_configured ? 'Configured' : 'Not configured');
+      }
+
       function renderHubStatus(status) {
+        renderRegionalIntegration(status.regional_integration);
         const summary = status.summary;
         hubAddresses = status.addresses || {};
         currentHubId = status.hub_id || '';
@@ -3155,6 +3172,10 @@
         }
       }
 
+      function sourceLabel(source) {
+        return source === 'regional' ? 'Regional' : 'Local';
+      }
+
       function renderUsers(users) {
         const isAdmin = currentRole === 'admin';
         document.getElementById('users-actions-heading').hidden = !isAdmin;
@@ -3163,20 +3184,21 @@
         if (!users.length) {
           const row = el('tr');
           const cell = el('td', 'No internal users have been created.');
-          cell.colSpan = 5;
+          cell.colSpan = 6;
           row.append(cell);
           list.append(row);
           return;
         }
         for (const user of users) {
+          const canEdit = isAdmin && user.identity_source !== 'regional';
           const row = el('tr');
-          row.append(el('td', user.user_id), el('td', user.display_name), el('td', user.status));
+          row.append(el('td', user.user_id), el('td', user.display_name), el('td', user.status), el('td', sourceLabel(user.identity_source)));
           const identityCell = el('td');
           const identityList = el('div', undefined, 'user-identity-list');
           for (const identity of user.external_identities) {
             const identityRow = el('div');
             identityRow.append(el('span', `${identity.provider}: ${identity.provider_subject} (${identity.status}) `));
-            if (isAdmin) {
+            if (canEdit) {
               const identityButton = el('button', identity.status === 'active' ? 'Disable identity' : 'Activate identity', 'secondary');
               identityButton.type = 'button';
               identityButton.addEventListener('click', async () => {
@@ -3189,7 +3211,7 @@
             }
             identityList.append(identityRow);
           }
-          if (isAdmin) {
+          if (canEdit) {
             const identityForm = el('form', undefined, 'user-identity-form');
             const subject = el('input');
             subject.type = 'text';
@@ -3222,7 +3244,7 @@
 
           const actions = el('td');
           actions.hidden = !isAdmin;
-          if (isAdmin) {
+          if (canEdit) {
             const statusButton = el('button', user.status === 'active' ? 'Disable user' : 'Activate user', user.status === 'active' ? 'danger' : 'secondary');
             statusButton.type = 'button';
             statusButton.addEventListener('click', async () => {
@@ -3284,18 +3306,20 @@
         if (!groups.length) {
           const row = el('tr');
           const cell = el('td', 'No groups have been created.');
-          cell.colSpan = 5;
+          cell.colSpan = 6;
           row.append(cell);
           list.append(row);
           return;
         }
 
         for (const group of groups) {
+          const canEdit = isAdmin && group.identity_source !== 'regional';
           const row = el('tr');
           row.append(
             el('td', group.name),
             el('td', group.group_id),
             el('td', group.status),
+            el('td', sourceLabel(group.identity_source)),
           );
           const membersCell = el('td');
           const members = el('div', undefined, 'group-members');
@@ -3320,7 +3344,7 @@
             }
             memberInfo.append(identifiers);
             memberRow.append(memberInfo);
-            if (isAdmin) {
+            if (canEdit) {
               const controls = el('div', undefined, 'group-member-control');
               const roleSelect = document.createElement('select');
               roleSelect.setAttribute('aria-label', `Role for ${member.display_name}`);
@@ -3360,7 +3384,7 @@
             members.append(memberRow);
           }
           if (!group.members.length) members.append(el('span', 'No members'));
-          if (isAdmin) {
+          if (canEdit) {
             const addForm = el('form', undefined, 'group-member group-member-add');
             const userSelect = document.createElement('select');
             userSelect.setAttribute('aria-label', `Add member to ${group.name}`);
@@ -3395,7 +3419,7 @@
           row.append(membersCell);
 
           const actions = el('td');
-          if (isAdmin) {
+          if (canEdit) {
             const statusButton = el('button', group.status === 'active' ? 'Disable group' : 'Activate group', `group-status-button ${group.status === 'active' ? 'danger' : 'secondary'}`);
             statusButton.type = 'button';
             statusButton.addEventListener('click', async () => {
@@ -3434,6 +3458,11 @@
 
       let allDevices = [];
 
+      function deviceOwnerLabel(device) {
+        if (!device.owner_display_name) return 'Unassigned';
+        return `${device.owner_display_name} (${device.owner_type === 'group' ? 'G' : 'U'})`;
+      }
+
       function updateDeviceFilterOptions(devices) {
         const filters = [
           ['device-filter-type', 'All types', [...new Set(devices.map((device) => device.node_type))].sort()],
@@ -3455,7 +3484,7 @@
           const key = device.owner_type && device.owner_id
             ? `${device.owner_type}:${device.owner_id}`
             : 'unassigned';
-          owners.set(key, device.owner_display_name || 'Unassigned');
+          owners.set(key, deviceOwnerLabel(device));
         }
         ownerSelect.replaceChildren(new Option('All owners', ''));
         for (const [key, label] of [...owners.entries()].sort((a, b) => a[1].localeCompare(b[1]))) {
@@ -3485,7 +3514,7 @@
         if (!filteredDevices.length) {
           const row = el('tr');
           const cell = el('td', devices.length ? 'No devices match these filters.' : 'No devices are registered yet.');
-          cell.colSpan = 8;
+          cell.colSpan = 9;
           row.append(cell);
           list.append(row);
         }
@@ -3496,7 +3525,8 @@
           row.append(el('td', device.status, device.status));
           row.append(el('td', device.provisioning_state));
           row.append(el('td', device.lifecycle_state));
-          row.append(el('td', device.owner_display_name || 'Unassigned'));
+          row.append(el('td', sourceLabel(device.management_source)));
+          row.append(el('td', deviceOwnerLabel(device)));
           row.append(el('td', device.installation
             ? `${device.installation.latitude}, ${device.installation.longitude}`
             : 'Not set'));
@@ -3635,6 +3665,8 @@
           ['Chip variant', device.chip_variant || 'Not recorded'],
           ['Chip MAC', device.chip_mac || 'Not recorded'],
           ['Provisioning', device.provisioning_state], ['Lifecycle', device.lifecycle_state],
+          ['Management source', sourceLabel(device.management_source)],
+          ['Regional Hub ID', device.regional_hub_id],
           ['Operational mode', device.availability || 'Unknown'], ['Status', device.status],
           ['Created', formatSeen(device.created_at)],
           ['First completed installation', formatSeen(device.first_installation_completed_at)],
@@ -3961,6 +3993,36 @@
         if (currentRole === 'admin') {
           renderDeviceLifecycleActions(detail, device);
           const management = el('details', undefined, 'device-admin-panel');
+          const managementForm = el('form', undefined, 'device-admin-body');
+          const label = el('label', 'Management source');
+          const source = document.createElement('select');
+          source.append(new Option('Local', 'local'), new Option('Regional', 'regional'));
+          source.value = device.management_source || 'local';
+          label.append(source);
+          const saveManagement = el('button', 'Save management source');
+          saveManagement.type = 'submit';
+          const managementStatus = el('output');
+          managementStatus.setAttribute('aria-live', 'polite');
+          managementForm.append(label, saveManagement, managementStatus);
+          managementForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            saveManagement.disabled = true;
+            try {
+              const updated = await api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}/management-source`, {
+                method: 'PUT', body: JSON.stringify({management_source: source.value}),
+              });
+              await refreshDevices();
+              renderDeviceDetail(updated);
+            } catch (error) {
+              managementStatus.textContent = error.message;
+            } finally {
+              saveManagement.disabled = false;
+            }
+          });
+          management.append(el('summary', 'Change management source'),
+            el('p', 'Changing the source controls publication eligibility. Regional device operations are pending integration.', 'notice'),
+            managementForm);
+          detail.append(management);
           const editor = el('details');
           editor.className = 'device-admin-panel';
           editor.append(el('summary', 'Edit installation'));

@@ -3,7 +3,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -73,7 +73,10 @@ from app.schemas import (
     OutputCommandView,
     ProvisionRequest,
     ProvisionResponse,
+    RegistrationChipView,
+    RegistrationIdentityView,
     Topics,
+    normalize_chip_mac,
 )
 from app.topics import topics_for
 
@@ -172,6 +175,8 @@ def create_node(
     db: Session,
     body: CreateNodeRequest,
     idempotency_key: str | None = None,
+    *,
+    regional_hub_id: str | None = None,
 ) -> CreateNodeResponse:
     if idempotency_key is not None:
         previous = db.get(RegistrationRequest, idempotency_key)
@@ -182,13 +187,18 @@ def create_node(
         existing_mac = db.scalars(
             select(Node).where(Node.chip_mac == body.chip_mac)
         ).first()
+        if regional_hub_id and body.replace_existing_chip_mac and (
+            existing_mac is None or existing_mac.node_id != body.replaces_node_id
+            or existing_mac.management_source != "regional"
+            or existing_mac.regional_hub_id != regional_hub_id
+            or existing_mac.lifecycle_state != "deactivated"
+        ):
+            raise DuplicateChipMac(body.replaces_node_id or "unknown", body.chip_mac)
         if existing_mac is not None:
             if not body.replace_existing_chip_mac:
                 raise DuplicateChipMac(existing_mac.node_id, body.chip_mac)
             existing_mac.chip_mac = None
-            if body.chip_variant:
-                # Keep historical variant text on the prior node; new node gets the current reading.
-                pass
+            db.flush()
 
     node_id = _allocate_available_node_id(db, body.node_type, body.simulated)
 
@@ -199,6 +209,8 @@ def create_node(
         chip_mac=body.chip_mac,
         chip_variant=body.chip_variant,
         provisioning_state="pending",
+        management_source=body.management_source,
+        regional_hub_id=regional_hub_id,
         availability="SERVICE",
     )
     add_initial_owner(db, node_id, body.owner_type, body.owner_id)
@@ -501,8 +513,6 @@ def get_node(db: Session, node_id: str) -> NodeView:
 
 
 def get_node_by_chip_mac(db: Session, chip_mac: str) -> NodeView:
-    from app.schemas import normalize_chip_mac
-
     normalized = normalize_chip_mac(chip_mac)
     if normalized is None:
         raise KeyError(chip_mac)
@@ -510,6 +520,29 @@ def get_node_by_chip_mac(db: Session, chip_mac: str) -> NodeView:
     if node is None:
         raise KeyError(chip_mac)
     return node_view(db, node, include_monitoring=True)
+
+
+def lookup_registration_identity(
+    db: Session, chip_mac: str, reported_node_id: str,
+) -> RegistrationIdentityView:
+    normalized = normalize_chip_mac(chip_mac)
+    if normalized is None:
+        raise ValueError("chip_mac must be a 12-digit hexadecimal MAC address")
+    reported_node_id = reported_node_id.upper()
+    matches = db.scalars(select(Node).where(or_(Node.chip_mac == normalized, Node.node_id == reported_node_id)))
+    by_mac = by_reported_id = None
+    for node in matches:
+        if node.chip_mac == normalized:
+            by_mac = node
+        if node.node_id == reported_node_id:
+            by_reported_id = node
+
+    def registration(node: Node | None) -> RegistrationChipView | None:
+        if node is None:
+            return None
+        return RegistrationChipView.model_validate(node_view(db, node), from_attributes=True)
+
+    return RegistrationIdentityView(by_mac=registration(by_mac), by_reported_id=registration(by_reported_id))
 
 
 def set_desired(db: Session, node_id: str, body: DesiredStateBody) -> NodeView:
@@ -1033,6 +1066,8 @@ def node_view(db: Session, node: Node, *, include_monitoring: bool = False) -> N
         hardware_revision=node.hardware_revision,
         chip_mac=node.chip_mac,
         chip_variant=node.chip_variant,
+        management_source=node.management_source,
+        regional_hub_id=node.regional_hub_id,
         provisioning_state=node.provisioning_state,
         lifecycle_state=node.lifecycle_state,
         availability=node.availability,

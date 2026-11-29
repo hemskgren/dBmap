@@ -33,6 +33,8 @@ class User(Base):
     )
     display_name: Mapped[str] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(16), default="active")
+    identity_source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
+    regional_hub_id: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
@@ -53,10 +55,12 @@ class Group(Base):
         String(36), primary_key=True, default=lambda: str(uuid4())
     )
     name: Mapped[str] = mapped_column(String(128))
-    created_by_user_id: Mapped[str] = mapped_column(
+    created_by_user_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.user_id", ondelete="RESTRICT"), index=True
     )
     status: Mapped[str] = mapped_column(String(16), default="active")
+    identity_source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
+    regional_hub_id: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
@@ -141,6 +145,8 @@ class Node(Base):
         DateTime(timezone=True), nullable=True
     )
     availability: Mapped[str] = mapped_column(String(32), default="SERVICE")
+    management_source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
+    regional_hub_id: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )

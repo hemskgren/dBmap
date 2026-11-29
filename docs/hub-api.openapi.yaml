@@ -1749,6 +1749,38 @@ paths:
         - Hub
       security:
         - bearerAuth: []
+  /api/v1/nodes/{node_id}/management-source:
+    put:
+      summary: Set publication eligibility as a Local Hub administrator
+      operationId: setManagementSource
+      parameters:
+        - name: node_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [management_source]
+              properties:
+                management_source:
+                  type: string
+                  enum: [local, regional]
+      responses:
+        "200":
+          description: Updated device
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeView"
+        "403":
+          description: Local administrator access required
+        "409":
+          description: Regional Hub identity unavailable or mismatched
   /api/v1/nodes:
     post:
       summary: Register a node
@@ -1862,13 +1894,26 @@ paths:
           schema:
             type: string
             title: Chip Mac
+        - name: reported_node_id
+          in: query
+          required: false
+          description: >-
+            Return scoped registration matches for the physical MAC and reported ID.
+            Available to Local administrators and the Regional service identity.
+            A successful lookup returns null for each missing match.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
       responses:
         "200":
           description: Successful Response
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/NodeView"
+                oneOf:
+                  - $ref: "#/components/schemas/NodeView"
+                  - $ref: "#/components/schemas/RegistrationChipView"
+                  - $ref: "#/components/schemas/RegistrationIdentityView"
         "422":
           description: Request body or query failed validation.
           content:
@@ -3045,6 +3090,15 @@ components:
           title: Owner Id
           type: string
           nullable: true
+        management_source:
+          type: string
+          enum: [local, regional]
+          default: local
+          description: Regional registration requires the dedicated Regional service credential and an idempotency key.
+        replaces_node_id:
+          type: string
+          nullable: true
+          description: Exact deactivated Regional-managed node being replaced by the Regional service.
         replace_existing_chip_mac:
           type: boolean
           title: Replace Existing Chip Mac
@@ -3266,6 +3320,13 @@ components:
       title: DeviceOwnershipView
     DeviceSummaryView:
       properties:
+        management_source:
+          type: string
+          enum: [local, regional]
+          default: local
+        regional_hub_id:
+          type: string
+          nullable: true
         node_id:
           type: string
           title: Node Id
@@ -3410,6 +3471,13 @@ components:
       title: GroupStatusBody
     GroupView:
       properties:
+        identity_source:
+          type: string
+          enum: [local, regional]
+          default: local
+        regional_hub_id:
+          type: string
+          nullable: true
         group_id:
           type: string
           title: Group Id
@@ -3424,6 +3492,7 @@ components:
           title: Status
         created_by_user_id:
           type: string
+          nullable: true
           title: Created By User Id
         created_at:
           type: string
@@ -3577,8 +3646,48 @@ components:
       required:
         - lifecycle_state
       title: NodeLifecycleBody
+    RegistrationChipView:
+      type: object
+      additionalProperties: false
+      required: [node_id, node_type, lifecycle_state, provisioning_state, management_source, regional_hub_id, owner_type, owner_id]
+      properties:
+        node_id:
+          type: string
+        node_type:
+          type: string
+        lifecycle_state:
+          type: string
+        provisioning_state:
+          type: string
+        management_source:
+          type: string
+        regional_hub_id:
+          type: [string, "null"]
+        owner_type:
+          type: [string, "null"]
+        owner_id:
+          type: [string, "null"]
+    RegistrationIdentityView:
+      type: object
+      required: [by_mac, by_reported_id]
+      properties:
+        by_mac:
+          anyOf:
+            - $ref: "#/components/schemas/RegistrationChipView"
+            - type: "null"
+        by_reported_id:
+          anyOf:
+            - $ref: "#/components/schemas/RegistrationChipView"
+            - type: "null"
     NodeView:
       properties:
+        management_source:
+          type: string
+          enum: [local, regional]
+          default: local
+        regional_hub_id:
+          type: string
+          nullable: true
         created_at:
           type: string
           format: date-time
@@ -4904,6 +5013,13 @@ components:
       title: UserStatusBody
     UserView:
       properties:
+        identity_source:
+          type: string
+          enum: [local, regional]
+          default: local
+        regional_hub_id:
+          type: string
+          nullable: true
         user_id:
           type: string
           title: User Id

@@ -20,10 +20,12 @@ from sqlalchemy import select
 from test_service import valid_observation_payload
 
 
-def test_only_deactivated_device_can_be_deleted_without_erasing_observations():
+def test_only_deactivated_device_can_be_deleted_without_erasing_observations(monkeypatch):
     client = TestClient(create_app())
     admin = {"Authorization": f"Bearer {settings.admin_token}"}
     viewer = {"Authorization": f"Bearer {settings.viewer_token}"}
+    monkeypatch.setattr(settings, "regional_token", "test-regional-deletion")
+    regional = {"Authorization": "Bearer test-regional-deletion"}
 
     owner = client.post("/api/v1/users", json={"display_name": "Deletion test owner"}, headers=admin)
     assert owner.status_code == 200, owner.text
@@ -43,6 +45,7 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations():
     path = f"/api/v1/nodes/{node_id}"
 
     assert client.delete(path, headers=viewer).status_code == 403
+    assert client.delete(path, headers=regional).status_code == 403
     active = client.delete(path, headers=admin)
     assert active.status_code == 409
     assert active.json()["detail"] == {

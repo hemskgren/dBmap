@@ -87,3 +87,42 @@ def test_identity_tables_are_additive_to_existing_device_data() -> None:
     with Session(engine) as db:
         assert db.get(Node, "EAR-007").node_id == "EAR-007"
         assert db.get(Node, "EAR-007").node_type == "ear"
+
+
+def test_management_source_migration_preserves_legacy_group_links(tmp_path, monkeypatch):
+    from app import db
+    from sqlalchemy import create_engine
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'pre-regional.db'}")
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE TABLE users (user_id TEXT PRIMARY KEY, display_name TEXT, status TEXT)"
+        )
+        conn.exec_driver_sql(
+            "CREATE TABLE groups (group_id TEXT PRIMARY KEY, name TEXT NOT NULL, "
+            "created_by_user_id TEXT NOT NULL REFERENCES users(user_id), status TEXT NOT NULL, "
+            "created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL)"
+        )
+        conn.exec_driver_sql(
+            "CREATE TABLE group_memberships (group_id TEXT REFERENCES groups(group_id), user_id TEXT)"
+        )
+        conn.exec_driver_sql("CREATE TABLE nodes (node_id TEXT PRIMARY KEY)")
+        conn.exec_driver_sql("INSERT INTO users VALUES ('user', 'User', 'active')")
+        conn.exec_driver_sql(
+            "INSERT INTO groups VALUES ('group', 'Group', 'user', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        )
+        conn.exec_driver_sql("INSERT INTO group_memberships VALUES ('group', 'user')")
+        conn.exec_driver_sql("INSERT INTO nodes VALUES ('EAR-123')")
+    monkeypatch.setattr(db, "engine", engine)
+    db._migrate_management_sources()
+    db._migrate_management_sources()
+    with engine.begin() as conn:
+        assert conn.exec_driver_sql(
+            "SELECT identity_source, regional_hub_id FROM users WHERE user_id='user'"
+        ).one() == ("local", None)
+        assert conn.exec_driver_sql(
+            "SELECT group_id, created_by_user_id, identity_source FROM groups"
+        ).one() == ("group", "user", "local")
+        assert conn.exec_driver_sql("SELECT * FROM group_memberships").one() == ("group", "user")
+        assert conn.exec_driver_sql("SELECT management_source FROM nodes").scalar_one() == "local"
+        assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []

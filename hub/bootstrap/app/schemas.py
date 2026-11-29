@@ -43,6 +43,9 @@ class CreateNodeRequest(BaseModel):
     owner_id: str | None = None
     replace_existing_chip_mac: bool = False
 
+    management_source: Literal["local", "regional"] = "local"
+    replaces_node_id: str | None = Field(default=None, max_length=64)
+
     @field_validator("chip_mac")
     @classmethod
     def validate_chip_mac(cls, value: str | None) -> str | None:
@@ -79,6 +82,22 @@ class HardwareRevisionBody(BaseModel):
         if not normalized:
             raise ValueError("hardware_revision must not be blank")
         return normalized
+
+
+class RegistrationChipView(BaseModel):
+    node_id: str
+    node_type: str
+    lifecycle_state: str
+    provisioning_state: str
+    management_source: str
+    regional_hub_id: str | None
+    owner_type: str | None
+    owner_id: str | None
+
+
+class RegistrationIdentityView(BaseModel):
+    by_mac: RegistrationChipView | None
+    by_reported_id: RegistrationChipView | None
 
 
 class CreateNodeResponse(BaseModel):
@@ -806,6 +825,8 @@ class ObservationCountView(BaseModel):
 
 
 class NodeView(BaseModel):
+    management_source: Literal["local", "regional"] = "local"
+    regional_hub_id: str | None = None
     node_id: str
     node_type: str
     hardware_revision: str
@@ -831,6 +852,8 @@ class NodeView(BaseModel):
 
 
 class DeviceSummaryView(BaseModel):
+    management_source: Literal["local", "regional"] = "local"
+    regional_hub_id: str | None = None
     node_id: str
     node_type: str
     hardware_revision: str
@@ -876,7 +899,35 @@ class UserIdentityView(BaseModel):
     last_authenticated_at: datetime | None
 
 
+class ManagementSourceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    management_source: Literal["local", "regional"]
+
+
+class RegionalOwnerIdentity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    identity_id: UUID
+    identity_type: Literal["user", "group"]
+    display_name: str = Field(min_length=1, max_length=128)
+    status: Literal["active", "disabled"]
+    identity_source: Literal["regional"]
+    regional_hub_id: str = Field(min_length=1, max_length=64)
+
+
+class RegionalOwnerImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    regional_hub_id: str = Field(min_length=1, max_length=64)
+    dry_run: bool = False
+    clean: bool = False
+    items: list[RegionalOwnerIdentity]
+
+
 class UserView(BaseModel):
+    identity_source: Literal["local", "regional"] = "local"
+    regional_hub_id: str | None = None
     user_id: str
     display_name: str
     status: Literal["active", "disabled"]
@@ -950,10 +1001,12 @@ class GroupMemberView(BaseModel):
 
 
 class GroupView(BaseModel):
+    identity_source: Literal["local", "regional"] = "local"
+    regional_hub_id: str | None = None
     group_id: str
     name: str
     status: Literal["active", "disabled"]
-    created_by_user_id: str
+    created_by_user_id: str | None
     created_at: datetime
     updated_at: datetime
     members: list[GroupMemberView]
