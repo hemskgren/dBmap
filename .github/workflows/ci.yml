@@ -117,7 +117,7 @@ jobs:
           for profile in hub/bootstrap regional/hub; do
             profile_env=$(mktemp -d "$RUNNER_TEMP/sp-hub.XXXXXX")
             uv venv --python 3.14 "$profile_env/venv"
-            uv pip install --python "$profile_env/venv/bin/python" \
+            uv pip install --no-sources --python "$profile_env/venv/bin/python" \
               "$RUNNER_TEMP"/sp-artifacts/*.whl "./$profile" httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
             (
               cd "$profile"
