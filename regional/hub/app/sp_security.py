@@ -12,9 +12,11 @@ from sensor_platform.security.contracts import (
 )
 from sensor_platform.security.host import SecurityHost
 from sensor_platform.security.instrumentation import authorize_current
+from sensor_platform.security.policy_revision import read_policy_revision
 from sensor_platform.security.usage import Use
 from sqlalchemy import select
 
+from app.config import settings
 from app.db import SessionLocal, engine
 from app.models import LocalHub, LoginSession, User
 
@@ -142,4 +144,11 @@ def conditions():
     )
 
 
-inventory = Inventory(principals, credentials, policies, roles, bindings, conditions)
+def policy_revision():
+    return read_policy_revision(
+        settings.opa_decision_url, settings.opa_ca_file, settings.opa_timeout_s,
+        "regional.authz", "045de4101a4e4cbfc32d860b9a034d9f12810d4805b4e2030ee31a1cfab5dcfa",
+    )
+
+
+inventory = Inventory(principals, credentials, policies, roles, bindings, conditions, policy_revision)

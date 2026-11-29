@@ -8,6 +8,14 @@ from typing import Literal
 from pydantic import BaseModel, field_validator
 
 
+def _unknown_policy_revision() -> dict:
+    return {
+        "policy_description_status": "active revision unavailable",
+        "active_policy_revision": None,
+        "described_policy_revision": None,
+    }
+
+
 class Principal(BaseModel):
     id: str
     kind: str
@@ -54,3 +62,4 @@ class Inventory:
     roles: Callable[[], Iterable[dict]] = tuple
     bindings: Callable[[], Iterable[dict]] = tuple
     conditions: Callable[[], Iterable[PolicyDescription]] = tuple
+    policy_revision: Callable[[], dict] = _unknown_policy_revision

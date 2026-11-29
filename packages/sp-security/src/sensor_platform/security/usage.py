@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from queue import Empty, Full, Queue
 from threading import Event, Thread
+from time import monotonic
 from uuid import uuid4
 
 from sqlalchemy import Engine, text
@@ -139,11 +140,12 @@ class Failure:
 class UsageCollector:
     def __init__(
         self, store: UsageStore, capacity: int = 4096, interval: float = 10,
-        audit: AuditStore | None = None,
+        audit: AuditStore | None = None, retry_window: float = 30,
     ):
         self.store = store
         self.audit = audit
         self.interval = interval
+        self.retry_window = retry_window
         self.queue: Queue[Use | Failure | AuditEvent] = Queue(maxsize=capacity)
         self.stopped = Event()
         self.thread: Thread | None = None
@@ -167,10 +169,21 @@ class UsageCollector:
         self.thread = Thread(target=self._run, name="sp-security-usage", daemon=True)
         self.thread.start()
 
-    def stop(self) -> None:
+    def stop(self, *, wait: bool = False) -> None:
         self.stopped.set()
         if self.thread is not None:
-            self.thread.join(timeout=5)
+            self.thread.join(timeout=None if wait else 5)
+
+    def coverage(self) -> dict:
+        status = "tracking unavailable"
+        if self.last_flush:
+            status = "partial coverage" if self.loss_observed else "collecting"
+        if self.storage_unavailable:
+            status = "storage unavailable"
+        return {
+            "collection_status": status, "last_flush": self.last_flush,
+            "collection_started_at": self.started_at, "dropped_since_start": self.dropped,
+        }
 
     def _drain(self) -> tuple[Use | Failure | AuditEvent, ...]:
         drained = []
@@ -182,38 +195,36 @@ class UsageCollector:
         return tuple(drained)
 
     def _run(self) -> None:
+        pending = None
         while True:
             stopping = self.stopped.wait(self.interval)
-            batch, received = str(uuid4()), datetime.now(UTC)
-            drained = self._drain()
-            events = tuple(event for event in drained if isinstance(event, Use))
-            failures = Counter(event.status for event in drained if isinstance(event, Failure))
-            for _ in range(2):
-                try:
-                    self.store.apply(batch, received, events)
-                    self.last_flush = datetime.now(UTC)
-                    self.storage_unavailable = False
-                    break
-                except SQLAlchemyError:
-                    self.storage_unavailable = True
-            else:
-                if events:
-                    self.loss_observed = True
-                    self.dropped += len(events)
-            if self.audit is not None:
-                audits = tuple(event for event in drained if isinstance(event, AuditEvent))
-                try:
-                    self.audit.append(audits + tuple(
-                        AuditEvent(
-                            occurred_at=received, kind="authorization" if status == 403 else "authentication",
-                            outcome="denied", count=count,
-                        )
-                        for status, count in failures.items()
-                    ), received)
-                except SQLAlchemyError:
-                    self.storage_unavailable = True
-                    if failures or audits:
-                        self.loss_observed = True
-                        self.dropped += sum(failures.values()) + len(audits)
-            if stopping:
+            if pending is None:
+                batch, received = str(uuid4()), datetime.now(UTC)
+                drained = self._drain()
+                events = tuple(event for event in drained if isinstance(event, Use))
+                failures = Counter(event.status for event in drained if isinstance(event, Failure))
+                audits = tuple(event for event in drained if isinstance(event, AuditEvent)) + tuple(
+                    AuditEvent(
+                        occurred_at=received, kind="authorization" if status == 403 else "authentication",
+                        outcome="denied", count=count,
+                    )
+                    for status, count in failures.items()
+                )
+                pending = batch, received, events, audits, len(drained), monotonic() + self.retry_window
+
+            batch, received, events, audits, size, deadline = pending
+            try:
+                self.store.apply(batch, received, events)
+                if self.audit is not None:
+                    self.audit.append(audits, received, batch)
+                pending = None
+                self.last_flush = datetime.now(UTC)
+                self.storage_unavailable = False
+            except SQLAlchemyError:
+                self.storage_unavailable = True
+                if monotonic() >= deadline or stopping:
+                    self.loss_observed |= bool(size)
+                    self.dropped += size
+                    pending = None
+            if stopping and self.queue.empty():
                 return

@@ -24,19 +24,15 @@ def security_router(
 
     @router.get("/overview")
     def overview():
-        collection_status = "tracking unavailable"
-        if collector.last_flush:
-            collection_status = "partial coverage" if collector.loss_observed else "collecting"
-        if collector.storage_unavailable:
-            collection_status = "storage unavailable"
         return {
-            "collection_status": collection_status,
-            "last_flush": collector.last_flush,
-            "collection_started_at": collector.started_at,
-            "dropped_since_start": collector.dropped,
+            **collector.coverage(),
             "credential_count": sum(1 for _ in inventory.credentials()),
             "principal_count": sum(1 for _ in inventory.principals()),
         }
+
+    @router.get("/policy-revision")
+    def policy_revision():
+        return inventory.policy_revision()
 
     @router.get("/principals/{principal_id}")
     def principal(principal_id: str):
@@ -56,11 +52,15 @@ def security_router(
             if record.id == credential_id:
                 usage = collector.store.get(record.id)
                 latest = next(iter(usage["recent_source_ips"]), {})
+                coverage = collector.coverage()
+                collection_status = coverage["collection_status"]
                 if usage["last_success"] is not None:
                     state = "recorded"
-                elif record.tracking == "unavailable" or collector.storage_unavailable:
+                elif record.tracking == "unavailable" or collection_status in {
+                    "collector relay unavailable", "storage unavailable",
+                }:
                     state = "unavailable"
-                elif collector.last_flush is None or collector.loss_observed:
+                elif collection_status != "collecting":
                     state = "partial"
                 else:
                     state = "not_observed"

@@ -8,6 +8,7 @@ export function createSecurityView({root, request}) {
     ['Roles', 'roles', ['id', 'description']],
     ['Role bindings', 'role-bindings', ['principal_id', 'role_id']],
     ['Access conditions', 'access-conditions', ['action', 'predicate', 'enforcement']],
+    ['Active policy source', 'policy-revision', ['policy_description_status', 'active_policy_revision', 'described_policy_revision']],
     ['Policies', 'policies', ['layer', 'action', 'predicate', 'enforcement', 'revision']],
     ['Audit', 'audit', ['occurred_at', 'kind', 'outcome', 'count']],
   ];

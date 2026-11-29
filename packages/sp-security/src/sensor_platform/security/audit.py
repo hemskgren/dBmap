@@ -41,8 +41,26 @@ class AuditStore:
                 ON sp_security_audit (occurred_at, id)
             """))
 
-    def append(self, events: tuple[AuditEvent, ...], now: datetime) -> None:
+            db.execute(text("""
+                CREATE TABLE IF NOT EXISTS sp_security_audit_batches (
+                    id TEXT PRIMARY KEY, recorded_at TEXT NOT NULL
+                )
+            """))
+
+    def append(
+        self, events: tuple[AuditEvent, ...], now: datetime, batch_id: str | None = None,
+    ) -> None:
         with self.engine.begin() as db:
+            if events and batch_id is not None:
+                marker = db.execute(text("""
+                    INSERT INTO sp_security_audit_batches VALUES (:id, :now)
+                    ON CONFLICT(id) DO NOTHING
+                """), {"id": batch_id, "now": now.isoformat()})
+                if not marker.rowcount:
+                    return
+            db.execute(text("DELETE FROM sp_security_audit_batches WHERE recorded_at < :cutoff"), {
+                "cutoff": (now - timedelta(days=1)).isoformat(),
+            })
             if events:
                 db.execute(text("""
                     INSERT INTO sp_security_audit

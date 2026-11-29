@@ -14,6 +14,7 @@ from sensor_platform.security.contracts import (
 from sensor_platform.security.host import SecurityHost
 from sensor_platform.security.instrumentation import authorize_current
 from sensor_platform.security.outbound import outbound_receiver
+from sensor_platform.security.policy_revision import read_policy_revision
 from sensor_platform.security.usage import Use
 from sqlalchemy import select
 
@@ -195,4 +196,11 @@ def conditions():
     )
 
 
-inventory = Inventory(principals, credentials, policies, roles, bindings, conditions)
+def policy_revision():
+    return read_policy_revision(
+        settings.opa_decision_url, settings.opa_ca_file, settings.opa_timeout_s,
+        "dbmap.authz", "ef6c2e9a476dec3dd1e9272560fa328b112c90759a94ee5fd23c91bbb0fbb2b3",
+    )
+
+
+inventory = Inventory(principals, credentials, policies, roles, bindings, conditions, policy_revision)

@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from .api import security_router
 from .audit import AuditStore
+from .domain import DomainCollector
 from .instrumentation import TrackUsage
 from .source import canonical_address
 from .usage import UsageCollector, UsageStore
@@ -20,7 +21,11 @@ class SecurityHost:
     def __init__(self, engine):
         self.engine = engine
         self.audit = AuditStore(engine)
-        self.collector = UsageCollector(UsageStore(engine), audit=self.audit)
+        store = UsageStore(engine)
+        if engine.url.get_backend_name() == "sqlite" and engine.url.database not in (None, ":memory:", ""):
+            self.collector = DomainCollector(store, audit=self.audit)
+        else:
+            self.collector = UsageCollector(store, audit=self.audit)
         self._key = None
 
     @contextmanager
@@ -37,6 +42,8 @@ class SecurityHost:
                 INSERT INTO sp_security_key VALUES (1, :value) ON CONFLICT(id) DO NOTHING
             """), {"value": token_bytes(32)})
             self._key = db.scalar(text("SELECT value FROM sp_security_key WHERE id = 1"))
+        if isinstance(self.collector, DomainCollector):
+            self.collector.relay_key = hmac.digest(self._key, b"sp-security/relay", "sha256")
         self.collector.start()
         try:
             yield
