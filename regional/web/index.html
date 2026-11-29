@@ -207,6 +207,7 @@
       <button data-tab="users">Users</button>
       <button data-tab="groups">Groups</button>
       <button data-tab="firmware">Firmware</button>
+      <button id="security-tab-button" data-tab="security" hidden>Security &amp; Access</button>
       <button id="logout" type="button">Sign out</button>
     </nav>
   </header>
@@ -535,6 +536,7 @@
           <div id="firmware-catalog-list" aria-live="polite"></div>
         </section>
       </section>
+      <section id="tab-security" class="panel" hidden></section>
     </section>
   </main>
   <script>
@@ -559,7 +561,22 @@
       return body;
     }
     function showError(target, error) { target.textContent = error.message; target.classList.add('error'); }
+    let securityView;
+    let securityLoad = 0;
     function setTab(name) {
+      if (name === 'security' && state.user?.role !== 'admin') name = 'hub';
+      const load = ++securityLoad;
+      if (name === 'security') {
+        import('/sp-security.js').then(({createSecurityView}) => {
+          if (load !== securityLoad || state.user?.role !== 'admin') return;
+          securityView ??= createSecurityView({root: $('#tab-security'), request: api});
+          return securityView.open();
+        }).catch(() => {
+          if (load === securityLoad) $('#tab-security').textContent = 'Security information is unavailable.';
+        });
+      } else {
+        securityView?.clear();
+      }
       document.querySelectorAll('#tabs [data-tab]').forEach((button) => button.setAttribute('aria-current', button.dataset.tab === name ? 'page' : 'false'));
       document.querySelectorAll('[id^="tab-"]').forEach((panel) => { panel.hidden = panel.id !== `tab-${name}`; });
     }
@@ -615,6 +632,8 @@
     }
     function render() {
       $('#identity').textContent = `${state.user.display_name} (${state.user.role})`;
+      $('#security-tab-button').hidden = state.user.role !== 'admin';
+      if (state.user.role !== 'admin') securityView?.clear();
       $('#login').hidden = true; $('#workspace').hidden = false; $('#tabs').hidden = false;
       document.querySelectorAll('.admin-only').forEach((form) => { form.hidden = state.user.role !== 'admin'; });
       if (state.user.role === 'admin' && !groupOwnerPicker.loaded) {
@@ -1379,6 +1398,8 @@
       }
     });
     $('#logout').addEventListener('click', async () => {
+      securityLoad += 1;
+      securityView?.clear();
       try { await api('/api/v1/auth/logout', {method:'POST'}); } finally { sessionStorage.removeItem('regional-token'); location.reload(); }
     });
     $('#enroll-hub').addEventListener('submit', async (event) => {

@@ -10,6 +10,8 @@ from uuid import uuid4
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from .audit import AuditEvent, AuditStore
+
 
 @dataclass(frozen=True, slots=True)
 class Use:
@@ -129,22 +131,33 @@ class UsageStore:
         return {"last_success": last, "recent_source_ips": recent}
 
 
+@dataclass(frozen=True, slots=True)
+class Failure:
+    status: int
+
+
 class UsageCollector:
-    def __init__(self, store: UsageStore, capacity: int = 4096, interval: float = 10):
+    def __init__(
+        self, store: UsageStore, capacity: int = 4096, interval: float = 10,
+        audit: AuditStore | None = None,
+    ):
         self.store = store
+        self.audit = audit
         self.interval = interval
-        self.queue: Queue[Use] = Queue(maxsize=capacity)
+        self.queue: Queue[Use | Failure] = Queue(maxsize=capacity)
         self.stopped = Event()
         self.thread: Thread | None = None
         self.last_flush: datetime | None = None
         self.loss_observed = False
+        self.dropped = 0
         self.storage_unavailable = False
 
-    def submit(self, event: Use) -> None:
+    def submit(self, event: Use | Failure) -> None:
         try:
             self.queue.put_nowait(event)
         except Full:
             self.loss_observed = True
+            self.dropped += 1
 
     def start(self) -> None:
         self.stopped.clear()
@@ -156,7 +169,7 @@ class UsageCollector:
         if self.thread is not None:
             self.thread.join(timeout=5)
 
-    def _drain(self) -> tuple[Use, ...]:
+    def _drain(self) -> tuple[Use | Failure, ...]:
         drained = []
         for _ in range(self.queue.maxsize):
             try:
@@ -169,7 +182,9 @@ class UsageCollector:
         while True:
             stopping = self.stopped.wait(self.interval)
             batch, received = str(uuid4()), datetime.now(UTC)
-            events = self._drain()
+            drained = self._drain()
+            events = tuple(event for event in drained if isinstance(event, Use))
+            failures = Counter(event.status for event in drained if isinstance(event, Failure))
             for _ in range(2):
                 try:
                     self.store.apply(batch, received, events)
@@ -179,6 +194,22 @@ class UsageCollector:
                 except SQLAlchemyError:
                     self.storage_unavailable = True
             else:
-                self.loss_observed |= bool(events)
+                if events:
+                    self.loss_observed = True
+                    self.dropped += len(events)
+            if self.audit is not None:
+                try:
+                    self.audit.append(tuple(
+                        AuditEvent(
+                            occurred_at=received, kind="authorization" if status == 403 else "authentication",
+                            outcome="denied", count=count,
+                        )
+                        for status, count in failures.items()
+                    ), received)
+                except SQLAlchemyError:
+                    self.storage_unavailable = True
+                    if failures:
+                        self.loss_observed = True
+                        self.dropped += sum(failures.values())
             if stopping:
                 return

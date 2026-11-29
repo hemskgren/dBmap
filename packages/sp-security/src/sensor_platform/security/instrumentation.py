@@ -1,17 +1,27 @@
 """Request-scoped credential attribution for ASGI applications."""
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .source import trusted_source
-from .usage import UsageCollector, Use
+from .usage import Failure, UsageCollector, Use
 
 
 @dataclass(slots=True)
 class Attribution:
     credential_id: str | None = None
+
+
+_active: ContextVar[Attribution | None] = ContextVar("sp_security_attribution", default=None)
+
+
+def authorize_current(credential_id: str | None) -> None:
+    attribution = _active.get()
+    if attribution is not None and credential_id is not None:
+        attribution.credential_id = credential_id
 
 
 def authorize_credential(request: Request, credential_id: str) -> None:
@@ -57,5 +67,17 @@ class TrackUsage:
             ):
                 self.collector.submit(Use(attribution.credential_id, address))
                 counted = True
+            elif (
+                message["type"] == "http.response.body"
+                and not message.get("more_body")
+                and not counted
+                and status in {401, 403}
+            ):
+                self.collector.submit(Failure(status))
+                counted = True
 
-        await self.app(scope, receive, observe)
+        context = _active.set(attribution)
+        try:
+            await self.app(scope, receive, observe)
+        finally:
+            _active.reset(context)

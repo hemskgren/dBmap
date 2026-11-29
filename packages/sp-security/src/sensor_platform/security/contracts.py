@@ -44,3 +44,6 @@ class Inventory:
     principals: Callable[[], Iterable[Principal]]
     credentials: Callable[[], Iterable[Credential]]
     policies: Callable[[], Iterable[PolicyDescription]]
+    roles: Callable[[], Iterable[dict]] = tuple
+    bindings: Callable[[], Iterable[dict]] = tuple
+    conditions: Callable[[], Iterable[PolicyDescription]] = tuple

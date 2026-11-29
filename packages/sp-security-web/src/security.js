@@ -5,6 +5,9 @@ export function createSecurityView({root, request}) {
     ['Overview', 'overview', ['collection_status', 'last_flush', 'credential_count', 'principal_count']],
     ['Principals', 'principals', ['label', 'kind', 'status']],
     ['Credentials', 'credentials', ['purpose', 'method', 'direction', 'status', 'tracking']],
+    ['Roles', 'roles', ['id', 'description']],
+    ['Role bindings', 'role-bindings', ['principal_id', 'role_id']],
+    ['Access conditions', 'access-conditions', ['action', 'predicate', 'enforcement']],
     ['Policies', 'policies', ['layer', 'action', 'predicate', 'enforcement', 'revision']],
     ['Audit', 'audit', ['occurred_at', 'kind', 'outcome', 'count']],
   ];
@@ -60,16 +63,19 @@ export function createSecurityView({root, request}) {
     });
   }
 
-  function showSection(content, section) {
+  function showSection(content, section, page = 1, snapshot = null) {
     const [label, path, fields] = section;
-    return render(content, path, (data) => {
+    const query = new URLSearchParams({page: String(page)});
+    if (snapshot) query.set('snapshot_id', snapshot);
+    const endpoint = path === 'overview' ? path : `${path}?${query}`;
+    return render(content, endpoint, (data) => {
       add(content, 'h3', label);
-      if (!Array.isArray(data)) {
+      if (!Array.isArray(data.items)) {
         showFields(content, data, fields);
         return;
       }
-      if (data.length === 0) add(content, 'p', 'No entries.');
-      for (const record of data) {
+      if (data.items.length === 0) add(content, 'p', 'No entries.');
+      for (const record of data.items) {
         const row = add(content, 'section');
         showFields(row, record, fields);
         if (path === 'credentials') {
@@ -77,6 +83,17 @@ export function createSecurityView({root, request}) {
           button.type = 'button';
           button.addEventListener('click', () => credentialDetail(content, record.id));
         }
+      }
+      const {total_pages, snapshot_id} = data.pagination;
+      if (page > 1) {
+        const previous = add(content, 'button', 'Previous');
+        previous.type = 'button';
+        previous.addEventListener('click', () => showSection(content, section, page - 1, snapshot_id));
+      }
+      if (page < total_pages) {
+        const next = add(content, 'button', 'Next');
+        next.type = 'button';
+        next.addEventListener('click', () => showSection(content, section, page + 1, snapshot_id));
       }
     });
   }

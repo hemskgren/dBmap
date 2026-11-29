@@ -596,6 +596,7 @@
           <button id="tab-button-devices" type="button" role="tab" aria-selected="false" aria-controls="tab-devices" data-tab="devices">Devices</button>
           <button id="tab-button-firmware" type="button" role="tab" aria-selected="false" aria-controls="tab-firmware" data-tab="firmware" hidden>Firmware</button>
           <button id="tab-button-users" type="button" role="tab" aria-selected="false" aria-controls="tab-users" data-tab="users" hidden>Users</button>
+          <button id="tab-button-security" type="button" role="tab" aria-selected="false" aria-controls="tab-security" data-tab="security" hidden>Security &amp; Access</button>
           <button id="tab-button-groups" type="button" role="tab" aria-selected="false" aria-controls="tab-groups" data-tab="groups" hidden>Groups</button>
           <button id="tab-button-observations" type="button" role="tab" aria-selected="false" aria-controls="tab-observations" data-tab="observations">Observations</button>
           <button id="tab-button-espconnect" type="button" role="tab" aria-selected="false" aria-controls="tab-espconnect" data-tab="espconnect" hidden>ESPConnect</button>
@@ -996,6 +997,7 @@
             </table>
           </div>
         </section>
+        <section id="tab-security" role="tabpanel" aria-labelledby="tab-button-security" hidden></section>
         <section id="tab-groups" role="tabpanel" aria-labelledby="tab-button-groups" hidden>
           <div class="toolbar">
             <div><h2>Groups</h2><p id="groups-status" class="notice" aria-live="polite">Group directory</p></div>
@@ -1138,6 +1140,8 @@
     <script>
       const authToken = { value: '' };
       let currentRole = '';
+      let securityView;
+      let securityLoad = 0;
       let refreshTimer;
       let selectedDeviceId = '';
       let activeTabName = 'hub';
@@ -3149,6 +3153,7 @@
       function setActiveTab(tabName, updateLocation = true) {
         const localRoles = ['admin', 'viewer'].includes(currentRole);
         const knownTabs = ['hub', 'devices', ...(localRoles ? ['operations', 'users', 'groups', 'firmware', 'observations', 'espconnect'] : [])];
+        if (currentRole === 'admin') knownTabs.push('security');
         const activeTab = knownTabs.includes(tabName) ? tabName : 'hub';
         activeTabName = activeTab;
         for (const name of knownTabs) {
@@ -3164,6 +3169,19 @@
         if (activeTab === 'operations') refreshOperationsStatus();
         if (activeTab === 'devices') refreshDevices();
         if (activeTab === 'users') refreshUsers();
+        securityLoad += 1;
+        const load = securityLoad;
+        if (activeTab === 'security') {
+          import(`${publicBasePath}/sp-security.js`).then(({createSecurityView}) => {
+            if (load !== securityLoad || currentRole !== 'admin') return;
+            securityView ??= createSecurityView({root: document.getElementById('tab-security'), request: api});
+            return securityView.open();
+          }).catch(() => {
+            if (load === securityLoad) document.getElementById('tab-security').textContent = 'Security information is unavailable.';
+          });
+        } else {
+          securityView?.clear();
+        }
         if (activeTab === 'groups') refreshGroups();
         if (activeTab === 'firmware') refreshFirmwareCatalog();
         if (activeTab === 'observations') {
@@ -6688,6 +6706,7 @@
         refreshFirmwareCatalog();
         document.getElementById('tab-button-users').hidden = !['admin', 'viewer'].includes(role);
         document.getElementById('tab-button-groups').hidden = !['admin', 'viewer'].includes(role);
+        document.getElementById('tab-button-security').hidden = role !== 'admin';
         document.getElementById('create-user-panel').hidden = role !== 'admin';
         document.getElementById('create-group-panel').hidden = role !== 'admin';
         document.getElementById('role-label').textContent = `${role} access`;
@@ -7085,6 +7104,10 @@
         currentDeploymentAttempt = null;
         authToken.value = '';
         currentRole = '';
+        securityLoad += 1;
+        securityView?.clear();
+        document.getElementById('tab-security').hidden = true;
+        document.getElementById('tab-button-security').hidden = true;
         openOperationsServicePanel = '';
         const operationsDetailPanel = document.getElementById('operations-service-detail');
         operationsDetailPanel.hidden = true;

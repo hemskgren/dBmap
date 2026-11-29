@@ -1,12 +1,13 @@
 """Shared read-only routes for an explicitly authorized host."""
 
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
-from .audit import AuditEvent, AuditStore
-from .contracts import Credential, Inventory, PolicyDescription, Principal
+from .audit import AuditStore
+from .contracts import Inventory
+from .pagination import Snapshots
 from .usage import UsageCollector
 
 
@@ -31,17 +32,10 @@ def security_router(
         return {
             "collection_status": collection_status,
             "last_flush": collector.last_flush,
+            "dropped_since_start": collector.dropped,
             "credential_count": sum(1 for _ in inventory.credentials()),
             "principal_count": sum(1 for _ in inventory.principals()),
         }
-
-    @router.get("/principals")
-    def principals(limit: Annotated[int, Query(ge=1, le=500)] = 200) -> list[Principal]:
-        return sorted(inventory.principals(), key=lambda item: item.id)[:limit]
-
-    @router.get("/credentials")
-    def credentials(limit: Annotated[int, Query(ge=1, le=500)] = 200) -> list[Credential]:
-        return sorted(inventory.credentials(), key=lambda item: item.id)[:limit]
 
     @router.get("/credentials/{credential_id}")
     def credential(credential_id: str):
@@ -50,12 +44,27 @@ def security_router(
                 return {**record.model_dump(), **collector.store.get(record.id)}
         raise HTTPException(404, "credential not found")
 
-    @router.get("/policies")
-    def policies() -> list[PolicyDescription]:
-        return list(inventory.policies())
+    snapshots = Snapshots()
 
-    @router.get("/audit")
-    def audit_events(limit: Annotated[int, Query(ge=1, le=500)] = 200) -> list[AuditEvent]:
-        return audit.recent(limit)
+    def register_list(name, rows):
+        @router.get(f"/{name}", name=f"security_{name}")
+        def list_page(
+            page: Annotated[int, Query(ge=1)] = 1,
+            page_size: Annotated[int, Query(ge=1, le=500)] = 50,
+            order: Literal["newest", "oldest"] = "newest",
+            snapshot_id: Annotated[str | None, Query(max_length=36)] = None,
+        ) -> dict:
+            return snapshots.page(name, rows, page, page_size, order, snapshot_id)
+
+    for name, rows in (
+        ("principals", inventory.principals),
+        ("credentials", inventory.credentials),
+        ("roles", inventory.roles),
+        ("role-bindings", inventory.bindings),
+        ("policies", inventory.policies),
+        ("access-conditions", inventory.conditions),
+        ("audit", lambda: audit.recent(500)),
+    ):
+        register_list(name, rows)
 
     return router

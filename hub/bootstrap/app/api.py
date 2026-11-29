@@ -35,7 +35,7 @@ from app import (
 )
 from app.config import settings
 from app.db import get_db, lock_device_writes
-from app.ids import timing_safe_eq
+from app.ids import timing_safe_eq, token_hash
 from app.models import DesiredState, Group, Node, User
 from app.mqtt_listener import get_broker_metrics, is_connected
 from app.mqtt_security import MqttSecurityError
@@ -86,6 +86,7 @@ from app.schemas import (
     UserStatusBody,
     UserView,
 )
+from app.sp_security import track, track_configured
 
 router = APIRouter()
 FIRMWARE_CATALOG_DIR = Path(settings.firmware_catalog_dir)
@@ -153,6 +154,7 @@ def require_policy(action: str, resource_type: str):
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         if not allowed:
             raise HTTPException(status_code=403, detail="access denied by policy")
+        track_configured(principal.subject_id)
         return principal
 
     return dependency
@@ -1665,6 +1667,7 @@ def get_device_desired_firmware(
     token = _device_api_token(authorization)
     try:
         node = service.node_for_device_api_token(db, token)
+        track("device", token_hash(token))
     except service.DeviceAuthError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except service.DeviceForbidden as exc:
@@ -1682,6 +1685,7 @@ def get_device_ota_image(
     token = _device_api_token(authorization)
     try:
         node = service.node_for_device_api_token(db, token)
+        track("device", token_hash(token))
     except service.DeviceAuthError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except service.DeviceForbidden as exc:
@@ -1802,6 +1806,7 @@ def provision(
 ) -> ProvisionResponse:
     try:
         result = service.provision(db, body)
+        track("bootstrap", token_hash(body.bootstrap_token))
     except service.AlreadyProvisioned as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:

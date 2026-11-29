@@ -15,6 +15,7 @@ from urllib.request import (
 )
 
 from app.config import settings
+from app.sp_security import track_outbound
 
 
 class LocalHubConnectionError(RuntimeError):
@@ -71,6 +72,7 @@ class LocalHubClient:
                 result = json.load(response)
             if not isinstance(result, dict):
                 raise TypeError
+            track_outbound(self.hub_id, self._token)
             return result
         except HTTPError as exc:
             raise LocalHubConnectionError(f"Local API for {self.hub_id} returned HTTP {exc.code}", exc.code) from None

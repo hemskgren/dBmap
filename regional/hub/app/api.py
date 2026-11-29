@@ -66,7 +66,9 @@ from app.security import (
     issue_hub_credential,
     resolve_session,
     revoke_session,
+    token_digest,
 )
+from app.sp_security import track
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -307,6 +309,7 @@ def require_user(
     user = resolve_session(db, token)
     if user is None:
         raise HTTPException(status_code=401, detail="invalid or expired Regional session")
+    track("session", token_digest(token))
     return Principal(
         user_id=user.user_id,
         username=user.username,
@@ -580,6 +583,7 @@ def _require_hub(auth: str | None, hub_id: str, db: Session) -> LocalHub:
         or not hmac.compare_digest(token_hash, hub.api_token_hash)
     ):
         raise HTTPException(status_code=401, detail="invalid or revoked Local Hub credential")
+    track("peer", token_hash)
     return hub
 
 
@@ -594,6 +598,7 @@ def login(body: LoginBody, db: Session = Depends(get_db)) -> dict:
     if user is None:
         raise HTTPException(status_code=401, detail="invalid username or password")
     token = create_session(db, user)
+    track("password", user.password_hash)
     return {"access_token": token, "token_type": "bearer", "user": _user_view(user)}
 
 
