@@ -1,0 +1,237 @@
+# Regional Hub
+
+Regional Hub is an opt-in experimental development foundation. It is not ready for normal operation or production use. Its APIs, configuration, and data models may change. Security and device lifecycle functionality are incomplete. Existing Local Hub installations run independently and do not require Regional Hub.
+
+This deployment is a separate Compose project under `regional/`. It does not
+change the Local Hub deployment and does not contain an MQTT broker. It has four
+services: `nginx`, `web`, `hub`, and `opa`. The `hub` service owns the Regional
+SQLite database and firmware catalog; the Observation service and its database
+are Phase 2.
+
+## Layout
+
+```text
+regional/
+  compose.yaml
+  .env.example
+  gen-certs.sh
+  hub/
+    app/                 FastAPI API, SQLAlchemy models, account security
+    tests/               Regional contract tests
+  nginx/                 TLS edge and API routing
+  opa/policies/          Regional authorization policy and tests
+  web/                   Regional Web UI and HTTPS static server
+  shared/
+    trust/ca.crt         Regional copy of the existing public CA certificate
+    nginx/certs/         Nginx leaf, private key, and public CA certificate
+    hub/certs/           Hub leaf, private key, and public CA certificate
+    opa/certs/           OPA leaf, private key, and public CA certificate
+    web/certs/           Web leaf, private key, and public CA certificate
+```
+
+Compose project `regional` creates two persistent volumes: `regional-data` for
+the registry database and `regional-firmware` for catalog artifacts. Only
+`nginx` publishes host ports. Its `services` network is internal; the other
+three services do not publish ports.
+
+The future Observation API paths (`/api/v1/observations/`, `/candidates/`,
+`/events/`, and `/tracks/`) are reserved at Nginx and currently return 404.
+They are not implemented in `hub`.
+
+## Configuration and TLS
+
+1. Copy `.env.example` to `.env` and fill all bootstrap password fields with
+   distinct random values of at least 14 characters. Previously documented example passwords are rejected at startup. Keep `.env` private.
+   The environment bootstrap creates one admin and two members and creates the
+   shared `Community Members` group. Existing passwords are not changed on
+   restart.
+2. Set `REGIONAL_BIND_IP`, HTTP/HTTPS host ports and `REGIONAL_HOSTNAME`. The
+   hostname or IP must resolve to the deployment and be included in the Nginx
+   leaf certificate.
+3. This follows the Local Hub certificate layout while keeping Regional leaf
+   material separate: service certificates live in
+   `regional/shared/<service>/certs/`, and public trust is in
+   `regional/shared/trust/ca.crt`. Certificate and key output paths are
+   operator-configurable through `.env`. The script uses the existing root
+   repository CA by default: its host-only signing key and certificate are
+   read from `../shared/ca/ca.key` and `../shared/trust/ca.crt`. The root CA
+   serial file is used to avoid serial collisions.
+
+   ```sh
+   cd regional
+   cp .env.example .env
+   # Edit .env securely, then:
+   ./gen-certs.sh
+   ```
+
+   `gen-certs.sh` copies only the public CA certificate into
+   `regional/shared/trust/ca.crt` and writes separate `nginx`, `hub`, `opa`,
+   and `web` leaf certificates and private keys under their service-specific
+   `shared/<service>/certs/` directories, with the public CA certificate copied
+   into each service directory to match the Local Hub layout. The root CA
+   signing key is never copied into Regional storage or mounted into a
+   container. Runtime containers receive only the public CA certificate and
+   their own leaf certificate/private key, read-only. All input and output
+   certificate paths can be overridden in `.env`.
+
+4. Validate configuration and start:
+
+   ```sh
+   docker compose --env-file .env config
+   docker compose --env-file .env up --build -d
+   ```
+
+   Browse to `https://REGIONAL_HOSTNAME:REGIONAL_HTTPS_PORT/`. Install the
+   existing CA certificate on test clients to verify TLS. The HTTP listener
+   redirects to HTTPS; choosing host port 443 requires no URL port suffix.
+   Stop without deleting persistent records using
+   `docker compose --env-file .env down`. Do not add `-v` unless intentionally
+   deleting Regional data.
+
+## API and ownership
+
+- Username/password login: `/api/v1/auth/login`; browser sessions are revocable
+  bearer tokens. Password hashes use scrypt.
+- Users and groups: `/api/v1/users`, `/api/v1/groups`. Bootstrap members are
+  assigned to `Community Members` and retain username/password login. Admins
+  can create internal users with only a display name; these receive a unique
+  dBmap User ID and have no login credentials. Account status and login
+  capability are shown separately. Internal users can own groups and devices,
+  be group members, and have GitHub identities linked, but cannot authenticate
+  without explicitly configured login credentials. Credential enrollment and
+  GitHub sign-in are not implemented. Admins can activate/disable users,
+  link/disable GitHub numeric identities, create groups with an active owner,
+  manage memberships, and disable groups. Members can view only their own
+  Users-tab account (including their prominent, copyable dBmap User ID), view
+  groups they belong to, and create groups that they automatically own.
+  Member-created groups remain available for group device ownership; only
+  Community Admins can manage membership or group status.
+- Regional collection API contract: every growing list is queried with
+  server-side `page`, bounded `page_size` (maximum 500), deterministic
+  `order`, and pagination metadata. Reuse the page-one `snapshot_id` while
+  requesting later pages. Search and filters run before both totals and
+  pagination; authorization/ownership visibility is applied before those
+  filters. The Users directory supports `search`, `status`, and `role`; Groups
+  supports `search` and `status`; `/api/v1/groups/{group_id}/members` provides
+  separately paginated member search and role filtering. Owner/member pickers
+  request only the matching active-user page and exclude existing group
+  members server-side. This is the required pattern for future Devices,
+  Observations, Candidates, Events, and Tracks collections; do not fetch full
+  collections and paginate them in Web.
+- Local Hub registry: `/api/v1/local-hubs`. Admin enrollment returns a separate
+  Local Hub API credential once; only its hash is stored. Credentials can be
+  rotated.
+- Device registry: `/api/v1/devices/` (not `/nodes/`). Regional owns device
+  records, Local Hub assignment, ownership history, Owner tags, and member/admin
+  reference URLs. The Devices list filters authorized rows in the database before
+  counting and paging. It shares the [Local Hub list contract](../docs/protocol.md#hub-list-pagination)
+  with Regional Users and Groups. Devices supports `search`, `node_type`, `status`,
+  `lifecycle_state`, `hub_id`, and `owner_id` alongside the directory
+  `page`, `page_size`, `order`, and `snapshot_id` parameters. The snapshot
+  excludes new inserts while paging. Ownership or state changes can still
+  affect visibility and filter matches. Show device includes Regional assignment
+  history and ownership transfers. The member API never returns admin reference URLs. OPA is
+  called for authorization and API requests fail closed if OPA is unavailable.
+- Local Hub sync: `POST /api/v1/local-hubs/{hub_id}/sync`, initiated by the
+  Local Hub with its bearer credential. A batch has a UUID idempotency key and
+  each synchronized device has a monotonically increasing source revision.
+  Stale revisions are ignored; equal-revision content conflicts are rejected.
+  Unchanged revisions can be confirmed without retransmitting device state.
+  `sync_state` is `unobserved`, `confirmed`, or `stale`; stale/unobserved data
+  is not converted into a device-offline assertion.
+- Firmware: existing Hub catalog validation and browser-flash manifest/image
+  logic is lifted into `hub/app/firmware_catalog.py`. The Web shows build
+  metadata, digest, artifact size and timestamps; supports authenticated ZIP
+  download, candidate promotion/return, and admin deletion; and retains ESP Web
+  Tools flashing and the existing serial NVS configuration protocol. Catalog
+  mutations require admin access.
+
+Regional retains only a reduced Local-reported device projection: state,
+health, availability, lifecycle/provisioning state, firmware version, last
+seen time, installation information, source revision, and sync timestamps. It
+does not mirror diagnostics, Local credentials, bootstrap secrets, or full
+Local state. Synchronized devices can include a display name. Owner tags
+and reference URLs are device metadata and stay with the record after transfer.
+Regional keeps the existing `regional_labels` API key for Owner tags.
+
+## Current Local Hub integration boundary
+
+The Local Hub initiates publication using its separately issued Hub credential.
+Manual registration requests are an administrator-only exception in a separate queue. The publisher leaves
+that queue untouched.
+
+USB registration uses the browser's ESP chip inspector and the selected
+enrolled Local Hub's chip lookup. Preflight uses
+`GET /api/v1/local-hubs/{hub_id}/usb-identity/{chip_mac}` with optional
+`reported_node_id` and `reported_hub_id` from the board. Regional verifies the
+MAC and, when reported, the old identity. A confirmed missing registration
+requires explicit confirmation and does not send an existing replacement ID.
+If a Regional mapping still claims the MAC, ask an administrator to reconcile it.
+
+After image verification, successful flashing, Wi-Fi validation, and the
+provisioning-ready prompt, the browser calls
+`POST /api/v1/devices/usb-registration` with the serial port open. Regional checks the
+signed-in operator, owner, and approved firmware, then calls the existing Local
+owner upsert and node registration APIs through that Hub's configured connection.
+Local Hub allocates the node ID and issues the bootstrap token. Regional returns
+the device-facing connection settings and token only after the Local identity
+has been mapped. The Web holds the token in memory for USB provisioning.
+A Regional firmware artifact need not exist in the Local catalog. Local
+registration records the verified firmware version in that case.
+
+Use the same registration attempt after a timeout or partial failure. Inspecting
+the same pending board on the same Hub can offer recovery to the original
+operator. The retry reuses Local registration idempotency and rotates the pending
+bootstrap token. The Regional attempt stores the selection and mapping, while
+Local retains its usual token hash. Existing deactivated Regional-managed
+devices can be intentionally replaced when the operator has access to their
+Regional records. Active and standalone Local devices remain protected.
+
+Regional installation and lifecycle controls still depend on Local-initiated
+retrieval and acknowledgment. Regional ownership and metadata changes apply to
+the Regional record.
+
+USB: Console & Logs reuses the Local live serial controls, highlighted search,
+bounded log buffer, and download. The Local diagnostic snapshot comparison
+requires diagnostic data outside the Regional projection.
+
+### Regional registry removal
+
+An administrator can use the confirmed removal action in Regional Show device
+as a development or operator tool. It removes the Regional registry record and
+associated Regional history. The Local device and its credentials remain in
+Local Hub. A Regional-managed Local device may reappear on later publication.
+This tool does not implement permanent measurement-point deletion or lifecycle
+management.
+
+## Local API connections
+
+Configure a dedicated `DBMAP_REGIONAL_TOKEN` in the Local Hub root `.env`.
+Use a value distinct from the Local administrator and viewer credentials.
+The Local policy allows connection verification, chip lookup, one active
+Regional owner upsert, and the constrained Local registration operation.
+Regular Local device administration remains outside that service scope.
+Leave the credential unset to disable service authentication. The Local Hub tab
+reports configuration status. The independent connection check verifies access.
+
+In `regional/.env`, set `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN` for
+each enrolled Local Hub that accepts these calls. For example, `local-01`
+uses `LOCAL_01_API_URL` and `LOCAL_01_API_TOKEN`. Connection IDs use lowercase
+letters, digits and separating hyphens. The token for each Hub must match that
+Hub's `DBMAP_REGIONAL_TOKEN`. The API URL must be HTTPS with a certificate
+valid for the configured host. Regional uses its mounted CA by default
+and supports `REGIONAL_LOCAL_API_CA_FILE` and `REGIONAL_LOCAL_API_TIMEOUT_S`.
+An authenticated Regional administrator can verify a single enrolled Hub
+with `GET /api/v1/local-hubs/{hub_id}/connection`.
+
+## Checks
+
+From the repository root:
+
+```sh
+uv run ruff check
+uv run --project regional/hub --extra dev pytest regional/hub/tests -q
+docker run --rm -v "$PWD/regional/opa/policies:/policies:ro" \
+  openpolicyagent/opa:1.21.1 test /policies -v
+(cd regional && docker compose --env-file .env.example config --quiet)
+```

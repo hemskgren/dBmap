@@ -1,0 +1,2780 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Regional Hub</title>
+  <style>
+    :root { color-scheme: light; font: 16px system-ui, sans-serif; color: #17212b; background: #f4f6f8; }
+    body { margin: 0; }
+    header { background: #17324d; color: white; padding: 1rem max(1rem, calc((100% - 1100px) / 2)); }
+    main { max-width: 1100px; margin: auto; padding: 1.25rem; }
+    nav, .row, .actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+    .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .65rem; }
+    .toolbar h2 { margin: 0; }
+    nav { margin-top: 1rem; }
+    button, input, select { font: inherit; padding: .55rem .7rem; }
+    button { cursor: pointer; border: 1px solid #536a7d; border-radius: .3rem; background: white; }
+    button:disabled { cursor: not-allowed; opacity: .55; }
+    nav button[aria-current="page"] { color: white; background: #315d7e; }
+    section.panel, form, details { background: white; border: 1px solid #d5dde4; border-radius: .4rem; padding: 1rem; margin: 1rem 0; }
+    label { display: grid; gap: .25rem; margin: .4rem 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .8rem; }
+    .notice { padding: .7rem; background: #eef4f7; border-left: 4px solid #497c9b; white-space: pre-wrap; }
+    .error { border-color: #b42318; color: #8d1b13; }
+    .muted { color: #506070; }
+    .secondary { background: #f4f6f8; }
+    .danger { border-color: #b42318; color: #8d1b13; }
+    #tab-firmware > section { border: 1px solid #d5dde4; border-radius: .4rem; background: white; padding: 1rem; margin: 1rem 0; }
+    table { width: 100%; border-collapse: collapse; display: block; overflow-x: auto; }
+    th, td { padding: .55rem; border-bottom: 1px solid #d5dde4; text-align: left; vertical-align: top; }
+    pre { overflow: auto; background: #f2f4f6; padding: .7rem; }
+    #firmware-catalog { display: grid; gap: .45rem; margin-top: .5rem; }
+    .firmware-entry { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem; padding: .55rem; border: 1px solid #e3e9f1; border-radius: 7px; }
+    .firmware-entry-metadata { flex: 1 0 100%; min-width: 0; }
+    .firmware-entry-metadata > summary { cursor: pointer; font-weight: 650; }
+    .firmware-entry-metadata pre { max-height: 18rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .table-wrap { overflow-x: auto; }
+    .user-identity-list { display: grid; gap: .3rem; min-width: 15rem; }
+    .user-identity-form { display: flex; gap: .35rem; }
+    .user-identity-form input { min-width: 10rem; }
+    .group-members { display: grid; min-width: 22rem; }
+    .group-member { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .55rem 1rem; padding: .55rem 0; }
+    .group-member + .group-member { border-top: 1px solid #e3e9f1; }
+    .group-member-info { display: grid; min-width: 0; gap: .12rem; }
+    .group-member-name { font-weight: 650; }
+    .group-member-identifiers { display: flex; flex-wrap: wrap; gap: .15rem .8rem; color: #506070; font-size: .82rem; }
+    .group-member-identifier { display: inline-flex; gap: .25rem; }
+    .group-member-identifiers code { color: #34445c; font: inherit; overflow-wrap: anywhere; user-select: all; }
+    .group-member-control { display: grid; grid-template-columns: auto auto auto; align-items: center; gap: .35rem; }
+    .group-member-control select { width: auto; min-width: 7rem; padding: .35rem; }
+    .group-members button, .group-status-button { padding: .4rem .62rem; font-size: .88rem; }
+    .group-member-role { color: #506070; font-size: .9rem; }
+    .group-member-add { display: flex; flex-wrap: wrap; }
+    .group-member-add select { width: auto; }
+    .user-profile-id { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; font-size: 1.05rem; }
+    .user-profile-id code { font-size: 1.1rem; user-select: all; }
+    .directory-filters, .directory-pagination { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+    .directory-filters label { min-width: 10rem; }
+    .directory-pagination { justify-content: flex-end; margin: .75rem 0; }
+    .directory-pagination output { min-width: 8rem; text-align: center; }
+    .user-picker { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(12rem, 1fr) auto; align-items: end; gap: .5rem; }
+    .user-picker label { margin: 0; }
+    .user-picker select { min-width: 12rem; }
+    .group-member-browser { margin-top: .5rem; }
+    .group-member-browser table { margin-top: .5rem; }
+    [hidden] { display: none !important; }
+    @media (max-width: 760px) {
+      .group-member { grid-template-columns: minmax(0, 1fr); }
+      .group-member-control { justify-content: start; }
+      .user-picker { grid-template-columns: 1fr; }
+    }
+        dialog.usb-console-dialog {
+        border: 1px solid #d8e0eb;
+        border-radius: 12px;
+        background: #fff;
+        box-shadow: 0 12px 32px rgb(15 23 42 / 20%);
+        padding: 1rem 1.15rem 1.15rem;
+        width: min(92vw, 880px);
+        max-height: min(90vh, 720px);
+      }
+      /* USB log console: wider than shared dialog chrome so long firmware lines wrap less. */
+      #usb-console-dialog {
+        width: min(96vw, 1280px);
+        max-height: min(92vh, 860px);
+      }
+      dialog.usb-console-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
+      dialog.usb-console-dialog h3 { margin: 0 0 0.35rem; }
+      dialog.usb-console-dialog > .notice { margin: 0 0 0.65rem; }
+      .usb-console-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 0.55rem 1rem;
+      }
+      .usb-console-toolbar > .actions { margin: 0; flex: 1 1 auto; }
+      .usb-console-find {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: flex-end;
+        gap: 0.35rem 0.5rem;
+        margin-left: auto;
+      }
+      .usb-console-find label {
+        display: grid;
+        gap: 0.15rem;
+        margin: 0;
+        font-size: 0.72rem;
+        color: #64748b;
+      }
+      .usb-console-find input[type="search"] {
+        width: 7.5rem;
+        padding: 0.28rem 0.4rem;
+        font-size: 0.8rem;
+      }
+      .usb-console-find input[type="search"]:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .usb-console-find-count {
+        font-size: 0.7rem;
+        color: #64748b;
+        min-height: 1em;
+      }
+      #usb-console-status.usb-console-hint {
+        margin: 0.35rem 0 0;
+        min-height: 0;
+        font-size: 0.72rem;
+        line-height: 1.3;
+        color: #94a3b8;
+      }
+      #usb-console-status.usb-console-hint.error { color: #a83232; }
+      .usb-console-notice-aside {
+        display: inline-block;
+        margin-top: 0.2rem;
+        font-size: 0.72rem;
+        line-height: 1.3;
+        color: #94a3b8;
+      }
+      #usb-console-output {
+        margin: 0.45rem 0 0;
+        max-height: min(62vh, 36rem);
+        overflow: auto;
+        padding: 0.75rem;
+        border-radius: 7px;
+        background: #0f172a;
+        color: #e2e8f0;
+        font: 0.78rem/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        /* Prefer horizontal scroll over wrapping long ESP log lines; still usable on narrow viewports. */
+        white-space: pre;
+        overflow-wrap: normal;
+      }
+      #usb-console-output:empty::before { content: "USB serial output will appear here."; color: #94a3b8; }
+      #usb-console-output mark.usb-hl-0,
+      #usb-console-output mark.usb-hl-1,
+      #usb-console-output mark.usb-hl-2 {
+        color: #0f172a;
+        border-radius: 2px;
+        padding: 0 0.1em;
+      }
+      #usb-console-output mark.usb-hl-0 { background: #facc15; }
+      #usb-console-output mark.usb-hl-1 { background: #34d399; }
+      #usb-console-output mark.usb-hl-2 { background: #60a5fa; }
+      #usb-console-meter {
+        margin: 0.25rem 0 0;
+        text-align: right;
+        font-size: 0.72rem;
+        line-height: 1.3;
+        color: #94a3b8;
+        min-height: 1em;
+      }
+      #usb-console-meter.usb-console-meter-full { color: #b45309; }
+      #browser-flash-panel input[type="checkbox"] { width: auto; }
+      #browser-flash-history { display: grid; gap: 0.4rem; }
+      .deployment-attempt { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; padding: 0.55rem; border: 1px solid #e3e9f1; border-radius: 7px; }
+      .deployment-attempt strong { overflow-wrap: anywhere; }
+      #tab-observations > section { margin-top: 0.6rem; padding: 0.75rem; }
+      #tab-observations > section h3 { margin: 0 0 0.45rem; }
+      #component-details, #operations-service-detail { margin-top: 0.8rem; padding: 1rem; border: 1px solid #d8e0eb; border-radius: 8px; }
+      .notice { min-height: 1.5rem; margin: 0.6rem 0; color: #526078; }
+      .error { color: #a83232; }
+      #create-panel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 0.5rem; margin: 0.7rem 0; }
+      #create-panel label { min-width: 0; margin: 0; }
+      #create-panel input, #create-panel select { padding: 0.45rem 0.55rem; }
+
+      .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+      .detail-grid h3 { margin-top: 0; }
+      #tab-devices .table-wrap table { display: table; }
+      #tab-devices input, #tab-devices select { min-width: 0; max-width: 100%; }
+      #device-detail dd { overflow-wrap: anywhere; }
+      body:has(#tab-devices:not([hidden])) main { max-width: none; }
+      #device-detail .toolbar { align-items: start; }
+      .registration-body { padding-top: .5rem; }
+      .registration-choice-value { display: block; padding: .55rem 0; overflow-wrap: anywhere; }
+      @media (max-width: 760px) { .detail-grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+  <header>
+    <h1>Regional Hub</h1>
+    <div id="identity" aria-live="polite">Not signed in</div>
+    <nav id="tabs" aria-label="Main navigation" hidden>
+      <button data-tab="hub" aria-current="page">Hub</button>
+      <button data-tab="devices">Devices</button>
+      <button data-tab="users">Users</button>
+      <button data-tab="groups">Groups</button>
+      <button data-tab="firmware">Firmware</button>
+      <button id="logout" type="button">Sign out</button>
+    </nav>
+  </header>
+  <main>
+    <form id="login">
+      <h2>Sign in</h2>
+      <div class="grid">
+        <label>Username <input name="username" autocomplete="username" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      </div>
+      <button>Sign in</button>
+      <p id="login-status" class="notice" role="status"></p>
+    </form>
+
+    <section id="workspace" hidden>
+      <section id="tab-hub" class="panel">
+        <h2>Regional overview</h2>
+        <p id="overview"></p>
+        <h3>Registered Local Hubs</h3>
+        <div id="hubs"></div>
+        <form id="enroll-hub" class="admin-only">
+          <h3>Enroll a Local Hub</h3>
+          <div class="grid">
+            <label>Hub ID <input name="hub_id" required maxlength="64"></label>
+            <label>Display name <input name="name" required maxlength="128"></label>
+            <label>Hub HTTPS URL <input name="https_url" type="url" required placeholder="https://hub.example"></label>
+            <label>Device MQTT host <input name="mqtt_host" required maxlength="253"></label>
+            <label>Device MQTT TLS port <input name="mqtt_port" type="number" min="1" max="65535" value="8883" required></label>
+          </div>
+          <button>Enroll and issue credential</button>
+          <p class="notice">The API credential is shown once. Deliver it securely to the Local Hub integration when that client is implemented.</p>
+          <output id="enroll-result"></output>
+        </form>
+      </section>
+
+      <section id="tab-devices" class="panel" hidden>
+        <h2>Devices</h2>
+        <details id="device-provisioning">
+          <summary>Device registration (USB)</summary>
+          <div class="registration-body">
+            <p>Inspect the ESP chip and MAC, select a Local Hub, owner and firmware, then flash and provision the device.</p>
+            <div class="actions">
+              <button id="inspect-device" class="secondary" type="button">Inspect USB chip</button>
+              <span id="usb-inspection-status" class="notice" role="status">USB inspection has not been started.</span>
+            </div>
+            <div id="usb-inspection-details" hidden></div>
+            <label id="confirm-new-device-label" hidden>
+              <input id="confirm-new-device" type="checkbox"> I verified this is a new board with the selected Local Hub. The app identity could not be read.
+            </label>
+            <label id="confirm-replacement-label" hidden>
+              <input id="confirm-replacement" type="checkbox"> <span id="confirm-replacement-text">I confirm this chip should replace its deactivated device registration.</span>
+            </label>
+            <form id="usb-register-device">
+              <div class="grid">
+                <label>Device family <select name="node_type"><option value="ear">Ear</option><option value="output">Output</option></select></label>
+                <label>Local Hub <select name="hub_id" required></select></label>
+                <label>Owner type <select name="owner_type"><option value="user">Individual</option><option value="group">Group</option></select></label>
+                <div data-registration-owner>
+                  <div data-owner-picker hidden>
+                    <label>Search owners <input type="search" maxlength="128" autocomplete="off"></label>
+                    <label>Owner <select name="owner_id" required></select></label>
+                    <div class="actions">
+                      <button type="button" class="secondary" data-previous disabled>Previous</button>
+                      <output aria-live="polite"></output>
+                      <button type="button" class="secondary" data-next disabled>Next</button>
+                    </div>
+                  </div>
+                </div>
+                <label>Firmware release <select id="provision-firmware" required></select></label>
+                <label>Wi-Fi SSID <input id="wifi-ssid" maxlength="32" autocomplete="off"></label>
+                <label>Wi-Fi password <input id="wifi-password" type="password" autocomplete="new-password"></label>
+              </div>
+              <button id="flash" type="submit" disabled>Prepare firmware flash</button>
+            </form>
+            <section id="registration-flash-step" hidden>
+              <h3>Flash firmware</h3>
+              <p>Keep the inspected board connected. Leave “Erase device” unchecked to preserve NVS.</p>
+              <div id="flash-launch"></div>
+            </section>
+            <section id="registration-provision-step" hidden>
+              <h3>Provision configuration</h3>
+              <p>Keep the inspected board connected. Registration starts when the firmware is ready for configuration.</p>
+              <label id="microphone-count-label" hidden>Microphone count <select id="microphone-count"><option value="">Keep device value/default</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+              <button id="write-nvs" type="button">Register and provision over USB</button>
+            </section>
+            <p id="install-status" class="notice" role="status"></p>
+          </div>
+        </details>
+        <details id="manual-registration" class="admin-only" hidden>
+          <summary>Manual registration request</summary>
+          <form id="register-device">
+            <div class="grid">
+              <label>Device family <select name="node_type"><option value="ear">Ear</option><option value="output">Output</option></select></label>
+              <label>Local Hub <select name="hub_id" required></select></label>
+              <label>Owner type <select name="owner_type"><option value="user">Individual</option><option value="group">Group</option></select></label>
+              <div data-registration-owner>
+                <div data-owner-picker hidden>
+                  <label>Search owners <input type="search" maxlength="128" autocomplete="off"></label>
+                  <label>Owner <select name="owner_id" required></select></label>
+                  <div class="actions">
+                    <button type="button" class="secondary" data-previous disabled>Previous</button>
+                    <output aria-live="polite"></output>
+                    <button type="button" class="secondary" data-next disabled>Next</button>
+                  </div>
+                </div>
+              </div>
+              <label>Owner tags (comma-separated) <input name="regional_labels"></label>
+              <label>Member reference URL <input name="member_reference_url" type="url"></label>
+              <label class="admin-only" hidden>Admin reference URL <input name="admin_reference_url" type="url"></label>
+            </div>
+            <button type="submit" disabled>Submit registration request</button>
+            <output id="registration-result" aria-live="polite"></output>
+          </form>
+        </details>
+        <h3>Device list</h3>
+        <div id="device-filters" class="directory-filters">
+          <label>Search devices <input id="devices-search" type="search" maxlength="128"></label>
+          <label>Type <select id="device-filter-type"><option value="">All types</option><option value="ear">Ear</option><option value="output">Output</option></select></label>
+          <label>Status <select id="device-filter-status"><option value="">All statuses</option><option>online</option><option>offline</option><option>unknown</option></select></label>
+          <label>Lifecycle <select id="device-filter-lifecycle"><option value="">All lifecycle states</option><option>active</option><option>deactivated</option><option>unknown</option></select></label>
+          <label>Local Hub <select id="device-filter-hub"><option value="">All Local Hubs</option></select></label>
+          <label>Order <select id="devices-order"><option value="newest">Newest</option><option value="oldest">Oldest</option></select></label>
+        </div>
+        <details id="device-owner-filter">
+          <summary>Filter by assigned owner</summary>
+          <form id="device-owner-filter-form">
+            <div class="grid">
+              <label>Assigned owner type <select name="owner_type"><option value="user">Individual</option><option value="group">Group</option></select></label>
+              <div data-owner-picker>
+                <label>Search assigned owners <input type="search" maxlength="128" autocomplete="off"></label>
+                <label>Owner <select name="owner_id"></select></label>
+                <div class="actions">
+                  <button type="button" class="secondary" data-previous disabled>Previous</button>
+                  <output aria-live="polite"></output>
+                  <button type="button" class="secondary" data-next disabled>Next</button>
+                </div>
+              </div>
+            </div>
+            <div class="actions"><button type="submit" class="secondary">Apply owner filter</button>
+              <button id="device-owner-filter-clear" type="button" class="secondary">Clear owner filter</button>
+              <output id="device-owner-filter-status" aria-live="polite"></output>
+            </div>
+          </form>
+        </details>
+        <div class="actions">
+          <button id="refresh-devices" class="secondary" type="button">Refresh</button>
+          <button id="usb-console-launch" class="secondary" type="button">USB: Console &amp; Logs</button>
+        </div>
+        <dialog id="usb-console-dialog" class="usb-console-dialog" aria-labelledby="usb-console-title">
+          <h3 id="usb-console-title">USB: Console &amp; Logs</h3>
+          <p class="notice">Live serial at 115200 baud. In-browser log retention is about 460&nbsp;KiB, then oldest lines are dropped.<br>
+            <span class="usb-console-notice-aside">Close this before ESP Web Tools or USB provisioning needs the port.</span></p>
+          <div class="usb-console-toolbar">
+            <div class="actions">
+              <button id="usb-console-open" class="secondary" type="button">Open USB console</button>
+              <button id="usb-console-clear" class="secondary" type="button" disabled>Clear</button>
+              <button id="usb-console-download" class="secondary" type="button" disabled>Download logs</button>
+              <button id="usb-console-close" class="secondary" type="button" disabled>Close console</button>
+              <button id="usb-console-dismiss" class="secondary" type="button">Close</button>
+            </div>
+            <div class="usb-console-find" aria-label="Highlight log terms">
+              <label>Highlight 1
+                <input id="usb-console-find-0" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" disabled>
+                <span id="usb-console-find-count-0" class="usb-console-find-count"></span>
+              </label>
+              <label>Highlight 2
+                <input id="usb-console-find-1" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" disabled>
+                <span id="usb-console-find-count-1" class="usb-console-find-count"></span>
+              </label>
+              <label>Highlight 3
+                <input id="usb-console-find-2" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" disabled>
+                <span id="usb-console-find-count-2" class="usb-console-find-count"></span>
+              </label>
+            </div>
+          </div>
+          <p id="usb-console-status" class="notice usb-console-hint" role="status">Console is closed.</p>
+          <pre id="usb-console-output" aria-live="polite"></pre>
+          <div id="usb-console-meter" aria-live="polite">0 lines · 0% · —</div>
+        </dialog>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Device</th><th>Type</th><th>Status</th><th>Provisioning</th><th>Lifecycle</th><th>Management</th><th>Assigned owner</th><th>Location</th><th>Local Hub</th><th>Health</th><th>Availability</th><th>Sync</th><th></th></tr></thead>
+            <tbody id="device-list" aria-live="polite"></tbody>
+          </table>
+        </div>
+        <div class="directory-pagination" aria-label="Device pages">
+          <button id="devices-previous" class="secondary" type="button">Previous</button>
+          <output id="devices-page-status" aria-live="polite"></output>
+          <button id="devices-next" class="secondary" type="button">Next</button>
+        </div>
+        <section id="device-detail" hidden aria-live="polite"></section>
+        <template id="device-owner-editor">
+          <details>
+            <summary>Manage ownership</summary>
+            <form>
+              <div class="grid">
+                <label>Owner type <select name="owner_type"><option value="user">Individual</option><option value="group">Group</option></select></label>
+                <div data-owner-picker>
+                  <label>Search owners <input type="search" maxlength="128" autocomplete="off"></label>
+                  <label>Owner <select name="owner_id" required></select></label>
+                  <div class="actions">
+                    <button type="button" class="secondary" data-previous disabled>Previous</button>
+                    <output aria-live="polite"></output>
+                    <button type="button" class="secondary" data-next disabled>Next</button>
+                  </div>
+                </div>
+              </div>
+              <button type="submit">Transfer ownership</button>
+              <output aria-live="polite"></output>
+            </form>
+          </details>
+        </template>
+      </section>
+
+      <section id="tab-users" class="panel" hidden>
+        <div class="toolbar">
+          <div><h2>Users</h2><p id="users-status" class="notice" aria-live="polite">Community accounts</p></div>
+          <button id="refresh-users" class="secondary" type="button">Refresh</button>
+        </div>
+        <p class="notice">Internal users have no login credentials; the configured bootstrap accounts retain username/password login. Account status is separate from login capability. Community Admins can create internal users and link GitHub numeric IDs. GitHub sign-in is not enabled yet.</p>
+        <div id="users-filters" class="directory-filters">
+          <label>Search users <input id="users-search" type="search" maxlength="128" autocomplete="off"></label>
+          <label>Status
+            <select id="users-status-filter"><option value="">All statuses</option><option value="active">Active</option><option value="disabled">Disabled</option></select>
+          </label>
+          <label>Role
+            <select id="users-role-filter"><option value="">All roles</option><option value="admin">Community Admin</option><option value="member">Community Member</option></select>
+          </label>
+          <label>Order
+            <select id="users-order"><option value="newest">Newest</option><option value="oldest">Oldest</option></select>
+          </label>
+        </div>
+        <form id="create-user-panel" class="admin-only">
+          <h3>Create internal user</h3>
+          <div class="grid">
+            <label>Name <input name="display_name" maxlength="128" required></label>
+          </div>
+          <button type="submit">Create user</button>
+          <output id="create-user-result" aria-live="polite"></output>
+        </form>
+        <section id="member-user-profile" class="panel" hidden aria-labelledby="member-user-profile-heading">
+          <h3 id="member-user-profile-heading">Your account</h3>
+          <p class="user-profile-id"><strong>dBmap User ID</strong> <code id="member-user-id"></code><button id="copy-member-user-id" class="secondary" type="button">Copy ID</button></p>
+          <div id="member-user-details"></div>
+        </section>
+        <div class="table-wrap">
+          <table id="user-table">
+            <thead><tr><th>User ID</th><th>Name</th><th>Username</th><th>Role</th><th>Account status</th><th>Source</th><th>Login capability</th><th>GitHub identities</th><th id="users-actions-heading">Actions</th></tr></thead>
+            <tbody id="user-list" aria-live="polite"></tbody>
+          </table>
+        </div>
+        <div class="directory-pagination" id="users-pagination" aria-label="User pages">
+          <button id="users-previous" class="secondary" type="button">Previous</button>
+          <output id="users-page-status" aria-live="polite"></output>
+          <button id="users-next" class="secondary" type="button">Next</button>
+        </div>
+      </section>
+
+      <section id="tab-groups" class="panel" hidden>
+        <div class="toolbar">
+          <div><h2>Groups</h2><p id="groups-status" class="notice" aria-live="polite">Group directory</p></div>
+          <button id="refresh-groups" class="secondary" type="button">Refresh</button>
+        </div>
+        <p class="notice">Groups can own devices. Community Admins manage group membership; members can create groups and automatically become the owner.</p>
+        <div class="directory-filters">
+          <label>Search groups <input id="groups-search" type="search" maxlength="128" autocomplete="off"></label>
+          <label>Status
+            <select id="groups-status-filter"><option value="">All statuses</option><option value="active">Active</option><option value="disabled">Disabled</option></select>
+          </label>
+          <label>Order
+            <select id="groups-order"><option value="newest">Newest</option><option value="oldest">Oldest</option></select>
+          </label>
+        </div>
+        <form id="create-group-panel">
+          <h3>Create a group</h3>
+          <div class="grid">
+            <label>Group name <input name="name" required maxlength="128"></label>
+            <div id="new-group-owner-label">
+              <label for="new-group-owner-search">Search active owners</label>
+              <div class="user-picker">
+                <input id="new-group-owner-search" type="search" maxlength="128" autocomplete="off">
+                <select id="new-group-owner" name="owner_user_id" required aria-label="Group owner"></select>
+                <div class="actions">
+                  <button id="new-group-owner-previous" class="secondary" type="button">Previous</button>
+                  <button id="new-group-owner-next" class="secondary" type="button">Next</button>
+                </div>
+              </div>
+              <output id="new-group-owner-page" aria-live="polite"></output>
+            </div>
+          </div>
+          <button type="submit">Create group</button>
+          <output id="create-group-result" aria-live="polite"></output>
+        </form>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Group</th><th>Group ID</th><th>Status</th><th>Source</th><th>Members</th><th>Actions</th></tr></thead>
+            <tbody id="group-list" aria-live="polite"></tbody>
+          </table>
+        </div>
+        <div class="directory-pagination" id="groups-pagination" aria-label="Group pages">
+          <button id="groups-previous" class="secondary" type="button">Previous</button>
+          <output id="groups-page-status" aria-live="polite"></output>
+          <button id="groups-next" class="secondary" type="button">Next</button>
+        </div>
+      </section>
+
+      <section id="tab-firmware" class="panel" hidden>
+        <div class="toolbar">
+          <div><h2>Firmware catalog</h2><p id="firmware-catalog-status" class="notice" aria-live="polite">Approved firmware available for deployment.</p></div>
+          <button id="refresh-firmware-catalog" class="secondary" type="button">Refresh</button>
+        </div>
+        <form id="upload-firmware" class="admin-only" enctype="multipart/form-data">
+          <h3>Upload firmware candidate</h3>
+          <p>Upload an externally built <code>&lt;firmware_id&gt;.zip</code> and matching <code>&lt;firmware_id&gt;.json</code> metadata sidecar. New uploads stay unregistered until an administrator verifies and promotes them.</p>
+          <label for="firmware-upload-bundle">Firmware ZIP
+            <input id="firmware-upload-bundle" name="firmware" type="file" accept=".zip,application/zip" required>
+          </label>
+          <label for="firmware-upload-metadata">Metadata JSON
+            <input id="firmware-upload-metadata" name="metadata" type="file" accept=".json,application/json" required>
+          </label>
+          <button type="submit">Upload candidate</button>
+          <output id="upload-result"></output>
+        </form>
+        <section aria-labelledby="firmware-catalog-list-title">
+          <h3 id="firmware-catalog-list-title">Firmware images in catalog</h3>
+          <div id="firmware-catalog-list" aria-live="polite"></div>
+        </section>
+      </section>
+    </section>
+  </main>
+  <script>
+    const state = { token: sessionStorage.getItem('regional-token') || '', user: null, hubs: [], firmware: [] };
+    const directory = {
+      pageSize: 50,
+      users: {items: [], pagination: null, page: 1, snapshotId: null, requestId: 0},
+      groups: {items: [], pagination: null, page: 1, snapshotId: null, requestId: 0},
+      groupMembers: new Map(),
+      openGroups: new Set(),
+    };
+    const $ = (selector) => document.querySelector(selector);
+    const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+    async function api(path, options = {}) {
+      const headers = new Headers(options.headers || {});
+      if (state.token) headers.set('Authorization', `Bearer ${state.token}`);
+      if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
+      const response = await fetch(path, {...options, headers, cache: 'no-store'});
+      if (response.status === 204) return null;
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`);
+      return body;
+    }
+    function showError(target, error) { target.textContent = error.message; target.classList.add('error'); }
+    function setTab(name) {
+      document.querySelectorAll('#tabs [data-tab]').forEach((button) => button.setAttribute('aria-current', button.dataset.tab === name ? 'page' : 'false'));
+      document.querySelectorAll('[id^="tab-"]').forEach((panel) => { panel.hidden = panel.id !== `tab-${name}`; });
+    }
+    document.querySelectorAll('#tabs [data-tab]').forEach((button) => button.addEventListener('click', () => setTab(button.dataset.tab)));
+    async function fetchListPage(path, options = {}) {
+      const query = new URLSearchParams({
+        page: String(options.page || 1),
+        page_size: String(options.pageSize || directory.pageSize),
+        order: options.order || 'newest',
+      });
+      for (const key of ['search', 'status', 'role', 'exclude_group_id', 'editable_only', 'node_type', 'lifecycle_state', 'hub_id', 'owner_id']) {
+        if (options[key]) query.set(key, options[key]);
+      }
+      if (options.snapshotId != null) query.set('snapshot_id', String(options.snapshotId));
+      const result = await api(`${path}?${query}`);
+      if (!Array.isArray(result.items) || !result.pagination) {
+        throw new Error(`The ${path} response did not include paginated items.`);
+      }
+      return result;
+    }
+    async function refresh() {
+      const [hubs, usersPage, groupsPage, firmware] = await Promise.all([
+        api('/api/v1/local-hubs'),
+        fetchListPage('/api/v1/users', {
+          page: directory.users.page,
+          search: $('#users-search').value,
+          status: $('#users-status-filter').value,
+          role: $('#users-role-filter').value,
+          order: $('#users-order').value,
+          snapshotId: directory.users.snapshotId,
+        }),
+        fetchListPage('/api/v1/groups', {
+          page: directory.groups.page,
+          search: $('#groups-search').value,
+          status: $('#groups-status-filter').value,
+          order: $('#groups-order').value,
+          snapshotId: directory.groups.snapshotId,
+        }),
+        api('/api/v1/firmware/catalog')
+      ]);
+      state.hubs = hubs;
+      state.firmware = firmware;
+      directory.users.items = usersPage.items;
+      directory.users.pagination = usersPage.pagination;
+      directory.users.snapshotId = usersPage.pagination.snapshot_id;
+      directory.users.page = usersPage.pagination.page;
+      directory.groups.items = groupsPage.items;
+      directory.groups.pagination = groupsPage.pagination;
+      directory.groups.snapshotId = groupsPage.pagination.snapshot_id;
+      directory.groups.page = groupsPage.pagination.page;
+      render();
+      if (!devicesPage.pagination) await loadDevices();
+    }
+    function render() {
+      $('#identity').textContent = `${state.user.display_name} (${state.user.role})`;
+      $('#login').hidden = true; $('#workspace').hidden = false; $('#tabs').hidden = false;
+      document.querySelectorAll('.admin-only').forEach((form) => { form.hidden = state.user.role !== 'admin'; });
+      if (state.user.role === 'admin' && !groupOwnerPicker.loaded) {
+        groupOwnerPicker.load();
+      }
+      renderDeviceCount();
+      $('#hubs').innerHTML = table(['Name','Hub ID','Device HTTPS URL','MQTT endpoint','Last sync'], state.hubs.map((hub) => [hub.name, hub.hub_id, hub.https_url, `${hub.mqtt_host}:${hub.mqtt_port} (TLS ${hub.mqtt_use_tls})`, hub.last_sync_at || 'Not synchronized']));
+      renderUsers();
+      renderGroups();
+      const hubOptions = state.hubs.map((hub) => [hub.hub_id, `${hub.name} — ${hub.https_url}`]);
+      for (const form of [manualRegistration, usbRegistration]) {
+        renderRegistrationHub(form, hubOptions);
+        syncRegistrationControls(form);
+      }
+      fillSelect($('#device-filter-hub'), hubOptions, 'All Local Hubs');
+      $('#device-filter-hub').options[0].textContent = 'All Local Hubs';
+      renderRegistrationFirmware();
+      renderFirmwareCatalog();
+    }
+    function element(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+    function showUsersStatus(message, isError = false) {
+      const status = $('#users-status');
+      status.textContent = message;
+      status.className = isError ? 'notice error' : 'notice';
+    }
+    function renderDirectoryPagination(prefix, pagination) {
+      const page = pagination?.page || 1;
+      const totalPages = pagination?.total_pages || 0;
+      const total = pagination?.total_count || 0;
+      $(`#${prefix}-page-status`).textContent = `Page ${page} of ${totalPages} · ${total} total`;
+      $(`#${prefix}-previous`).disabled = page <= 1;
+      $(`#${prefix}-next`).disabled = page >= totalPages;
+    }
+    function renderUsers() {
+      const isAdmin = state.user.role === 'admin';
+      const profile = $('#member-user-profile');
+      const table = $('#user-table');
+      $('#users-filters').hidden = !isAdmin;
+      $('#users-pagination').hidden = !isAdmin;
+      profile.hidden = isAdmin;
+      table.hidden = !isAdmin;
+      $('#users-actions-heading').hidden = !isAdmin;
+      const list = $('#user-list');
+      list.replaceChildren();
+
+      if (!isAdmin) {
+        const user = state.user;
+        $('#member-user-id').textContent = user.user_id;
+        const details = $('#member-user-details');
+        details.replaceChildren();
+        const definitionList = document.createElement('dl');
+        for (const [label, value] of [
+          ['Name', user.display_name],
+          ['Username', user.username || 'Not configured'],
+          ['Role', user.role],
+          ['Account status', user.status],
+          ['Login capability', user.login_capability === 'username_password' ? 'Username/password' : 'None'],
+          ['GitHub identities', (user.external_identities || []).map((identity) => `${identity.provider}: ${identity.provider_subject} (${identity.status})`).join(', ') || 'None linked'],
+        ]) {
+          definitionList.append(element('dt', label), element('dd', value));
+        }
+        details.append(definitionList);
+        return;
+      }
+
+      const users = directory.users.items;
+      if (!users.length) {
+        const row = element('tr');
+        row.append(element('td', 'No users match these filters.'));
+        row.firstElementChild.colSpan = 9;
+        list.append(row);
+        renderDirectoryPagination('users', directory.users.pagination);
+        return;
+      }
+      for (const user of users) {
+        const row = document.createElement('tr');
+        row.append(
+          element('td', user.user_id),
+          element('td', user.display_name),
+          element('td', user.username || '—'),
+          element('td', user.role),
+          element('td', user.status),
+          element('td', sourceLabel(user.identity_source)),
+          element('td', user.login_capability === 'username_password' ? 'Username/password' : 'None'),
+        );
+        const identitiesCell = document.createElement('td');
+        const identities = element('div', undefined, 'user-identity-list');
+        for (const identity of user.external_identities || []) {
+          const identityRow = document.createElement('div');
+          identityRow.append(element('span', `${identity.provider}: ${identity.provider_subject} (${identity.status})`));
+          const toggle = element('button', identity.status === 'active' ? 'Disable identity' : 'Activate identity', 'secondary');
+          toggle.type = 'button';
+          toggle.addEventListener('click', () => updateUserStatus(
+            `/api/v1/users/${encodeURIComponent(user.user_id)}/identities/${encodeURIComponent(identity.identity_id)}/status`,
+            identity.status === 'active' ? 'disabled' : 'active',
+          ));
+          identityRow.append(toggle);
+          identities.append(identityRow);
+        }
+        const identityForm = document.createElement('form');
+        identityForm.className = 'user-identity-form';
+        const subject = document.createElement('input');
+        subject.type = 'text';
+        subject.inputMode = 'numeric';
+        subject.pattern = '[0-9]{1,32}';
+        subject.maxLength = 32;
+        subject.placeholder = 'GitHub numeric ID';
+        subject.setAttribute('aria-label', `GitHub numeric ID for ${user.display_name}`);
+        subject.required = true;
+        const linkButton = element('button', 'Link');
+        linkButton.type = 'submit';
+        identityForm.append(subject, linkButton);
+        identityForm.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          try {
+            await api(`/api/v1/users/${encodeURIComponent(user.user_id)}/identities`, {
+              method: 'POST',
+              body: JSON.stringify({provider: 'github', provider_subject: subject.value.trim()}),
+            });
+            showUsersStatus(`Linked GitHub identity to ${user.display_name}.`);
+            await refreshUsers();
+          } catch (error) {
+            showUsersStatus(error.message, true);
+          }
+        });
+        identities.append(identityForm);
+        identitiesCell.append(identities);
+        row.append(identitiesCell);
+
+        const actions = document.createElement('td');
+        const toggle = element('button', user.status === 'active' ? 'Disable user' : 'Activate user', user.status === 'active' ? 'danger' : 'secondary');
+        toggle.type = 'button';
+        toggle.addEventListener('click', () => updateUserStatus(
+          `/api/v1/users/${encodeURIComponent(user.user_id)}/status`,
+          user.status === 'active' ? 'disabled' : 'active',
+        ));
+        actions.append(toggle);
+        row.append(actions);
+        list.append(row);
+      }
+      renderDirectoryPagination('users', directory.users.pagination);
+    }
+    async function refreshUsers(reset = true) {
+      try {
+        if (reset) {
+          directory.users.page = 1;
+          directory.users.snapshotId = null;
+        }
+        const requestId = ++directory.users.requestId;
+        const result = await fetchListPage('/api/v1/users', {
+          page: directory.users.page,
+          search: $('#users-search').value.trim(),
+          status: $('#users-status-filter').value,
+          role: $('#users-role-filter').value,
+          order: $('#users-order').value,
+          snapshotId: directory.users.snapshotId,
+        });
+        if (requestId !== directory.users.requestId) return;
+        directory.users.items = result.items;
+        directory.users.pagination = result.pagination;
+        directory.users.page = result.pagination.page;
+        directory.users.snapshotId = result.pagination.snapshot_id;
+        renderUsers();
+        showUsersStatus(`Community account management · ${result.pagination.total_count} matching users`);
+      } catch (error) {
+        $('#user-list').replaceChildren();
+        showUsersStatus(error.message, true);
+      }
+    }
+    async function changeUsersPage(page) {
+      directory.users.page = page;
+      await refreshUsers(false);
+    }
+    async function updateUserStatus(path, status) {
+      try {
+        await api(path, {method: 'PUT', body: JSON.stringify({status})});
+        await refreshUsers();
+      } catch (error) {
+        showUsersStatus(error.message, true);
+      }
+    }
+    function showGroupsStatus(message, isError = false) {
+      const status = $('#groups-status');
+      status.textContent = message;
+      status.className = isError ? 'notice error' : 'notice';
+    }
+    function setupUserPicker({
+      searchInput, select, previousButton, nextButton, pageStatus,
+      excludeGroupId = null, pageSize = 20, activeOnly = true, onUpdate,
+      getDirectory = () => ({
+        path: '/api/v1/users', id: 'user_id', label: 'display_name', noun: 'users',
+      }),
+    }) {
+      let page = 1;
+      let snapshotId = null;
+      let totalPages = 0;
+      let debounce;
+      let loaded = false;
+      let requestId = 0;
+      async function load(nextPage = 1, resetSnapshot = true) {
+        if (resetSnapshot) snapshotId = null;
+        page = nextPage;
+        const currentRequestId = ++requestId;
+        if (onUpdate) {
+          select.disabled = true;
+          previousButton.disabled = true;
+          nextButton.disabled = true;
+          pageStatus.textContent = 'Loading eligible owners…';
+          onUpdate();
+        }
+        try {
+          const directory = getDirectory();
+          const result = await fetchListPage(directory.path, {
+            page,
+            pageSize,
+            search: searchInput.value.trim(),
+            status: activeOnly ? 'active' : undefined,
+            exclude_group_id: excludeGroupId,
+            snapshotId,
+            ...directory.options,
+          });
+          if (currentRequestId !== requestId) return;
+          snapshotId = result.pagination.snapshot_id;
+          page = result.pagination.page;
+          totalPages = result.pagination.total_pages;
+          const oldValue = select.value;
+          select.replaceChildren(new Option(
+            result.items.length ? 'Select an owner' : `No ${directory.noun} match`,
+            '',
+          ));
+          for (const item of result.items) {
+            const id = item[directory.id];
+            select.add(new Option(`${item[directory.label]} (${id})`, id));
+          }
+          if (result.items.some((item) => item[directory.id] === oldValue)) {
+            select.value = oldValue;
+          } else if (directory.autoSelect && result.items.length === 1) {
+            select.value = result.items[0][directory.id];
+          }
+          pageStatus.textContent = `Page ${page} of ${totalPages} · ${result.pagination.total_count} ${activeOnly ? 'active ' : ''}${directory.noun}`;
+          previousButton.disabled = page <= 1;
+          nextButton.disabled = page >= totalPages;
+          loaded = true;
+          if (onUpdate) select.disabled = false;
+        } catch (error) {
+          if (currentRequestId !== requestId) return;
+          select.replaceChildren(new Option('Could not load choices', ''));
+          pageStatus.textContent = error.message;
+          previousButton.disabled = true;
+          nextButton.disabled = true;
+          loaded = true;
+        } finally {
+          if (currentRequestId === requestId) onUpdate?.();
+        }
+      }
+      function invalidate() {
+        clearTimeout(debounce);
+        ++requestId;
+      }
+      searchInput.addEventListener('input', () => {
+        clearTimeout(debounce);
+        debounce = setTimeout(() => load(1), 250);
+      });
+      previousButton.addEventListener('click', () => load(page - 1, false));
+      nextButton.addEventListener('click', () => load(page + 1, false));
+      return {select, load, invalidate, get loaded() { return loaded; }};
+    }
+    function groupMemberState(groupId) {
+      if (!directory.groupMembers.has(groupId)) {
+        directory.groupMembers.set(groupId, {
+          items: [], page: 1, snapshotId: null, pagination: null, search: '',
+          requestId: 0,
+        });
+      }
+      return directory.groupMembers.get(groupId);
+    }
+    function invalidateGroupMemberPage(groupId) {
+      const stateForGroup = groupMemberState(groupId);
+      stateForGroup.page = 1;
+      stateForGroup.snapshotId = null;
+    }
+    async function loadGroupMembers(group, panel, resetSnapshot = false) {
+      const stateForGroup = groupMemberState(group.group_id);
+      if (resetSnapshot) {
+        stateForGroup.page = 1;
+        stateForGroup.snapshotId = null;
+      }
+      const searchBar = document.createElement('div');
+      searchBar.className = 'directory-filters';
+      const searchLabel = document.createElement('label');
+      searchLabel.textContent = 'Search group members';
+      const searchInput = document.createElement('input');
+      searchInput.type = 'search';
+      searchInput.maxLength = 128;
+      searchInput.value = stateForGroup.search;
+      searchLabel.append(searchInput);
+      searchBar.append(searchLabel);
+      const memberPagination = element('div', undefined, 'directory-pagination');
+      const previous = element('button', 'Previous', 'secondary');
+      previous.type = 'button';
+      const pageStatus = element('output');
+      const next = element('button', 'Next', 'secondary');
+      next.type = 'button';
+      memberPagination.append(previous, pageStatus, next);
+      panel.replaceChildren(searchBar);
+
+      const requestId = ++stateForGroup.requestId;
+      const result = await fetchListPage(
+        `/api/v1/groups/${encodeURIComponent(group.group_id)}/members`,
+        {
+          page: stateForGroup.page,
+          pageSize: 25,
+          search: stateForGroup.search,
+          snapshotId: stateForGroup.snapshotId,
+        },
+      );
+      if (requestId !== stateForGroup.requestId) return;
+      stateForGroup.items = result.items;
+      stateForGroup.pagination = result.pagination;
+      stateForGroup.page = result.pagination.page;
+      stateForGroup.snapshotId = result.pagination.snapshot_id;
+
+      const table = document.createElement('table');
+      const head = document.createElement('thead');
+      const headRow = document.createElement('tr');
+      for (const label of ['Member', 'dBmap ID', 'Role', ...(state.user.role === 'admin' ? ['Actions'] : [])]) {
+        headRow.append(element('th', label));
+      }
+      head.append(headRow);
+      const body = document.createElement('tbody');
+      for (const member of result.items) {
+        const row = document.createElement('tr');
+        row.append(
+          element('td', member.display_name),
+          element('td', member.user_id),
+          element('td', member.role),
+        );
+        if (state.user.role === 'admin') {
+          const actions = document.createElement('td');
+          const roleSelect = document.createElement('select');
+          roleSelect.setAttribute('aria-label', `Role for ${member.display_name}`);
+          for (const role of ['owner', 'member', 'viewer']) {
+            roleSelect.append(new Option(role, role, false, role === member.role));
+          }
+          const saveRole = element('button', 'Save role', 'secondary');
+          saveRole.type = 'button';
+          saveRole.addEventListener('click', async () => {
+            try {
+              await api(`/api/v1/groups/${encodeURIComponent(group.group_id)}/members/${encodeURIComponent(member.user_id)}`, {
+                method: 'PUT', body: JSON.stringify({role: roleSelect.value}),
+              });
+              invalidateGroupMemberPage(group.group_id);
+              showGroupsStatus(`Updated ${member.display_name}'s role in ${group.name}.`);
+              await refreshGroups();
+            } catch (error) {
+              showGroupsStatus(error.message, true);
+            }
+          });
+          const remove = element('button', 'Remove', 'danger');
+          remove.type = 'button';
+          remove.addEventListener('click', async () => {
+            try {
+              await api(`/api/v1/groups/${encodeURIComponent(group.group_id)}/members/${encodeURIComponent(member.user_id)}`, {method: 'DELETE'});
+              invalidateGroupMemberPage(group.group_id);
+              showGroupsStatus(`Removed ${member.display_name} from ${group.name}.`);
+              await refreshGroups();
+            } catch (error) {
+              showGroupsStatus(error.message, true);
+            }
+          });
+          actions.append(roleSelect, saveRole, remove);
+          row.append(actions);
+        }
+        body.append(row);
+      }
+      if (!result.items.length) {
+        const row = element('tr');
+        const cell = element('td', 'No members match this search.');
+        cell.colSpan = state.user.role === 'admin' ? 4 : 3;
+        row.append(cell);
+        body.append(row);
+      }
+      table.append(head, body);
+      panel.append(table);
+      if (result.pagination.total_pages > 1) panel.append(memberPagination);
+      pageStatus.textContent = `Page ${result.pagination.page} of ${result.pagination.total_pages} · ${result.pagination.total_count} members`;
+      previous.disabled = result.pagination.page <= 1;
+      next.disabled = result.pagination.page >= result.pagination.total_pages;
+      previous.addEventListener('click', async () => {
+        stateForGroup.page -= 1;
+        await loadGroupMembers(group, panel, false);
+      });
+      next.addEventListener('click', async () => {
+        stateForGroup.page += 1;
+        await loadGroupMembers(group, panel, false);
+      });
+      let debounce;
+      searchInput.addEventListener('input', () => {
+        clearTimeout(debounce);
+        debounce = setTimeout(async () => {
+          stateForGroup.search = searchInput.value.trim();
+          stateForGroup.page = 1;
+          stateForGroup.snapshotId = null;
+          await loadGroupMembers(group, panel, false);
+        }, 250);
+      });
+
+      if (state.user.role === 'admin') {
+        const addPanel = element('section', undefined, 'group-member-browser');
+        addPanel.append(element('h4', 'Add member'));
+        const pickerContainer = element('div', undefined, 'user-picker');
+        const pickerSearch = document.createElement('input');
+        pickerSearch.type = 'search';
+        pickerSearch.maxLength = 128;
+        pickerSearch.placeholder = 'Search active users';
+        pickerSearch.setAttribute('aria-label', `Search active users for ${group.name}`);
+        const pickerSelect = document.createElement('select');
+        pickerSelect.setAttribute('aria-label', `Select member for ${group.name}`);
+        const pickerPrevious = element('button', 'Previous', 'secondary');
+        pickerPrevious.type = 'button';
+        const pickerNext = element('button', 'Next', 'secondary');
+        pickerNext.type = 'button';
+        const pickerStatus = element('output');
+        const roleSelect = document.createElement('select');
+        roleSelect.setAttribute('aria-label', `New member role in ${group.name}`);
+        for (const role of ['member', 'viewer', 'owner']) roleSelect.add(new Option(role, role));
+        pickerContainer.append(pickerSearch, pickerSelect, roleSelect);
+        const pickerPagination = element('div', undefined, 'actions');
+        pickerPagination.append(pickerPrevious, pickerNext);
+        addPanel.append(pickerContainer, pickerPagination, pickerStatus);
+        const picker = setupUserPicker({
+          searchInput: pickerSearch,
+          select: pickerSelect,
+          previousButton: pickerPrevious,
+          nextButton: pickerNext,
+          pageStatus: pickerStatus,
+          excludeGroupId: group.group_id,
+        });
+        const addButton = element('button', 'Add member');
+        addButton.type = 'button';
+        addButton.addEventListener('click', async () => {
+          if (!picker.select.value) return;
+          try {
+            await api(`/api/v1/groups/${encodeURIComponent(group.group_id)}/members/${encodeURIComponent(picker.select.value)}`, {
+              method: 'PUT', body: JSON.stringify({role: roleSelect.value}),
+            });
+            invalidateGroupMemberPage(group.group_id);
+            showGroupsStatus(`Added a member to ${group.name}.`);
+            await refreshGroups();
+          } catch (error) {
+            showGroupsStatus(error.message, true);
+          }
+        });
+        addPanel.append(addButton);
+        panel.append(addPanel);
+        picker.load();
+      }
+    }
+    function renderGroups() {
+      const isAdmin = state.user.role === 'admin';
+      const ownerLabel = $('#new-group-owner-label');
+      const ownerSelect = $('#new-group-owner');
+      ownerLabel.hidden = !isAdmin;
+      ownerSelect.required = isAdmin;
+      ownerSelect.disabled = !isAdmin;
+      const list = $('#group-list');
+      list.replaceChildren();
+      const groups = directory.groups.items;
+      if (!groups.length) {
+        const row = document.createElement('tr');
+        const cell = element('td', 'No groups match these filters.');
+        cell.colSpan = 6;
+        row.append(cell);
+        list.append(row);
+        renderDirectoryPagination('groups', directory.groups.pagination);
+        return;
+      }
+      for (const group of groups) {
+        const row = document.createElement('tr');
+        row.append(
+          element('td', group.name),
+          element('td', group.group_id),
+          element('td', group.status),
+          element('td', sourceLabel(group.identity_source)),
+        );
+        const membersCell = document.createElement('td');
+        const details = document.createElement('details');
+        details.className = 'group-member-browser';
+        const summary = element('summary', `Members (${group.member_count})`);
+        details.append(summary);
+        const panel = element('div', undefined, 'group-members');
+        details.append(panel);
+        details.addEventListener('toggle', () => {
+          if (details.open) {
+            directory.openGroups.add(group.group_id);
+            loadGroupMembers(group, panel).catch((error) => showGroupsStatus(error.message, true));
+          } else {
+            directory.openGroups.delete(group.group_id);
+          }
+        });
+        details.open = directory.openGroups.has(group.group_id);
+        membersCell.append(details);
+        row.append(membersCell);
+
+        const actions = document.createElement('td');
+        if (isAdmin) {
+          const status = group.status === 'active' ? 'disabled' : 'active';
+          const toggle = element('button', group.status === 'active' ? 'Disable group' : 'Activate group', `group-status-button ${group.status === 'active' ? 'danger' : 'secondary'}`);
+          toggle.type = 'button';
+          toggle.addEventListener('click', async () => {
+            try {
+              await api(`/api/v1/groups/${encodeURIComponent(group.group_id)}/status`, {
+                method: 'PUT', body: JSON.stringify({status}),
+              });
+              showGroupsStatus(`${group.name} is ${status}.`);
+              await refreshGroups();
+            } catch (error) {
+              showGroupsStatus(error.message, true);
+            }
+          });
+          actions.append(toggle);
+        }
+        row.append(actions);
+        list.append(row);
+      }
+      renderDirectoryPagination('groups', directory.groups.pagination);
+    }
+    const groupOwnerPicker = setupUserPicker({
+      searchInput: $('#new-group-owner-search'),
+      select: $('#new-group-owner'),
+      previousButton: $('#new-group-owner-previous'),
+      nextButton: $('#new-group-owner-next'),
+      pageStatus: $('#new-group-owner-page'),
+      pageSize: 20,
+    });
+    async function refreshGroups(reset = true) {
+      try {
+        if (reset) {
+          directory.groups.page = 1;
+          directory.groups.snapshotId = null;
+        }
+        const requestId = ++directory.groups.requestId;
+        const result = await fetchListPage('/api/v1/groups', {
+          page: directory.groups.page,
+          search: $('#groups-search').value.trim(),
+          status: $('#groups-status-filter').value,
+          order: $('#groups-order').value,
+          snapshotId: directory.groups.snapshotId,
+        });
+        if (requestId !== directory.groups.requestId) return;
+        directory.groups.items = result.items;
+        directory.groups.pagination = result.pagination;
+        directory.groups.page = result.pagination.page;
+        directory.groups.snapshotId = result.pagination.snapshot_id;
+        renderGroups();
+        showGroupsStatus(`Group directory · ${result.pagination.total_count} matching groups`);
+      } catch (error) {
+        $('#group-list').replaceChildren();
+        showGroupsStatus(error.message, true);
+      }
+    }
+    async function changeGroupsPage(page) {
+      directory.groups.page = page;
+      await refreshGroups(false);
+    }
+    function formatFirmwareDate(value) {
+      if (!value) return 'Never';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return 'Unknown';
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hourCycle: 'h23', timeZoneName: 'short'
+      }).formatToParts(date);
+      const fields = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
+      return `${fields.year}-${fields.month}-${fields.day} ${fields.hour}:${fields.minute}:${fields.second} ${fields.timeZoneName || ''}`.trim();
+    }
+    function formatFirmwareBytes(value) {
+      if (value === null || value === undefined) return 'Not yet reported';
+      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let amount = value; let unit = 0;
+      while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
+      return `${amount.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+    }
+    function renderFirmwareCatalog() {
+      const list = $('#firmware-catalog-list');
+      list.replaceChildren();
+      const entries = state.firmware;
+      if (!entries.length) {
+        list.append(element('p', 'No firmware catalog entries are available.', 'notice'));
+      }
+      for (const entry of entries) {
+        const row = element('article', undefined, 'firmware-entry');
+        row.append(
+          element('strong', entry.firmware_id),
+          element('span', entry.status === 'registered' ? 'Registered · available' : 'Unregistered candidate · admin review required'),
+          element('span', `${entry.node_type} · ${entry.platform} · ${entry.hardware_revision}`),
+          element('span', `Version ${entry.firmware_version} · built ${formatFirmwareDate(entry.build_date_utc)}`),
+          element('span', `Uploaded ${formatFirmwareDate(entry.uploaded_at)} · ${formatFirmwareBytes(entry.artifact_size_bytes)}`)
+        );
+        const metadata = element('details', undefined, 'firmware-entry-metadata');
+        metadata.append(
+          element('summary', 'Inspect build metadata and digest'),
+          element('pre', JSON.stringify(entry, null, 2))
+        );
+        row.append(metadata);
+        const download = element('button', 'Download ZIP', 'secondary');
+        download.type = 'button';
+        download.addEventListener('click', () => downloadFirmwareBundle(entry.firmware_id));
+        row.append(download);
+        if (state.user.role === 'admin') {
+          if (entry.status === 'candidate') {
+            const promote = element('button', 'Promote to registered');
+            promote.type = 'button';
+            promote.addEventListener('click', () => promoteFirmwareCandidate(entry.firmware_id));
+            row.append(promote);
+          } else {
+            const unregister = element('button', 'Return to candidate', 'secondary');
+            unregister.type = 'button';
+            unregister.addEventListener('click', () => returnFirmwareToCandidate(entry.firmware_id));
+            row.append(unregister);
+          }
+          const remove = element('button', 'Delete', 'danger');
+          remove.type = 'button';
+          remove.addEventListener('click', () => deleteFirmwareEntry(entry.firmware_id));
+          row.append(remove);
+        }
+        list.append(row);
+      }
+      const candidates = entries.filter((entry) => entry.status === 'candidate').length;
+      const registered = entries.length - candidates;
+      $('#firmware-catalog-status').textContent = candidates
+        ? `${registered} registered firmware image(s); ${candidates} unregistered candidate(s)${state.user.role === 'admin' ? ' need review.' : ' visible read-only.'}`
+        : `${registered} registered firmware image(s) available.`;
+      $('#firmware-catalog-status').className = 'notice';
+    }
+    async function downloadFirmwareBundle(firmwareId) {
+      const status = $('#firmware-catalog-status');
+      try {
+        const response = await fetch(`/api/v1/firmware/catalog/${encodeURIComponent(firmwareId)}/artifact`, {
+          headers: {Authorization: `Bearer ${state.token}`}, cache: 'no-store'
+        });
+        if (!response.ok) throw new Error(`Download failed (${response.status}).`);
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement('a');
+        link.href = url; link.download = `${firmwareId}.zip`; link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch(error) {
+        showError(status, new Error(`Could not download firmware bundle: ${error.message}`));
+      }
+    }
+    async function promoteFirmwareCandidate(firmwareId) {
+      if (!window.confirm(`Promote ${firmwareId} to registered firmware available for deployment?`)) return;
+      try {
+        await api(`/api/v1/firmware/catalog/${encodeURIComponent(firmwareId)}/promote`, {method:'POST'});
+        await refresh();
+      } catch(error) {
+        showError($('#firmware-catalog-status'), new Error(`Could not promote firmware candidate: ${error.message}`));
+      }
+    }
+    async function returnFirmwareToCandidate(firmwareId) {
+      if (!window.confirm(`Return ${firmwareId} to candidate status? It will be removed from the registered release list, but the image and history will be kept.`)) return;
+      try {
+        await api(`/api/v1/firmware/catalog/${encodeURIComponent(firmwareId)}/unregister`, {method:'POST'});
+        await refresh();
+      } catch(error) {
+        showError($('#firmware-catalog-status'), new Error(`Could not return firmware to candidate status: ${error.message}`));
+      }
+    }
+    async function deleteFirmwareEntry(firmwareId) {
+      if (!window.confirm(`Permanently delete firmware ${firmwareId} and its metadata?`)) return;
+      try {
+        await api(`/api/v1/firmware/catalog/${encodeURIComponent(firmwareId)}`, {method:'DELETE'});
+        await refresh();
+      } catch(error) {
+        showError($('#firmware-catalog-status'), new Error(`Could not delete firmware entry: ${error.message}`));
+      }
+    }
+    function table(headers, rows) {
+      if (!rows.length) return '<p class="muted">No records.</p>';
+      return `<table><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    }
+    function fillSelect(select, options, empty) {
+      const old = select.value;
+      select.replaceChildren(new Option(options.length ? 'Select…' : empty, ''));
+      for (const [value,label] of options) select.add(new Option(label, value));
+      if (options.some(([value]) => value === old)) select.value = old;
+    }
+    $('#login').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const status = $('#login-status'); status.classList.remove('error');
+      try {
+        const form = new FormData(event.currentTarget);
+        const result = await api('/api/v1/auth/login', {method:'POST', body:JSON.stringify({username:form.get('username'),password:form.get('password')})});
+        state.token = result.access_token; state.user = result.user; sessionStorage.setItem('regional-token', state.token); await refresh();
+      } catch (error) { showError(status, error); }
+    });
+    $('#refresh-users').addEventListener('click', () => refreshUsers(true));
+    $('#refresh-groups').addEventListener('click', () => refreshGroups(true));
+    $('#users-previous').addEventListener('click', () => changeUsersPage(directory.users.page - 1));
+    $('#users-next').addEventListener('click', () => changeUsersPage(directory.users.page + 1));
+    $('#groups-previous').addEventListener('click', () => changeGroupsPage(directory.groups.page - 1));
+    $('#groups-next').addEventListener('click', () => changeGroupsPage(directory.groups.page + 1));
+    let usersSearchDebounce;
+    $('#users-search').addEventListener('input', () => {
+      clearTimeout(usersSearchDebounce);
+      usersSearchDebounce = setTimeout(() => refreshUsers(true), 250);
+    });
+    $('#users-status-filter').addEventListener('change', () => refreshUsers(true));
+    $('#users-role-filter').addEventListener('change', () => refreshUsers(true));
+    $('#users-order').addEventListener('change', () => refreshUsers(true));
+    let groupsSearchDebounce;
+    $('#groups-search').addEventListener('input', () => {
+      clearTimeout(groupsSearchDebounce);
+      groupsSearchDebounce = setTimeout(() => refreshGroups(true), 250);
+    });
+    $('#groups-status-filter').addEventListener('change', () => refreshGroups(true));
+    $('#groups-order').addEventListener('change', () => refreshGroups(true));
+    $('#copy-member-user-id').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText($('#member-user-id').textContent);
+        showUsersStatus('dBmap User ID copied.');
+      } catch (error) {
+        showUsersStatus(`Could not copy the dBmap User ID: ${error.message}`, true);
+      }
+    });
+    $('#create-user-panel').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget;
+      const output = $('#create-user-result');
+      output.textContent = '';
+      try {
+        const form = Object.fromEntries(new FormData(event.currentTarget));
+        await api('/api/v1/users', {method: 'POST', body: JSON.stringify(form)});
+        formElement.reset();
+        $('#users-search').value = '';
+        output.textContent = 'Internal user created.';
+        await refreshUsers();
+      } catch (error) {
+        showError(output, error);
+      }
+    });
+    $('#create-group-panel').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget;
+      const output = $('#create-group-result');
+      output.textContent = '';
+      try {
+        const form = Object.fromEntries(new FormData(event.currentTarget));
+        await api('/api/v1/groups', {method: 'POST', body: JSON.stringify(form)});
+        formElement.reset();
+        $('#groups-search').value = '';
+        output.textContent = 'Group created.';
+        await refreshGroups();
+      } catch (error) {
+        showError(output, error);
+      }
+    });
+    $('#logout').addEventListener('click', async () => {
+      try { await api('/api/v1/auth/logout', {method:'POST'}); } finally { sessionStorage.removeItem('regional-token'); location.reload(); }
+    });
+    $('#enroll-hub').addEventListener('submit', async (event) => {
+      event.preventDefault(); const output = $('#enroll-result'); output.textContent = '';
+      try {
+        const data = Object.fromEntries(new FormData(event.currentTarget));
+        const result = await api('/api/v1/local-hubs', {method:'POST',body:JSON.stringify({...data,mqtt_port:Number(data.mqtt_port),mqtt_use_tls:true})});
+        output.textContent = `Credential (shown once): ${result.api_credential}`;
+        await refresh();
+      } catch (error) { showError(output,error); }
+    });
+    $('#upload-firmware').addEventListener('submit', async (event) => {
+      event.preventDefault(); const output = $('#upload-result'); output.textContent = '';
+      try { const data = new FormData(event.currentTarget); await api('/api/v1/firmware/catalog',{method:'POST',body:data}); event.currentTarget.reset(); await refresh(); }
+      catch(error) { showError(output,error); }
+    });
+    $('#refresh-firmware-catalog').addEventListener('click', async () => {
+      const status = $('#firmware-catalog-status'); status.classList.remove('error');
+      try { await refresh(); }
+      catch(error) { showError(status,error); }
+    });
+    let usbConsoleSession = null;
+    let usbConsoleLastConnection = null;
+    let usbConsoleOpening = false;
+    let usbConsoleClosing = false;
+
+    const usbConsoleDialog = document.getElementById('usb-console-dialog');
+    const usbConsoleLaunchButton = document.getElementById('usb-console-launch');
+    const usbConsoleDismissButton = document.getElementById('usb-console-dismiss');
+    const usbConsoleOutput = document.getElementById('usb-console-output');
+    const usbConsoleStatus = document.getElementById('usb-console-status');
+    const usbConsoleOpenButton = document.getElementById('usb-console-open');
+    const usbConsoleCloseButton = document.getElementById('usb-console-close');
+    const usbConsoleClearButton = document.getElementById('usb-console-clear');
+    const usbConsoleDownloadButton = document.getElementById('usb-console-download');
+    const usbConsoleFindInputs = [0, 1, 2].map((i) => document.getElementById(`usb-console-find-${i}`));
+    const usbConsoleFindCounts = [0, 1, 2].map((i) => document.getElementById(`usb-console-find-count-${i}`));
+    const usbConsoleMeter = document.getElementById('usb-console-meter');
+    /* Bounded in-DOM log retention (UTF-16 code units ≈ bytes for ASCII firmware logs). */
+    const USB_CONSOLE_LOG_KEEP_CHARS = 460 * 1024; /* 460 KiB retained after trim */
+    const USB_CONSOLE_LOG_TRIM_AT_CHARS = Math.floor(USB_CONSOLE_LOG_KEEP_CHARS * 1.25);
+    let usbConsoleBuffer = '';
+    let usbConsoleRenderRaf = 0;
+    let usbConsoleStickBottom = true;
+    let usbConsoleLastAppendMs = 0;
+    let usbConsoleLineCount = 0;
+    // Boot identity: current Sensor Platform (`node_id=` / `hub_id=`) plus legacy
+    // `DBMAP_DEVICE_ID=` / `DBMAP_HUB_ID=`. Web Serial cannot expose ttyACM*; VID:PID
+    // is the port diagnostic label.
+    const USB_CONSOLE_NODE_ID_RE =
+      /(?:DBMAP_DEVICE_ID=|(?:^|[^\w])node_id=)([A-Z0-9][A-Z0-9_-]{0,63})\b/;
+    const USB_CONSOLE_HUB_ID_RE =
+      /(?:DBMAP_HUB_ID=|(?:^|[^\w])hub_id=)([A-Za-z0-9][A-Za-z0-9._-]{0,63})\b/;
+    const USB_CONSOLE_IDENTIFY_TIMEOUT_MS = 20000;
+    function showUsbConsoleDialog() {
+      if (!usbConsoleDialog.open) usbConsoleDialog.showModal();
+    }
+
+    function setUsbConsoleStatus(message, isError = false) {
+      usbConsoleStatus.textContent = message;
+      usbConsoleStatus.className = isError ? 'notice usb-console-hint error' : 'notice usb-console-hint';
+    }
+
+    function usbConsolePortUsbLabel(port) {
+      try {
+        const info = port?.getInfo?.() || {};
+        const vid = Number.isInteger(info.usbVendorId)
+          ? `0x${info.usbVendorId.toString(16).padStart(4, '0')}`
+          : null;
+        const pid = Number.isInteger(info.usbProductId)
+          ? `0x${info.usbProductId.toString(16).padStart(4, '0')}`
+          : null;
+        if (vid && pid) return `${vid}:${pid}`;
+      } catch (_) { /* ignore */ }
+      return 'USB serial';
+    }
+
+    function usbConsoleIdentityLabel(info) {
+      return [
+        info.nodeId || info.adapter,
+        info.firmware && `Firmware ${info.firmware}`,
+        info.uptime !== null && `Uptime ${info.uptime}s`,
+      ].filter(Boolean).join(' · ');
+    }
+
+    function setUsbConsoleOpenStatus(session) {
+      const info = session.info;
+      const suffix = info.nodeId ? '' : session.identifying ? ' · Identifying…' : ' · Unidentified';
+      setUsbConsoleStatus(`Console open · ${usbConsoleIdentityLabel(info)}${suffix}`);
+    }
+
+    function setUsbConsoleClosedStatus(message = '', isError = false) {
+      const info = usbConsoleLastConnection;
+      const last = info
+        ? `Last connected · ${usbConsoleIdentityLabel(info)}${info.nodeId ? '' : ' · Unidentified'}`
+        : '';
+      setUsbConsoleStatus([last, message].filter(Boolean).join(' · ') || 'Console is closed.', isError);
+    }
+
+    // Regional has no Local diagnostic snapshot. Retain identity and serial logs.
+    function noteUsbConsoleLine(session, text) {
+      const nodeId = text.match(USB_CONSOLE_NODE_ID_RE)?.[1];
+      const hubId = text.match(USB_CONSOLE_HUB_ID_RE)?.[1];
+      const firmware = text.match(/\bfirmware_version=([^\s]+)/)?.[1];
+      const uptime = text.match(/\buptime_s=(\d+)/)?.[1];
+      if (nodeId) {
+        session.info.nodeId = nodeId;
+        session.identifying = false;
+      }
+      if (hubId) session.info.hubId = hubId;
+      if (firmware) session.info.firmware = firmware;
+      if (uptime) session.info.uptime = Number(uptime);
+      if (nodeId || hubId || firmware || uptime) setUsbConsoleOpenStatus(session);
+    }
+
+    function noteUsbConsoleChunk(session, text) {
+      const lines = text.split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        if (session.carry !== null) {
+          session.carry = session.carry.length + lines[i].length <= 4096
+            ? session.carry + lines[i] : null;
+        }
+        if (i < lines.length - 1) {
+          if (session.carry !== null) noteUsbConsoleLine(session, session.carry);
+          session.carry = '';
+        }
+      }
+    }
+
+    function usbConsoleFindTerms() {
+      return usbConsoleFindInputs.map((input) => (input?.value || '').trim());
+    }
+
+    function usbConsoleHasFindTerms() {
+      return usbConsoleFindTerms().some((term) => term.length > 0);
+    }
+
+    function escapeUsbConsoleHtml(text) {
+      return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function collectUsbConsoleHighlights(text, terms) {
+      const ranges = [];
+      const counts = terms.map(() => 0);
+      const lowerText = text.toLowerCase();
+      terms.forEach((term, termIndex) => {
+        if (!term) return;
+        const lowerTerm = term.toLowerCase();
+        let from = 0;
+        while (from < text.length) {
+          const at = lowerText.indexOf(lowerTerm, from);
+          if (at < 0) break;
+          ranges.push({ start: at, end: at + term.length, termIndex });
+          counts[termIndex] += 1;
+          from = at + Math.max(term.length, 1);
+        }
+      });
+      ranges.sort((a, b) => a.start - b.start || b.end - a.end || a.termIndex - b.termIndex);
+      const accepted = [];
+      let cursor = 0;
+      for (const range of ranges) {
+        if (range.start < cursor) continue;
+        accepted.push(range);
+        cursor = range.end;
+      }
+      /* Counts include overlapping hits; displayed marks skip overlaps (earlier/longer wins). */
+      return { ranges: accepted, counts };
+    }
+
+    function renderUsbConsoleOutput() {
+      const stick = usbConsoleStickBottom
+        || (usbConsoleOutput.scrollTop + usbConsoleOutput.clientHeight
+          >= usbConsoleOutput.scrollHeight - 8);
+      const terms = usbConsoleFindTerms();
+      if (!usbConsoleHasFindTerms()) {
+        usbConsoleOutput.textContent = usbConsoleBuffer;
+        usbConsoleFindCounts.forEach((node) => { if (node) node.textContent = ''; });
+      } else {
+        const { ranges, counts } = collectUsbConsoleHighlights(usbConsoleBuffer, terms);
+        let html = '';
+        let cursor = 0;
+        for (const range of ranges) {
+          html += escapeUsbConsoleHtml(usbConsoleBuffer.slice(cursor, range.start));
+          html += `<mark class="usb-hl-${range.termIndex}">`;
+          html += escapeUsbConsoleHtml(usbConsoleBuffer.slice(range.start, range.end));
+          html += '</mark>';
+          cursor = range.end;
+        }
+        html += escapeUsbConsoleHtml(usbConsoleBuffer.slice(cursor));
+        usbConsoleOutput.innerHTML = html;
+        usbConsoleFindCounts.forEach((node, i) => {
+          if (!node) return;
+          node.textContent = terms[i] ? `${counts[i]} match${counts[i] === 1 ? '' : 'es'}` : '';
+        });
+      }
+      if (stick) usbConsoleOutput.scrollTop = usbConsoleOutput.scrollHeight;
+    }
+
+    function countUsbConsoleLines(text) {
+      if (!text) return 0;
+      let lines = 0;
+      for (let i = 0; i < text.length; i += 1) {
+        if (text.charCodeAt(i) === 10) lines += 1;
+      }
+      if (text.charCodeAt(text.length - 1) !== 10) lines += 1;
+      return lines;
+    }
+
+    function formatUsbConsoleAge(nowMs) {
+      if (!usbConsoleLastAppendMs) return '—';
+      const ageSec = Math.max(0, Math.floor((nowMs - usbConsoleLastAppendMs) / 1000));
+      /* Steady 1–2 Hz logs: avoid a flickering clock; show live instead. */
+      if (ageSec < 3) return 'live';
+      return `${ageSec}s ago`;
+    }
+
+    function updateUsbConsoleMeter() {
+      if (!usbConsoleMeter) return;
+      const pct = Math.min(
+        100,
+        Math.round((100 * usbConsoleBuffer.length) / USB_CONSOLE_LOG_KEEP_CHARS),
+      );
+      const kib = Math.round(usbConsoleBuffer.length / 1024);
+      const age = formatUsbConsoleAge(Date.now());
+      usbConsoleMeter.textContent =
+        `${usbConsoleLineCount.toLocaleString('en-US')} lines · ${pct}% (${kib} KiB) · ${age}`;
+      usbConsoleMeter.classList.toggle('usb-console-meter-full', pct >= 90);
+    }
+
+    function scheduleUsbConsoleRender() {
+      if (usbConsoleRenderRaf) return;
+      usbConsoleRenderRaf = requestAnimationFrame(() => {
+        usbConsoleRenderRaf = 0;
+        renderUsbConsoleOutput();
+        updateUsbConsoleMeter();
+      });
+    }
+
+    function syncUsbConsoleControls(open) {
+      usbConsoleOpenButton.disabled = open || usbConsoleOpening || usbConsoleClosing || !navigator.serial;
+      usbConsoleCloseButton.disabled = !open;
+      const empty = usbConsoleBuffer.length === 0;
+      usbConsoleClearButton.disabled = empty;
+      usbConsoleDownloadButton.disabled = empty;
+      /* Highlight inputs stay usable once the console has been opened (or buffer exists). */
+      const findEnabled = open || usbConsoleBuffer.length > 0;
+      usbConsoleFindInputs.forEach((input) => {
+        if (input) input.disabled = !findEnabled;
+      });
+    }
+
+    function appendUsbConsoleText(session, text) {
+      if (!text) return;
+      usbConsoleBuffer += text;
+      if (usbConsoleBuffer.length > USB_CONSOLE_LOG_TRIM_AT_CHARS) {
+        usbConsoleBuffer = usbConsoleBuffer.slice(-USB_CONSOLE_LOG_KEEP_CHARS);
+      }
+      usbConsoleLineCount = countUsbConsoleLines(usbConsoleBuffer);
+      usbConsoleLastAppendMs = Date.now();
+      noteUsbConsoleChunk(session, text);
+      scheduleUsbConsoleRender();
+      syncUsbConsoleControls(Boolean(usbConsoleSession?.reader));
+    }
+
+    async function stopUsbConsole(message = '', isError = false) {
+      const session = usbConsoleSession;
+      if (!session) return;
+      usbConsoleSession = null;
+      window.clearTimeout(session.timer);
+      if (session.info) {
+        usbConsoleLastConnection = session.info;
+      }
+      usbConsoleClosing = Boolean(session.reader);
+      setUsbConsoleClosedStatus(message, isError);
+      syncUsbConsoleControls(false);
+      if (session.reader) {
+        try { await session.reader.cancel(); } catch (_) { /* already disconnected */ }
+        session.reader.releaseLock();
+        try { await session.port.close(); } catch (_) { /* already disconnected */ }
+        usbConsoleClosing = false;
+        syncUsbConsoleControls(false);
+      }
+    }
+
+    async function readUsbConsoleLoop(session) {
+      const decoder = new TextDecoder();
+      try {
+        while (usbConsoleSession === session) {
+          const { value, done } = await session.reader.read();
+          if (done || usbConsoleSession !== session) break;
+          appendUsbConsoleText(session, decoder.decode(value, { stream: true }));
+        }
+      } catch (error) {
+        if (usbConsoleSession === session) await stopUsbConsole(`USB read stopped: ${error.message}`, true);
+      }
+      if (usbConsoleSession === session) await stopUsbConsole('USB disconnected');
+    }
+
+    async function openUsbConsole(preferredPort = null) {
+      if (!navigator.serial || usbConsoleSession || usbConsoleOpening || usbConsoleClosing) return;
+      const session = { carry: '', identifying: true };
+      usbConsoleSession = session;
+      usbConsoleOpening = true;
+      setUsbConsoleStatus('Opening USB console…');
+      syncUsbConsoleControls(false);
+      let opened = false;
+      try {
+        const port = preferredPort || await navigator.serial.requestPort();
+        if (usbConsoleSession !== session) return;
+        await port.open({ baudRate: 115200, bufferSize: 8192 });
+        opened = true;
+        session.port = port;
+        if (usbConsoleSession !== session) return;
+        session.reader = port.readable.getReader();
+        session.info = { adapter: usbConsolePortUsbLabel(port), nodeId: '', firmware: '', uptime: null };
+        session.timer = window.setTimeout(() => {
+          if (usbConsoleSession !== session || session.info.nodeId) return;
+          session.identifying = false;
+          setUsbConsoleOpenStatus(session);
+        }, USB_CONSOLE_IDENTIFY_TIMEOUT_MS);
+        setUsbConsoleOpenStatus(session);
+        syncUsbConsoleControls(true);
+        void readUsbConsoleLoop(session);
+      } catch (error) {
+        if (usbConsoleSession === session) {
+          await stopUsbConsole(
+            error.name === 'NotFoundError'
+              ? 'No USB serial port selected'
+              : `Could not open USB console: ${error.message}`,
+            error.name !== 'NotFoundError',
+          );
+        }
+      } finally {
+        if (opened && !session.reader) {
+          try { await session.port.close(); } catch (_) { /* already disconnected */ }
+        }
+        usbConsoleOpening = false;
+        syncUsbConsoleControls(Boolean(usbConsoleSession?.reader));
+      }
+    }
+
+    usbConsoleLaunchButton.addEventListener('click', async () => {
+      showUsbConsoleDialog();
+      await openUsbConsole(inspectedSerialPort);
+    });
+    usbConsoleDismissButton.addEventListener('click', () => {
+      usbConsoleDialog.close();
+      void stopUsbConsole();
+    });
+    usbConsoleDialog.addEventListener('close', () => stopUsbConsole());
+    usbConsoleOpenButton.addEventListener('click', () => openUsbConsole(inspectedSerialPort));
+    usbConsoleCloseButton.addEventListener('click', () => stopUsbConsole());
+    usbConsoleClearButton.addEventListener('click', () => {
+      usbConsoleBuffer = '';
+      usbConsoleLineCount = 0;
+      usbConsoleLastAppendMs = 0;
+      renderUsbConsoleOutput();
+      updateUsbConsoleMeter();
+      syncUsbConsoleControls(Boolean(usbConsoleSession?.reader));
+    });
+    usbConsoleDownloadButton.addEventListener('click', () => {
+      const blob = new Blob([usbConsoleBuffer], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'dbmap-usb-console.txt';
+      link.click();
+      URL.revokeObjectURL(url);
+    });
+    usbConsoleOutput.addEventListener('scroll', () => {
+      usbConsoleStickBottom =
+        usbConsoleOutput.scrollTop + usbConsoleOutput.clientHeight
+        >= usbConsoleOutput.scrollHeight - 8;
+    });
+    usbConsoleFindInputs.forEach((input) => {
+      if (!input) return;
+      input.addEventListener('input', () => scheduleUsbConsoleRender());
+    });
+    if (!navigator.serial) {
+      usbConsoleLaunchButton.disabled = true;
+      usbConsoleOpenButton.disabled = true;
+      setUsbConsoleStatus(
+        'Web Serial is not available. Use a supported Chromium-based browser on a secure connection.',
+        true,
+      );
+    } else {
+      navigator.serial.addEventListener('disconnect', (event) => {
+        if (event.target === usbConsoleSession?.port) {
+          stopUsbConsole('USB disconnected');
+        }
+      });
+    }
+    syncUsbConsoleControls(false);
+    updateUsbConsoleMeter();
+    /* Age text only needs coarse refresh; hang detection without log spam. */
+    setInterval(updateUsbConsoleMeter, 5000);
+
+    async function readDeviceIdentity(port, onPortOpen = () => {}, timeoutMs = 15000) {
+      const { resetEspIntoApp } = await import(`/usb-chip-inspect.js`);
+      await port.open({ baudRate: 115200 });
+      onPortOpen();
+      try {
+        await resetEspIntoApp(port);
+      } catch {
+        /* some adapters reject setSignals; user can still press Reset */
+      }
+      const reader = port.readable.getReader();
+      const decoder = new TextDecoder();
+      let output = '';
+      let deviceId = '';
+      let hubId = '';
+      const deadline = Date.now() + timeoutMs;
+      try {
+        while (Date.now() < deadline) {
+          let timeoutId;
+          const result = await Promise.race([
+            reader.read(),
+            new Promise((_, reject) => {
+              timeoutId = window.setTimeout(
+                () => reject(new Error('Timed out waiting for device identity.')),
+                Math.max(1, deadline - Date.now()),
+              );
+            }),
+          ]).finally(() => window.clearTimeout(timeoutId));
+          if (result.done) break;
+          output += decoder.decode(result.value, { stream: true });
+          if (/waiting for download|DOWNLOAD_BOOT/i.test(output)) {
+            throw new Error(
+              'The board stayed in download/bootloader mode instead of running firmware. Press the physical Reset button and inspect again.',
+            );
+          }
+          if (!deviceId) {
+            const match = output.match(USB_CONSOLE_NODE_ID_RE);
+            if (match) deviceId = match[1];
+          }
+          if (!hubId) {
+            const hubMatch = output.match(USB_CONSOLE_HUB_ID_RE);
+            if (hubMatch) hubId = hubMatch[1];
+          }
+          // node_id/hub_id (or legacy DBMAP_*) are consecutive boot lines; once both are seen, stop.
+          if (deviceId && hubId) {
+            return {
+              deviceId,
+              hubId: hubId === 'UNSET' ? '' : hubId,
+            };
+          }
+          output = output.slice(-4096);
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+        if (port?.setSignals) {
+          await port.setSignals({ dataTerminalReady: false, requestToSend: false }).catch(() => {});
+        }
+        await port.close().catch(() => {});
+      }
+      if (deviceId) {
+        return {
+          deviceId,
+          hubId: hubId && hubId !== 'UNSET' ? hubId : '',
+        };
+      }
+      throw new Error(
+        `No dBmap identity was received within ${Math.round(timeoutMs / 1000)} seconds. If the board just left the bootloader, press Reset once and try Inspect again.`,
+      );
+    }
+
+    const devicesPage = {page: 1, pagination: null, request: 0, ownerId: null};
+    const manualRegistration = $('#register-device');
+    const usbRegistration = $('#usb-register-device');
+    const usbStatus = $('#install-status');
+    let inspectedSerialPort;
+    let inspectedChip;
+    let registrationDraft;
+    let usbBusy = false;
+    let usbWriting = false;
+    let usbGeneration = 0;
+    let chipLookupGeneration = 0;
+    let detailRequest = 0;
+
+    function renderDeviceCount() {
+      const total = devicesPage.pagination?.total_count;
+      $('#overview').textContent = [
+        `${state.hubs.length} Local Hubs`,
+        ...(total == null ? [] : [`${total} devices matching the Devices filters`]),
+      ].join(' · ');
+    }
+
+    function sourceLabel(source) {
+      return source === 'local' ? 'Local' : 'Regional';
+    }
+
+    function deviceTitle(device) {
+      return device.display_name || device.local_device_id || (
+        device.node_type === 'ear' ? 'Ear registration pending' : 'Output registration pending'
+      );
+    }
+
+    function deviceOwnerLabel(device) {
+      if (!device.owner_name) return 'Unassigned';
+      return `${device.owner_name} (${device.owner_type === 'group' ? 'G' : 'U'})`;
+    }
+
+    function deviceLocation(device) {
+      const {latitude, longitude} = device.installation || {};
+      return latitude == null || longitude == null ? '—' : `${latitude}, ${longitude}`;
+    }
+
+    async function loadDevices(page = 1, reset = true) {
+      const resultStatus = $('#devices-page-status');
+      const request = ++devicesPage.request;
+      const body = $('#device-list');
+      body.setAttribute('aria-busy', 'true');
+      $('#devices-previous').disabled = true;
+      $('#devices-next').disabled = true;
+      try {
+        const result = await fetchListPage('/api/v1/devices/', {
+          page,
+          search: $('#devices-search').value.trim(),
+          node_type: $('#device-filter-type').value,
+          status: $('#device-filter-status').value,
+          lifecycle_state: $('#device-filter-lifecycle').value,
+          hub_id: $('#device-filter-hub').value,
+          owner_id: devicesPage.ownerId,
+          order: $('#devices-order').value,
+          snapshotId: reset ? null : devicesPage.pagination?.snapshot_id,
+        });
+        if (request !== devicesPage.request) return;
+        devicesPage.page = result.pagination.page;
+        devicesPage.pagination = result.pagination;
+        body.replaceChildren();
+        if (!result.items.length) {
+          const row = body.insertRow();
+          const cell = row.insertCell();
+          cell.colSpan = 13;
+          cell.textContent = 'No devices match these filters.';
+        }
+        for (const device of result.items) {
+          const row = body.insertRow();
+          for (const value of [
+            deviceTitle(device), device.node_type, device.status, device.provisioning_state,
+            device.lifecycle_state, sourceLabel(device.management_source), deviceOwnerLabel(device), deviceLocation(device),
+            device.hub_name || device.hub_id, device.health, device.availability, device.sync_state,
+          ]) row.append(element('td', value));
+          const show = element('button', 'Show device', 'secondary');
+          show.type = 'button';
+          show.addEventListener('click', () => showDevice(device.device_id));
+          row.insertCell().append(show);
+        }
+        renderDirectoryPagination('devices', result.pagination);
+        renderDeviceCount();
+      } catch (error) {
+        if (request === devicesPage.request) resultStatus.textContent = error.message;
+      } finally {
+        if (request === devicesPage.request) body.removeAttribute('aria-busy');
+      }
+    }
+
+    function deviceOwnerDirectory(type, editableOnly) {
+      return type === 'group' ? {
+        path: '/api/v1/groups', id: 'group_id', label: 'name', noun: 'groups',
+        options: {editable_only: editableOnly},
+      } : {
+        path: '/api/v1/users', id: 'user_id', label: 'display_name', noun: 'users',
+        autoSelect: editableOnly && state.user.role !== 'admin',
+      };
+    }
+
+    function setupDeviceOwnerPicker(form, {editableOnly = true, onUpdate} = {}) {
+      const type = form.elements.owner_type;
+      const select = form.elements.owner_id;
+      const picker = form.querySelector('[data-owner-picker]');
+      const searchInput = picker.querySelector('input');
+      const instance = setupUserPicker({
+        searchInput, select, activeOnly: editableOnly, onUpdate,
+        previousButton: picker.querySelector('[data-previous]'),
+        nextButton: picker.querySelector('[data-next]'),
+        pageStatus: picker.querySelector('output'),
+        getDirectory: () => deviceOwnerDirectory(type.value, editableOnly),
+      });
+      if (!onUpdate) {
+        type.addEventListener('change', () => {
+          select.replaceChildren();
+          searchInput.value = '';
+          instance.load();
+        });
+      }
+      return instance;
+    }
+
+    function addFields(section, fields) {
+      const list = element('dl');
+      for (const [label, value] of fields) {
+        list.append(element('dt', label), element('dd', value == null || value === '' ? '—' : String(value)));
+      }
+      section.append(list);
+    }
+
+    function referenceField(form, label, name, value, editable) {
+      const wrapper = element('label', label);
+      if (editable) {
+        const input = element('input');
+        input.type = 'url';
+        input.name = name;
+        input.value = value || '';
+        wrapper.append(input);
+      } else if (value) {
+        const link = element('a', value);
+        link.href = value;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        wrapper.append(' ', link);
+      } else {
+        return;
+      }
+      form.append(wrapper);
+    }
+
+    async function showDevice(deviceId, scroll = true) {
+      const request = ++detailRequest;
+      const panel = $('#device-detail');
+      panel.hidden = false;
+      panel.replaceChildren(element('p', 'Loading device…'));
+      try {
+        const device = await api(`/api/v1/devices/${encodeURIComponent(deviceId)}`);
+        if (request !== detailRequest) return;
+        renderDeviceDetail(panel, device);
+        if (scroll) {
+          panel.querySelector('h2').focus({preventScroll: true});
+          panel.scrollIntoView({block: 'start'});
+        }
+      } catch (error) {
+        if (request === detailRequest) showError(panel.firstElementChild, error);
+      }
+    }
+
+    function renderDeviceDetail(panel, device) {
+      const toolbar = element('div', undefined, 'toolbar');
+      const heading = element('h2', deviceTitle(device));
+      heading.tabIndex = -1;
+      const close = element('button', 'Close device details', 'secondary');
+      close.type = 'button';
+      close.addEventListener('click', () => {
+        ++detailRequest;
+        panel.hidden = true;
+        panel.replaceChildren();
+      });
+      const actions = element('div', undefined, 'row');
+      actions.append(close);
+      if (state.user.role === 'admin') {
+        const remove = element('button', 'Remove from Regional', 'danger');
+        remove.type = 'button';
+        const status = element('output');
+        status.setAttribute('aria-live', 'polite');
+        remove.addEventListener('click', async () => {
+          if (!window.confirm(`Remove ${deviceTitle(device)} from Regional? The Local device is unaffected and can be imported again.`)) return;
+          remove.disabled = true;
+          try {
+            await api(`/api/v1/devices/${encodeURIComponent(device.device_id)}`, {method: 'DELETE'});
+            close.click();
+            await loadDevices();
+          } catch (error) {
+            showError(status, error);
+            remove.disabled = false;
+          }
+        });
+        actions.append(remove, status);
+      }
+      toolbar.append(heading, actions);
+      const grid = element('div', undefined, 'detail-grid');
+      const identity = element('section');
+      identity.append(element('h3', 'Device'));
+      addFields(identity, [
+        ['Regional device ID', device.device_id], ['Local device ID', device.local_device_id],
+        ['Type', device.node_type], ['Assigned owner', deviceOwnerLabel(device)],
+        ['Registration', device.registration_state], ['Provisioning', device.provisioning_state],
+        ['Lifecycle', device.lifecycle_state], ['Firmware', device.firmware_version],
+        ['Management source', sourceLabel(device.management_source)], ['Regional Hub ID', device.regional_hub_id],
+      ]);
+      const connection = element('section');
+      connection.append(element('h3', 'Local Hub'));
+      addFields(connection, [
+        ['Local Hub', device.hub_name || device.hub_id], ['Status', device.status],
+        ['Health', device.health], ['Availability', device.availability],
+        ['Synchronization', device.sync_state], ['Source revision', device.source_revision],
+        ['Last seen', device.last_seen_at], ['Source updated', device.source_updated_at],
+        ['Sync received', device.sync_received_at], ['Last confirmation', device.last_confirmed_at],
+      ]);
+      const windows = Object.entries(device.availability_windows || {});
+      if (windows.length) {
+        addFields(connection, windows.map(([window, summary]) => [
+          `Availability · ${window}`,
+          summary.score_ready && summary.percent != null ? `${summary.percent}%` : 'Insufficient coverage',
+        ]));
+      }
+      const installation = element('section');
+      installation.append(element('h3', 'Installation'));
+      addFields(installation, [
+        ['Latitude', device.installation?.latitude], ['Longitude', device.installation?.longitude],
+        ['Floor', device.installation?.floor], ['Height (m)', device.installation?.height_m],
+        ['Height accuracy (m)', device.installation?.height_accuracy_m],
+        ['Mount type', device.installation?.mount_type], ['Environment', device.installation?.environment],
+        ['Orientation (°)', device.installation?.orientation_deg],
+      ]);
+      if (device.can_manage) {
+        const actions = element('div', undefined, 'actions');
+        for (const label of [
+          deviceLocation(device) === '—' ? 'Complete installation' : 'Edit installation',
+          device.lifecycle_state === 'deactivated' ? 'Activate' : 'Deactivate',
+        ]) {
+          const button = element('button', label, 'secondary');
+          button.disabled = true;
+          actions.append(button);
+        }
+        installation.append(actions, element('p', 'Regional installation and lifecycle controls are pending Local Hub integration.', 'notice'));
+      }
+      const metadata = element('section');
+      metadata.append(element('h3', 'Device metadata'));
+      const metadataFields = element(device.can_manage ? 'form' : 'div');
+      if (device.can_manage) {
+        const tagsLabel = element('label', 'Owner tags (comma-separated)');
+        const tags = element('input');
+        tags.name = 'regional_labels';
+        tags.value = device.regional_labels.join(', ');
+        tagsLabel.append(tags);
+        metadataFields.append(tagsLabel);
+      } else {
+        addFields(metadataFields, [['Owner tags', device.regional_labels.join(', ')]]);
+      }
+      referenceField(metadataFields, 'Member reference URL', 'member_reference_url', device.member_reference_url, device.can_manage);
+      if (state.user.role === 'admin') {
+        referenceField(metadataFields, 'Admin reference URL', 'admin_reference_url', device.admin_reference_url, device.can_manage);
+      }
+      if (device.can_manage) {
+        const save = element('button', 'Save metadata');
+        const output = element('output');
+        metadataFields.append(save, output);
+        metadataFields.addEventListener('submit', (event) => {
+          event.preventDefault();
+          const fields = Object.fromEntries(new FormData(metadataFields));
+          fields.regional_labels = parseTags(fields.regional_labels);
+          for (const field of ['member_reference_url', 'admin_reference_url']) {
+            if (field in fields) fields[field] = fields[field] || null;
+          }
+          saveDeviceMetadata(device.device_id, fields, output, save);
+        });
+      }
+      metadata.append(metadataFields);
+
+      const history = element('details');
+      history.append(element('summary', 'Assignment history'));
+      const assignments = element('ul');
+      for (const entry of device.assignment_history) {
+        assignments.append(element('li', `${deviceOwnerLabel(entry)} · ${entry.valid_from} → ${entry.valid_to || 'current'}`));
+      }
+      history.append(device.assignment_history.length ? assignments : element('p', 'No assignment history.'));
+
+      grid.append(identity, connection, installation, metadata);
+      panel.replaceChildren(toolbar, grid, history);
+      if (device.can_manage) {
+        const editor = $('#device-owner-editor').content.firstElementChild.cloneNode(true);
+        const form = editor.querySelector('form');
+        form.elements.owner_type.value = device.owner_type || 'user';
+        const picker = setupDeviceOwnerPicker(form);
+        editor.addEventListener('toggle', () => {
+          if (editor.open && !picker.loaded) picker.load();
+        });
+        form.addEventListener('submit', (event) => {
+          event.preventDefault();
+          const fields = Object.fromEntries(new FormData(form));
+          if (fields.owner_id === device.owner_id && fields.owner_type === device.owner_type) return;
+          if (!window.confirm(`Transfer ownership of ${deviceTitle(device)} to ${form.elements.owner_id.selectedOptions[0].textContent}?`)) return;
+          saveDeviceMetadata(device.device_id, fields, form.querySelector(':scope > output'), form.querySelector('[type=submit]'));
+        });
+        panel.append(editor);
+      }
+    }
+
+    async function saveDeviceMetadata(deviceId, fields, output, button) {
+      button.disabled = true;
+      output.classList.remove('error');
+      try {
+        const device = await api(`/api/v1/devices/${encodeURIComponent(deviceId)}/metadata`, {
+          method: 'PUT', body: JSON.stringify(fields),
+        });
+        const panel = $('#device-detail');
+        if (panel.contains(output)) {
+          renderDeviceDetail(panel, device);
+          panel.prepend(element('p', fields.owner_type ? 'Regional ownership transferred.' : 'Device metadata saved.', 'notice'));
+        }
+        await loadDevices();
+      } catch (error) {
+        showError(output, error);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    const parseTags = (value) => value.split(',').map((tag) => tag.trim()).filter(Boolean);
+    async function requestRegistration(fields) {
+      return api('/api/v1/devices/', {method: 'POST', body: JSON.stringify(fields)});
+    }
+
+    function registrationFields(form) {
+      return Object.fromEntries(new FormData(form));
+    }
+
+    const registrationChoiceValues = new WeakMap();
+    let manualRegistrationBusy = false;
+
+    function showRegistrationChoice(select, options, empty, {total = options.length, container = select} = {}) {
+      const previous = select.value;
+      let value = registrationChoiceValues.get(select);
+      if (!value) {
+        value = element('span', '', 'registration-choice-value');
+        value.setAttribute('aria-live', 'polite');
+        container.after(value);
+        registrationChoiceValues.set(select, value);
+      }
+      fillSelect(select, options, empty);
+      const multiple = total > 1;
+      container.hidden = !multiple;
+      value.hidden = multiple;
+      select.disabled = total === 0;
+      if (total === 1) select.value = options[0][0];
+      else if (options.some(([id]) => id === previous)) select.value = previous;
+      value.textContent = total === 1 ? options[0][1] : empty;
+    }
+
+    function renderRegistrationHub(form, options = state.hubs.map((hub) =>
+      [hub.hub_id, `${hub.name} — ${hub.https_url}`])) {
+      const requestedHub = form === usbRegistration && registrationDraft?.submitted && registrationDraft.fields.hub_id;
+      showRegistrationChoice(form.elements.hub_id,
+        requestedHub ? options.filter(([id]) => id === requestedHub) : options,
+        requestedHub ? 'The request’s Local Hub is no longer available.' : 'No registered Local Hubs are available.');
+    }
+
+    function hasRegistrationChoices(form) {
+      return ['hub_id', 'owner_type', 'owner_id', 'node_type'].every((name) => {
+        const control = form.elements[name];
+        return !control.disabled && Boolean(control.value);
+      });
+    }
+
+    function syncRegistrationControls(form) {
+      if (form === manualRegistration) {
+        form.querySelector('[type=submit]').disabled = state.user?.role !== 'admin' || manualRegistrationBusy || !hasRegistrationChoices(form);
+        return;
+      }
+      if (registrationDraft && !registrationDraft.submitted && !registrationDraft.recovery) {
+        const fields = registrationDraft.fields;
+        if (!hasRegistrationChoices(form) || ['hub_id', 'owner_type', 'owner_id', 'node_type']
+          .some((name) => fields[name] !== form.elements[name].value) ||
+          registrationDraft.firmwareId !== $('#provision-firmware').value) {
+          resetRegistrationFlash();
+        }
+      }
+      syncFlashControl();
+      const draft = registrationDraft;
+      $('#write-nvs').disabled = usbWriting || !draft?.flashed || draft.completed ||
+        draft.port !== inspectedSerialPort || form.elements.hub_id.value !== draft.fields.hub_id || !validWifi();
+    }
+
+    function renderRegistrationOwners(form, details) {
+      const ownerType = form.elements.owner_type;
+      const owner = form.elements.owner_id;
+      const controls = form.querySelector('[data-owner-picker]');
+      const ownerField = controls.parentElement;
+      const search = controls.querySelector('input');
+      const picker = setupDeviceOwnerPicker(form, {onUpdate: () => syncRegistrationControls(form)});
+      let directories;
+      let loading = false;
+
+      function showOwners() {
+        picker.invalidate();
+        search.value = '';
+        ownerField.hidden = !ownerType.value;
+        const eligible = directories?.get(ownerType.value);
+        const total = eligible?.total || 0;
+        if (total <= 1) {
+          showRegistrationChoice(owner, eligible?.options || [], 'No eligible owners are available.',
+            {container: controls});
+        } else {
+          showRegistrationChoice(owner, [], '', {total, container: controls});
+          picker.load();
+        }
+        syncRegistrationControls(form);
+      }
+
+      ownerType.addEventListener('change', showOwners);
+      owner.addEventListener('change', () => syncRegistrationControls(form));
+      details.addEventListener('toggle', async () => {
+        if (!details.open || (directories && ownerType.value) || loading ||
+            (registrationDraft?.submitted && form === usbRegistration)) return;
+        loading = true;
+        const previousType = ownerType.value;
+        picker.invalidate();
+        showRegistrationChoice(ownerType, [], 'Checking eligible owner types…');
+        showRegistrationChoice(owner, [], 'Loading eligible owners…', {container: controls});
+        syncRegistrationControls(form);
+        try {
+          const results = await Promise.all(['user', 'group'].map(async (type) => {
+            const {path, id, label, options} = deviceOwnerDirectory(type, true);
+            const result = await fetchListPage(path, {pageSize: 1, status: 'active', ...options});
+            return [type, {
+              total: result.pagination.total_count,
+              options: result.items.map((item) => [item[id], item[label]]),
+            }];
+          }));
+          directories = new Map(results);
+          const types = [['user', 'Individual'], ['group', 'Group']]
+            .filter(([type]) => directories.get(type).total > 0);
+          showRegistrationChoice(ownerType, types, 'No active individual or group owners are available to your account.');
+          if (types.some(([type]) => type === previousType)) ownerType.value = previousType;
+          showOwners();
+        } catch (error) {
+          showRegistrationChoice(ownerType, [], 'Could not check eligible owner types.');
+          showRegistrationChoice(owner, [], `Could not load eligible owners. ${error.message}`, {container: controls});
+          syncRegistrationControls(form);
+        } finally {
+          loading = false;
+        }
+      });
+    }
+
+    renderRegistrationOwners(manualRegistration, $('#manual-registration'));
+    renderRegistrationOwners(usbRegistration, $('#device-provisioning'));
+    manualRegistration.elements.hub_id.addEventListener('change', () => syncRegistrationControls(manualRegistration));
+
+    manualRegistration.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const output = $('#registration-result');
+      if (state.user?.role !== 'admin' || manualRegistrationBusy || !hasRegistrationChoices(manualRegistration)) return;
+      manualRegistrationBusy = true;
+      syncRegistrationControls(manualRegistration);
+      output.classList.remove('error');
+      try {
+        const fields = registrationFields(manualRegistration);
+        fields.regional_labels = parseTags(fields.regional_labels);
+        if (!fields.admin_reference_url || state.user.role !== 'admin') delete fields.admin_reference_url;
+        fields.member_reference_url ||= null;
+        const result = await requestRegistration(fields);
+        output.textContent = `Regional request ${result.request_id} created. Local registration is pending.`;
+        await loadDevices();
+      } catch (error) {
+        showError(output, error);
+      } finally {
+        manualRegistrationBusy = false;
+        syncRegistrationControls(manualRegistration);
+      }
+    });
+
+    const ownerFilterForm = $('#device-owner-filter-form');
+    const ownerFilterPicker = setupDeviceOwnerPicker(ownerFilterForm, {editableOnly: false});
+    $('#device-owner-filter').addEventListener('toggle', (event) => {
+      if (event.currentTarget.open && !ownerFilterPicker.loaded) ownerFilterPicker.load();
+    });
+    ownerFilterForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const select = ownerFilterForm.elements.owner_id;
+      if (!select.value) return;
+      devicesPage.ownerId = select.value;
+      $('#device-owner-filter-status').textContent = `Assigned owner: ${select.selectedOptions[0].textContent}`;
+      loadDevices();
+    });
+    $('#device-owner-filter-clear').addEventListener('click', () => {
+      ownerFilterForm.elements.owner_id.value = '';
+      devicesPage.ownerId = null;
+      $('#device-owner-filter-status').textContent = '';
+      loadDevices();
+    });
+
+    $('#devices-previous').addEventListener('click', () => loadDevices(devicesPage.page - 1, false));
+    $('#devices-next').addEventListener('click', () => loadDevices(devicesPage.page + 1, false));
+    $('#refresh-devices').addEventListener('click', () => loadDevices());
+    $('#device-filters').addEventListener('change', (event) => {
+      if (event.target.tagName === 'SELECT') loadDevices();
+    });
+    let deviceSearchDebounce;
+    $('#devices-search').addEventListener('input', () => {
+      clearTimeout(deviceSearchDebounce);
+      deviceSearchDebounce = setTimeout(() => loadDevices(), 250);
+    });
+
+    function normalizeRegistrationPlatform(platform) {
+      return (platform || '').toLowerCase().replaceAll('-', '');
+    }
+
+    function renderRegistrationFirmware() {
+      const family = usbRegistration.elements.node_type;
+      const firmware = $('#provision-firmware');
+      const resumed = registrationDraft?.submitted;
+      const chip = normalizeRegistrationPlatform(inspectedChip?.chipFamily);
+      const compatible = state.firmware.filter((entry) =>
+        chip && entry.status === 'registered' && normalizeRegistrationPlatform(entry.platform) === chip);
+      const families = [['ear', 'Ear'], ['output', 'Output']].filter(([id]) =>
+        resumed ? registrationDraft.fields.node_type === id : compatible.some((entry) => entry.node_type === id));
+      showRegistrationChoice(family, families, chip
+        ? 'No device family has registered firmware for this chip.'
+        : 'Inspect the USB chip to identify compatible device families.');
+      const eligibleReleases = compatible.filter((entry) => entry.node_type === family.value &&
+        (!resumed || entry.firmware_id === registrationDraft.firmwareId));
+      showRegistrationChoice(firmware, eligibleReleases.map((entry) => [
+        entry.firmware_id, `${entry.firmware_id} — ${entry.firmware_version}`,
+      ]), resumed ? 'Firmware was selected during registration.' : !chip
+        ? 'Inspect the USB chip to check firmware compatibility.'
+        : !family.value && families.length
+          ? 'Select a device family to see firmware releases.'
+          : 'No registered firmware matches this chip and device family.');
+      syncRegistrationControls(usbRegistration);
+    }
+
+    function resetRegistrationFlash() {
+      ++usbGeneration;
+      for (const url of registrationDraft?.urls || []) URL.revokeObjectURL(url);
+      registrationDraft = null;
+      $('#registration-flash-step').hidden = true;
+      $('#registration-provision-step').hidden = true;
+      $('#write-nvs').disabled = true;
+      $('#flash-launch').replaceChildren();
+      renderRegistrationHub(usbRegistration);
+    }
+
+    function syncFlashControl() {
+      $('#flash').disabled = usbBusy || !hasRegistrationChoices(usbRegistration) ||
+        !$('#provision-firmware').value || !inspectedChip ||
+        inspectedChip.hubId !== usbRegistration.elements.hub_id.value ||
+        !['new', 'missing', 'replace'].includes(inspectedChip.lookup?.mode) ||
+        (!inspectedChip.identity && !$('#confirm-new-device').checked) ||
+        (['missing', 'replace'].includes(inspectedChip.lookup?.mode) && !$('#confirm-replacement').checked) ||
+        Boolean(registrationDraft?.submitted) || usbWriting;
+    }
+
+    usbRegistration.elements.node_type.addEventListener('change', renderRegistrationFirmware);
+    usbRegistration.addEventListener('change', (event) => {
+      if (event.target.id === 'microphone-count' || registrationDraft?.submitted || !event.target.matches('select')) return;
+      resetRegistrationFlash();
+      syncFlashControl();
+    });
+    function confirmedUsbRegistration(registration) {
+      return Boolean(registration?.device_id && registration.local_device_id && registration.bootstrap_token &&
+        registration.hub_id && registration.provisioning?.hub_id === registration.hub_id &&
+        registration.provisioning.hub_url && registration.provisioning.mqtt_host &&
+        registration.provisioning.mqtt_port);
+    }
+
+    function reportedUsbIdentity(chip) {
+      const id = chip.identity?.deviceId;
+      return id && id !== 'UNPROVISIONED'
+        ? {reported_node_id: id, reported_hub_id: chip.identity.hubId || null}
+        : {};
+    }
+
+    function lookupUsbIdentity(hubId, chip) {
+      const query = new URLSearchParams(Object.entries(reportedUsbIdentity(chip)).filter(([, value]) => value));
+      return api(`/api/v1/local-hubs/${encodeURIComponent(hubId)}/usb-identity/${encodeURIComponent(chip.mac)}?${query}`);
+    }
+
+    function showUsbProvisioning(draft) {
+      $('#registration-provision-step').hidden = false;
+      $('#microphone-count-label').hidden = draft.fields.node_type !== 'ear';
+      syncRegistrationControls(usbRegistration);
+    }
+
+    async function resolveInspectedChip() {
+      const generation = ++chipLookupGeneration;
+      const chip = inspectedChip;
+      const port = inspectedSerialPort;
+      const hubId = usbRegistration.elements.hub_id.value;
+      const status = $('#usb-inspection-status');
+      $('#confirm-replacement-label').hidden = true;
+      $('#confirm-replacement').checked = false;
+      $('#confirm-new-device-label').hidden = true;
+      $('#confirm-new-device').checked = false;
+      if (!chip) return;
+      chip.lookup = null;
+      chip.hubId = null;
+      syncFlashControl();
+      status.classList.remove('error');
+      if (!hubId) {
+        status.textContent = 'Select a Local Hub to check this chip’s registration.';
+        return;
+      }
+      try {
+        status.textContent = 'Checking the Local Hub for this chip…';
+        const result = await lookupUsbIdentity(hubId, chip);
+        if (generation !== chipLookupGeneration || chip !== inspectedChip || hubId !== usbRegistration.elements.hub_id.value) return;
+        if (result.mode === 'recover') {
+          registrationDraft = {
+            port, fields: result.registration, firmwareId: result.registration.firmware_id,
+            flashed: true, recovery: true, submitted: true,
+          };
+          showUsbProvisioning(registrationDraft);
+          status.textContent = 'A pending registration matches this chip. Resume USB provisioning.';
+          return;
+        }
+        if (result.mode === 'reconcile') {
+          throw new Error('A Regional mapping still exists. Ask an administrator to reconcile it.');
+        }
+        if (result.mode === 'blocked') {
+          const managedBy = result.local_device_id
+            ? `${result.local_device_id} is managed by ${result.management_hub_name || 'an unknown Hub'}.`
+            : 'This chip already has a registration.';
+          throw new Error(`${managedBy} This registration cannot be replaced from Regional.`);
+        }
+        chip.lookup = result;
+        chip.hubId = hubId;
+        $('#confirm-replacement-label').hidden = !['missing', 'replace'].includes(result.mode);
+        $('#confirm-replacement-text').textContent = result.mode === 'missing'
+          ? 'I confirm that I want to register this board again.'
+          : 'I confirm this chip should replace its deactivated device registration.';
+        $('#confirm-new-device-label').hidden = Boolean(chip.identity);
+        status.textContent = result.mode === 'missing'
+          ? `Previous registration not found on ${result.previous_hub_name}. Confirm to register this board again.`
+          : result.mode === 'replace'
+            ? `This chip belongs to deactivated device ${result.local_device_id}. Confirm replacement to continue.`
+            : 'Chip verified. Select the owner and firmware.';
+      } catch (error) {
+        if (generation === chipLookupGeneration && chip === inspectedChip) showError(status, error);
+      } finally {
+        syncFlashControl();
+      }
+    }
+
+    usbRegistration.addEventListener('change', (event) => {
+      if (event.target === usbRegistration.elements.hub_id && !registrationDraft?.submitted) {
+        void resolveInspectedChip();
+      }
+    });
+    for (const selector of ['#confirm-new-device', '#confirm-replacement']) {
+      $(selector).addEventListener('change', () => {
+        if (!registrationDraft?.submitted) resetRegistrationFlash();
+        syncFlashControl();
+      });
+    }
+    if (!navigator.serial) {
+      $('#inspect-device').disabled = true;
+      $('#usb-inspection-status').textContent = 'Web Serial requires a supported Chromium browser over HTTPS.';
+    } else {
+      navigator.serial.addEventListener('disconnect', (event) => {
+        if (event.target !== inspectedSerialPort) return;
+        inspectedChip = null;
+        inspectedSerialPort = null;
+        resetRegistrationFlash();
+        renderRegistrationFirmware();
+        $('#usb-inspection-status').textContent = 'USB disconnected. Inspect the board again.';
+      });
+    }
+
+    $('#inspect-device').addEventListener('click', async () => {
+      const button = $('#inspect-device');
+      const status = $('#usb-inspection-status');
+      const details = $('#usb-inspection-details');
+      button.disabled = true;
+      resetRegistrationFlash();
+      inspectedChip = null;
+      inspectedSerialPort = null;
+      renderRegistrationFirmware();
+      $('#confirm-new-device').checked = false;
+      $('#confirm-new-device-label').hidden = true;
+      details.replaceChildren();
+      details.hidden = true;
+      status.classList.remove('error');
+      status.textContent = 'Select the ESP USB port.';
+      try {
+        const port = await navigator.serial.requestPort();
+        await stopUsbConsole('USB console closed for chip inspection.');
+        inspectedSerialPort = port;
+        const {inspectEspChip, normalizeChipMac} = await import('/usb-chip-inspect.js');
+        status.textContent = 'Reading the ESP bootloader chip identity…';
+        const chip = await inspectEspChip(port, {timeoutMs: 15000});
+        const mac = normalizeChipMac(chip.macAddress)?.replaceAll(':', '').toLowerCase() || '';
+        if (!/^[0-9a-f]{12}$/.test(mac)) throw new Error('No valid ESP chip MAC received.');
+        addFields(details, [['Chip variant', chip.chipVariant], ['Chip family', chip.chipFamily], ['MAC address', chip.macAddress]]);
+        details.hidden = false;
+        status.textContent = 'Listening for dBmap identity from application firmware…';
+        const identity = await readDeviceIdentity(port, () => {}, 15000).catch(() => null);
+        if (inspectedSerialPort !== port) throw new Error('USB disconnected. Inspect the board again.');
+        inspectedChip = {...chip, mac, identity};
+        renderRegistrationFirmware();
+        await resolveInspectedChip();
+      } catch (error) {
+        showError(status, error);
+      } finally {
+        syncFlashControl();
+        button.disabled = false;
+      }
+    });
+
+    usbRegistration.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if ($('#flash').disabled) return;
+      resetRegistrationFlash();
+      const generation = usbGeneration;
+      const fields = registrationFields(usbRegistration);
+      const chip = inspectedChip;
+      const port = inspectedSerialPort;
+      const id = $('#provision-firmware').value;
+      const urls = [];
+      const draft = {
+        fields: {
+          ...fields, chip_mac: chip.mac, chip_family: chip.chipFamily,
+          chip_variant: chip.chipVariant, firmware_id: id,
+          ...reportedUsbIdentity(chip),
+          replaces_node_id: chip.lookup.mode === 'replace' ? chip.lookup.local_device_id : null,
+          confirm_missing_identity: chip.lookup.mode === 'missing' && $('#confirm-replacement').checked,
+          attempt_id: crypto.randomUUID(),
+        },
+        urls, port, firmwareId: id, flashed: false,
+      };
+      registrationDraft = draft;
+      usbBusy = true;
+      syncFlashControl();
+      usbStatus.classList.remove('error');
+      usbStatus.textContent = 'Verifying firmware manifest and images…';
+      try {
+        const hub = state.hubs.find((item) => item.hub_id === fields.hub_id);
+        if (!hub) throw new Error('Select an active Local Hub.');
+        await stopUsbConsole('USB console closed for firmware flashing.');
+        const existing = await lookupUsbIdentity(fields.hub_id, chip);
+        if (existing.mode !== chip.lookup.mode || existing.local_device_id !== chip.lookup.local_device_id) {
+          throw new Error('This chip’s registration changed. Inspect it again before flashing.');
+        }
+        const manifestPath = `/api/v1/firmware/catalog/${encodeURIComponent(id)}`;
+        const manifest = await api(`${manifestPath}/flash-manifest`);
+        const build = manifest.builds[0];
+        if (normalizeRegistrationPlatform(build.chipFamily) !== normalizeRegistrationPlatform(chip.chipFamily)) {
+          throw new Error(`Firmware targets ${build.chipFamily}. The inspected chip is ${chip.chipFamily}.`);
+        }
+        for (const part of build.parts) {
+          const response = await fetch(`${manifestPath}/flash-images/${encodeURIComponent(part.path)}`, {
+            headers: {Authorization: `Bearer ${state.token}`}, cache: 'no-store',
+          });
+          if (!response.ok) throw new Error(`Could not load firmware image (${response.status}).`);
+          const bytes = await response.arrayBuffer();
+          const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+            .map((value) => value.toString(16).padStart(2, '0')).join('');
+          if (digest !== response.headers.get('X-Content-SHA256')) {
+            throw new Error(`Firmware image integrity check failed for ${part.path}.`);
+          }
+          part.path = URL.createObjectURL(new Blob([bytes], {type:'application/octet-stream'}));
+          urls.push(part.path);
+        }
+        await import('/esp-web-tools/install-button.js');
+        await customElements.whenDefined('esp-web-install-button');
+        if (generation !== usbGeneration) throw new Error('Registration selection changed. Prepare the flash again.');
+        const manifestUrl = URL.createObjectURL(new Blob([JSON.stringify(manifest)], {type:'application/json'}));
+        urls.push(manifestUrl);
+        const installer = document.createElement('esp-web-install-button');
+        installer.port = port;
+        installer.setAttribute('manifest', manifestUrl);
+        const button = element('button', 'Flash inspected device');
+        button.slot = 'activate';
+        installer.append(button);
+        draft.flashButton = button;
+        $('#flash-launch').append(installer);
+        $('#registration-flash-step').hidden = false;
+        usbStatus.textContent = 'Firmware manifest and image hashes verified.';
+      } catch (error) {
+        for (const url of urls) URL.revokeObjectURL(url);
+        if (generation === usbGeneration) resetRegistrationFlash();
+        showError(usbStatus, error);
+      } finally {
+        usbBusy = false;
+        syncFlashControl();
+      }
+    });
+
+    document.addEventListener('installation-state-changed', (event) => {
+      const draft = registrationDraft;
+      if (!draft?.flashButton || event.target.port !== draft.port || event.detail?.state !== 'finished') return;
+      draft.flashed = true;
+      draft.flashButton.disabled = true;
+      showUsbProvisioning(draft);
+      usbStatus.textContent = 'Firmware flash succeeded. Enter Wi-Fi details and start USB provisioning.';
+    });
+
+    function validWifi() {
+      const encoder = new TextEncoder();
+      const ssid = $('#wifi-ssid').value;
+      const password = $('#wifi-password').value;
+      return Boolean(ssid.trim()) && encoder.encode(ssid).length <= 32 &&
+        encoder.encode(password).length <= 64;
+    }
+
+    for (const selector of ['#wifi-ssid', '#wifi-password']) {
+      $(selector).addEventListener('input', () => syncRegistrationControls(usbRegistration));
+    }
+
+    // Match the Local firmware's current and legacy USB provisioning tokens.
+    const USB_PROVISION_READY_RE = /(?:^|\r?\n)(?:SP_PROVISION_READY|DBMAP_PROVISION_READY)(?=\r?\n|$)/;
+    const USB_PROVISION_RESULT_RE = /(?:SP_PROVISION_RESULT|DBMAP_PROVISION_RESULT):(\{[^\r\n]*\})/;
+    async function waitForUsb(reader, pattern, timeoutMs) {
+      const decoder = new TextDecoder();
+      const deadline = Date.now() + timeoutMs;
+      let buffer = '';
+      while (Date.now() < deadline) {
+        let timer;
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Timed out waiting for the USB provisioning response.')), Math.max(1, deadline - Date.now()));
+        });
+        const result = await Promise.race([reader.read(), timeout]).finally(() => clearTimeout(timer));
+        if (result.done) throw new Error('USB serial connection closed.');
+        buffer += decoder.decode(result.value, {stream: true});
+        const match = buffer.match(pattern);
+        if (match) return match;
+        buffer = buffer.slice(-4096);
+      }
+      throw new Error('Timed out waiting for the USB provisioning response.');
+    }
+
+    $('#write-nvs').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      const draft = registrationDraft;
+      usbStatus.classList.remove('error');
+      if (usbWriting || !draft?.flashed || draft.completed || draft.port !== inspectedSerialPort ||
+          usbRegistration.elements.hub_id.value !== draft.fields.hub_id || !validWifi()) {
+        showError(usbStatus, new Error('Complete firmware flashing and enter valid Wi-Fi details.'));
+        return;
+      }
+      const ssid = $('#wifi-ssid').value;
+      const wifiPassword = $('#wifi-password').value;
+      const micCount = $('#microphone-count').value;
+      let reader, writer;
+      const port = draft.port;
+      let opened = false;
+      usbWriting = true;
+      button.disabled = true;
+      $('#inspect-device').disabled = true;
+      try {
+        await stopUsbConsole('USB console closed for provisioning.');
+        await port.open({baudRate: 115200});
+        opened = true;
+        reader = port.readable.getReader();
+        writer = port.writable.getWriter();
+        usbStatus.textContent = 'Waiting for the firmware provisioning prompt. Press Reset if needed.';
+        await waitForUsb(reader, USB_PROVISION_READY_RE, 30000);
+        if (registrationDraft !== draft || inspectedSerialPort !== port) {
+          throw new Error('The USB device changed. Inspect the board again.');
+        }
+        draft.submitted = true;
+        renderRegistrationHub(usbRegistration);
+        usbStatus.textContent = 'Confirming Local registration and Regional mapping…';
+        const registration = await api('/api/v1/devices/usb-registration', {
+          method: 'POST', body: JSON.stringify(draft.fields),
+        });
+        if (!confirmedUsbRegistration(registration) || registration.hub_id !== draft.fields.hub_id) {
+          throw new Error('Registration did not confirm the Local identity and Regional mapping.');
+        }
+        if (registrationDraft !== draft || inspectedSerialPort !== port) {
+          throw new Error('The USB device disconnected. Inspect it again to resume provisioning.');
+        }
+        const configuration = {
+          ssid, wifi_password: wifiPassword, ...registration.provisioning,
+          bootstrap_token: registration.bootstrap_token,
+          ...(draft.fields.node_type === 'ear' && micCount ? {microphone_count: Number(micCount)} : {}),
+        };
+        const requestId = crypto.randomUUID();
+        await writer.write(new TextEncoder().encode(`${JSON.stringify({
+          protocol: 1, operation: 'configure', request_id: requestId, configuration,
+        })}\n`));
+        const [, payload] = await waitForUsb(reader, USB_PROVISION_RESULT_RE, 15000);
+        const result = JSON.parse(payload);
+        if (result.request_id !== requestId || result.status !== 'accepted') {
+          throw new Error('The device did not acknowledge this NVS write.');
+        }
+        $('#wifi-password').value = '';
+        draft.completed = true;
+        $('#registration-provision-step').hidden = true;
+        void loadDevices();
+        usbStatus.textContent = 'The device accepted the NVS configuration and will restart. Local Hub connectivity remains pending confirmation.';
+      } catch (error) {
+        showError(usbStatus, error);
+      } finally {
+        writer?.releaseLock();
+        if (reader) {
+          await reader.cancel().catch(() => {});
+          reader.releaseLock();
+        }
+        if (opened) {
+          await port.setSignals?.({dataTerminalReady: false, requestToSend: false}).catch(() => {});
+          await port.close().catch(() => {});
+        }
+        usbWriting = false;
+        syncRegistrationControls(usbRegistration);
+        $('#inspect-device').disabled = false;
+      }
+    });
+    if (state.token) {
+      api('/api/v1/session').then(async (session) => { state.user = session.user; await refresh(); })
+        .catch(() => { state.token = ''; sessionStorage.removeItem('regional-token'); });
+    }
+  </script>
+</body>
+</html>

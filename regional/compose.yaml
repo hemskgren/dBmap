@@ -1,0 +1,154 @@
+name: regional
+
+services:
+  hub:
+    build:
+      context: ./hub
+    restart: unless-stopped
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8443"
+      - --ssl-certfile
+      - /certs/hub.crt
+      - --ssl-keyfile
+      - /certs/hub.key
+      - --forwarded-allow-ips
+      - "*"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REGIONAL_HUB_ID: ${REGIONAL_HUB_ID:-regional}
+      REGIONAL_DATABASE_URL: sqlite:////data/regional.db
+      REGIONAL_OPA_DECISION_URL: https://opa:8181/v1/data/regional/authz/allow
+      REGIONAL_OPA_CA_FILE: /certs/ca.crt
+      REGIONAL_FIRMWARE_CATALOG_DIR: /firmware
+      REGIONAL_BOOTSTRAP_ADMIN_USERNAME: ${REGIONAL_BOOTSTRAP_ADMIN_USERNAME:?set admin username}
+      REGIONAL_BOOTSTRAP_ADMIN_PASSWORD: ${REGIONAL_BOOTSTRAP_ADMIN_PASSWORD:?set admin password}
+      REGIONAL_BOOTSTRAP_ADMIN_DISPLAY_NAME: ${REGIONAL_BOOTSTRAP_ADMIN_DISPLAY_NAME:-Community Admin}
+      REGIONAL_BOOTSTRAP_MEMBER_1_USERNAME: ${REGIONAL_BOOTSTRAP_MEMBER_1_USERNAME:?set member 1 username}
+      REGIONAL_BOOTSTRAP_MEMBER_1_PASSWORD: ${REGIONAL_BOOTSTRAP_MEMBER_1_PASSWORD:?set member 1 password}
+      REGIONAL_BOOTSTRAP_MEMBER_1_DISPLAY_NAME: ${REGIONAL_BOOTSTRAP_MEMBER_1_DISPLAY_NAME:-Community Member 1}
+      REGIONAL_BOOTSTRAP_MEMBER_2_USERNAME: ${REGIONAL_BOOTSTRAP_MEMBER_2_USERNAME:?set member 2 username}
+      REGIONAL_BOOTSTRAP_MEMBER_2_PASSWORD: ${REGIONAL_BOOTSTRAP_MEMBER_2_PASSWORD:?set member 2 password}
+      REGIONAL_BOOTSTRAP_MEMBER_2_DISPLAY_NAME: ${REGIONAL_BOOTSTRAP_MEMBER_2_DISPLAY_NAME:-Community Member 2}
+    expose:
+      - "8443"
+    volumes:
+      - regional-data:/data
+      - regional-firmware:/firmware
+      - ${REGIONAL_CA_CERT_PATH:-./shared/trust/ca.crt}:/certs/ca.crt:ro
+      - ${REGIONAL_HUB_CERT_PATH:-./shared/hub/certs/hub.crt}:/certs/hub.crt:ro
+      - ${REGIONAL_HUB_KEY_PATH:-./shared/hub/certs/hub.key}:/certs/hub.key:ro
+    networks:
+      - services
+      - local-api-egress
+    depends_on:
+      opa:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import ssl, urllib.request; urllib.request.urlopen('https://localhost:8443/health', context=ssl.create_default_context(cafile='/certs/ca.crt'), timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  opa:
+    build:
+      context: ./opa
+    restart: unless-stopped
+    expose:
+      - "8181"
+    volumes:
+      - ${REGIONAL_CA_CERT_PATH:-./shared/trust/ca.crt}:/certs/ca.crt:ro
+      - ${REGIONAL_OPA_CERT_PATH:-./shared/opa/certs/opa.crt}:/certs/opa.crt:ro
+      - ${REGIONAL_OPA_KEY_PATH:-./shared/opa/certs/opa.key}:/certs/opa.key:ro
+    networks:
+      - services
+    healthcheck:
+      test:
+        - CMD
+        - /opa
+        - eval
+        - --data
+        - /policies
+        - --format
+        - raw
+        - --fail
+        - 'http.send({"method":"GET","url":"https://opa:8181/health?plugins=true","tls_ca_cert_file":"/certs/ca.crt"}).status_code == 200'
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  web:
+    build:
+      context: ./web
+    restart: unless-stopped
+    expose:
+      - "8443"
+    volumes:
+      - ${REGIONAL_CA_CERT_PATH:-./shared/trust/ca.crt}:/certs/ca.crt:ro
+      - ${REGIONAL_WEB_CERT_PATH:-./shared/web/certs/web.crt}:/certs/web.crt:ro
+      - ${REGIONAL_WEB_KEY_PATH:-./shared/web/certs/web.key}:/certs/web.key:ro
+    networks:
+      - services
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import ssl, urllib.request; urllib.request.urlopen('https://web:8443/health', context=ssl.create_default_context(cafile='/certs/ca.crt'), timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  nginx:
+    build:
+      context: ./nginx
+    restart: unless-stopped
+    ports:
+      - "${REGIONAL_BIND_IP:-127.0.0.1}:${REGIONAL_HTTP_PORT:-8080}:80"
+      - "${REGIONAL_BIND_IP:-127.0.0.1}:${REGIONAL_HTTPS_PORT:-8444}:443"
+    environment:
+      REGIONAL_HOSTNAME: ${REGIONAL_HOSTNAME:-regional.local}
+      REGIONAL_HTTPS_PORT: ${REGIONAL_HTTPS_PORT:-8444}
+      NGINX_ENVSUBST_FILTER: ^REGIONAL_HOSTNAME$|^REGIONAL_HTTPS_PORT$
+    volumes:
+      - ${REGIONAL_CA_CERT_PATH:-./shared/trust/ca.crt}:/certs/ca.crt:ro
+      - ${REGIONAL_NGINX_CERT_PATH:-./shared/nginx/certs/nginx.crt}:/certs/nginx.crt:ro
+      - ${REGIONAL_NGINX_KEY_PATH:-./shared/nginx/certs/nginx.key}:/certs/nginx.key:ro
+    networks:
+      - proxy
+      - services
+    depends_on:
+      hub:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "SSL_CERT_FILE=/certs/ca.crt wget -q -O /dev/null https://127.0.0.1/health || exit 1"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  regional-data:
+  regional-firmware:
+
+networks:
+  proxy:
+  local-api-egress: {}
+  services:
+    internal: true
