@@ -7,8 +7,9 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import device_diag, device_monitor, firmware_catalog
+from app import device_diag, device_monitor, firmware_catalog, observation_stats
 from app.config import settings
+from app.db import lock_device_writes
 from app.pagination import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -589,16 +590,22 @@ def set_installation(
     if node is None:
         raise KeyError(node_id)
     installation = db.get(InstallationMetadata, node.node_id)
+    now = datetime.now(UTC)
     if installation is None:
-        installation = InstallationMetadata(node_id=node.node_id)
+        installation = InstallationMetadata(node_id=node.node_id, first_completed_at=now)
         db.add(installation)
     for field, value in body.model_dump().items():
         setattr(installation, field, value)
+    installation.updated_at = now
     db.commit()
     return node_view(db, node)
 
 
-def ingest_observation(db: Session, topic_node_id: str, body: ObservationBody) -> bool:
+def ingest_observation(
+    db: Session, topic_node_id: str, body: ObservationBody, *, received_at: datetime | None = None,
+) -> bool:
+    if received_at is not None:
+        lock_device_writes(db)
     node_id = topic_node_id.upper()
     if body.identity.node_id.upper() != node_id:
         raise ValueError("observation node_id does not match topic")
@@ -623,6 +630,9 @@ def ingest_observation(db: Session, topic_node_id: str, body: ObservationBody) -
             raise ValueError(
                 "sequence_number already registered with a different observation_id"
             )
+        if received_at is not None:
+            observation_stats.record_hub(db, node_id, "duplicates", received_at)
+            db.commit()
         return False
 
     db.add(
@@ -632,8 +642,11 @@ def ingest_observation(db: Session, topic_node_id: str, body: ObservationBody) -
             sequence_number=sequence_number,
             event_time_utc=body.context.event_time_utc,
             payload_json=body.model_dump_json(by_alias=True),
+            received_time_utc=received_at or datetime.now(UTC),
         )
     )
+    if received_at is not None:
+        observation_stats.record_hub(db, node_id, "accepted", received_at)
     db.commit()
     return True
 
@@ -819,7 +832,10 @@ def count_unique_observations(
     return int(db.scalar(statement) or 0)
 
 
-def apply_reported(db: Session, node_id: str, payload: dict) -> None:
+def apply_reported(
+    db: Session, node_id: str, payload: dict, *, collect_observation_stats: bool = False,
+) -> None:
+    lock_device_writes(db)
     node_id = node_id.upper()
     node = db.get(Node, node_id)
     if node is None:
@@ -890,6 +906,9 @@ def apply_reported(db: Session, node_id: str, payload: dict) -> None:
     except Exception:
         log.exception("device diag ingest failed for %s", node_id)
 
+    if (collect_observation_stats and node.node_type == "ear"
+            and isinstance(payload.get("node_id"), str) and payload["node_id"].upper() == node_id):
+        observation_stats.record_device(db, node_id, payload, reported.last_seen_at)
     db.commit()
 
 
@@ -970,6 +989,11 @@ def node_view(db: Session, node: Node, *, include_monitoring: bool = False) -> N
         reported=reported_dict,
         last_seen_at=isoformat(reported.last_seen_at) if reported else None,
         installation=installation_view,
+        created_at=isoformat(node.created_at),
+        first_installation_completed_at=isoformat(installation.first_completed_at) if installation else None,
+        installation_updated_at=isoformat(installation.updated_at) if installation else None,
+        observation_statistics=observation_stats.device_view(db, node.node_id)
+        if include_monitoring and node.node_type == "ear" else None,
         owner_type=owner[0] if owner else None,
         owner_id=owner[1] if owner else None,
         owner_display_name=owner[2] if owner else None,

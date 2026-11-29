@@ -3543,6 +3543,23 @@ components:
       title: NodeLifecycleBody
     NodeView:
       properties:
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        first_installation_completed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: First completed installation recorded by the Hub, or null for legacy rows with no recorded first completion.
+        installation_updated_at:
+          type: string
+          format: date-time
+          nullable: true
+        observation_statistics:
+          type: object
+          nullable: true
+          description: Retention-independent lifetime counters and bounded UTC aggregations in Ear device details.
         node_id:
           type: string
           title: Node Id

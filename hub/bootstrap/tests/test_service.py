@@ -733,13 +733,18 @@ def test_mqtt_listener_rejects_unsupported_observation_protocol(
 ) -> None:
     payload = valid_observation_payload()
     payload[field] = value
-    monkeypatch.setattr(
-        mqtt_listener,
-        "SessionLocal",
-        lambda: pytest.fail("invalid protocol must be rejected before database access"),
-    )
+    from app.observation_stats import device_view
 
-    mqtt_listener._ingest_observation("SIM-EAR-001", json.dumps(payload).encode())
+    node_id = f"EAR-BAD-PROTOCOL-{field.upper()}"
+    with SessionLocal() as db:
+        db.add(Node(node_id=node_id, node_type="ear"))
+        db.commit()
+    monkeypatch.setattr(mqtt_listener, "SessionLocal", SessionLocal)
+    mqtt_listener._ingest_observation(node_id, json.dumps(payload).encode())
+    with SessionLocal() as db:
+        assert device_view(db, node_id)["hub_measured"] == {
+            "received": 1, "accepted": 0, "rejected": 1, "duplicates": 0,
+        }
 
 
 def test_simulator_observation_round_trips_through_hub_protocol() -> None:

@@ -495,6 +495,7 @@ static esp_err_t format_event_time_for_interval_start(
 #if defined(CONFIG_DBMAP_EAR_AUDIO_ENGINE) && CONFIG_DBMAP_EAR_AUDIO_ENGINE
 static ear_p8_outcomes_t s_p8_outcomes;
 static ear_runtime_snapshot_t s_p8_snapshot;
+static uint32_t s_p8_boot_id;
 static portMUX_TYPE s_p8_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static void p8_snapshot_enter(void *ctx)
@@ -529,6 +530,7 @@ static void observation_capture_runtime_diag(void)
     sp_mic_get_window_diag(&md);
     const ae_engine_t *ae = ae_device_engine();
     ear_runtime_snapshot_t next = {
+        .boot_id = s_p8_boot_id,
         .values = {
             [EAR_RUNTIME_obs_reserve_full] = od.reserve_full,
             [EAR_RUNTIME_obs_promote_commit_fail] = od.promote_commit_fail,
@@ -3272,6 +3274,12 @@ esp_err_t dbmap_ear_observation_start(const sp_effective_t *cfg)
         ((sp_effective_t *)cfg)->config.classifier_version,
         sizeof(((sp_effective_t *)cfg)->config.classifier_version)
     );
+#if defined(CONFIG_DBMAP_EAR_AUDIO_ENGINE) && CONFIG_DBMAP_EAR_AUDIO_ENGINE
+    if (s_p8_boot_id == 0u) {
+        const uint32_t random = esp_random();
+        s_p8_boot_id = random != 0u ? random : 1u;
+    }
+#endif
     sp_health_add_enricher(observation_enrich);
 
 #if defined(CONFIG_DBMAP_EAR_AUDIO_ENGINE) && CONFIG_DBMAP_EAR_AUDIO_ENGINE

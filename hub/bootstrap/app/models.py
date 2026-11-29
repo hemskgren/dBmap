@@ -305,9 +305,46 @@ class InstallationMetadata(Base):
     mount_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     environment: Mapped[str | None] = mapped_column(String(64), nullable=True)
     orientation_deg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    first_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+
+
+class ObservationCounterColumns:
+    received: Mapped[int] = mapped_column(Integer, default=0)
+    accepted: Mapped[int] = mapped_column(Integer, default=0)
+    rejected: Mapped[int] = mapped_column(Integer, default=0)
+    duplicates: Mapped[int] = mapped_column(Integer, default=0)
+    created: Mapped[int] = mapped_column(Integer, default=0)
+    published: Mapped[int] = mapped_column(Integer, default=0)
+    publish_failures: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class DeviceObservationStats(ObservationCounterColumns, Base):
+    __tablename__ = "device_observation_stats"
+
+    node_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("nodes.node_id", ondelete="CASCADE"), primary_key=True,
+    )
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    hub_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device_baseline: Mapped[str | None] = mapped_column(Text)
+
+
+class DeviceObservationBucket(ObservationCounterColumns, Base):
+    __tablename__ = "device_observation_buckets"
+
+    node_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("nodes.node_id", ondelete="CASCADE"), primary_key=True,
+    )
+    resolution_s: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slot: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bucket: Mapped[int] = mapped_column(Integer)
+    has_hub: Mapped[bool] = mapped_column(default=False)
+    has_device: Mapped[bool] = mapped_column(default=False)
 
 
 class BootstrapToken(Base):

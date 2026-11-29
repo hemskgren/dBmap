@@ -35,6 +35,7 @@ typedef enum {
 typedef struct {
     uint32_t values[EAR_RUNTIME_FIELD_COUNT];
     uint32_t sequence;
+    uint32_t boot_id;
     bool valid;
 } ear_runtime_snapshot_t;
 

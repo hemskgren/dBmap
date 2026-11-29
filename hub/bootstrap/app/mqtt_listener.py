@@ -6,13 +6,16 @@ import time
 from datetime import UTC, datetime
 
 import paho.mqtt.client as mqtt
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app import observation_stats
 from app.config import settings
-from app.db import SessionLocal
+from app.db import SessionLocal, lock_device_writes
+from app.models import Node
 from app.schemas import ObservationBody
 from app.service import apply_reported, ingest_observation
-from app.topics import parse_node_id_from_topic, parse_observation_topic
+from app.topics import parse_node_id_from_topic, parse_observation_topic, topic_root
 
 log = logging.getLogger("hub-bootstrap.mqtt")
 _connection_lock = threading.Lock()
@@ -147,6 +150,8 @@ def _on_message(client: mqtt.Client, userdata, msg: mqtt.MQTTMessage) -> None:
             log.warning("rejected observation on invalid topic %s", msg.topic)
         elif msg.retain:
             log.warning("rejected retained observation from %s", observation_node_id)
+            with SessionLocal() as db:
+                _record_rejected(db, observation_node_id, datetime.now(UTC))
         else:
             _ingest_observation(observation_node_id, msg.payload)
         return
@@ -164,23 +169,34 @@ def _on_message(client: mqtt.Client, userdata, msg: mqtt.MQTTMessage) -> None:
     payload.setdefault("node_id", node_id)
     db: Session = SessionLocal()
     try:
-        apply_reported(db, node_id, payload)
+        ear_root = topic_root("ear", node_id)
+        apply_reported(
+            db, node_id, payload,
+            collect_observation_stats=not msg.retain and msg.topic in (f"{ear_root}/health", f"{ear_root}/keepalive"),
+        )
     except Exception:
         log.exception("failed to apply reported state for %s", node_id)
     finally:
         db.close()
 
 
-def _ingest_observation(node_id: str, message: bytes) -> None:
+def _record_rejected(db: Session, node_id: str, received_at: datetime) -> None:
     try:
-        body = ObservationBody.model_validate_json(message)
-    except (UnicodeDecodeError, ValueError) as exc:
-        log.warning("invalid observation from %s: %s", node_id, exc)
-        return
+        lock_device_writes(db)
+        node = db.get(Node, node_id)
+        if node is not None and node.node_type == "ear":
+            observation_stats.record_hub(db, node_id, "rejected", received_at)
+            db.commit()
+    except Exception:
+        log.exception("failed to persist rejected traffic count for %s", node_id)
 
+
+def _ingest_observation(node_id: str, message: bytes) -> None:
+    received_at = datetime.now(UTC)
     db: Session = SessionLocal()
     try:
-        inserted = ingest_observation(db, node_id, body)
+        body = ObservationBody.model_validate_json(message)
+        inserted = ingest_observation(db, node_id, body, received_at=received_at)
         if not inserted:
             log.info(
                 "duplicate observation %s from %s ignored", body.identity.observation_id, node_id
@@ -193,7 +209,10 @@ def _ingest_observation(node_id: str, message: bytes) -> None:
             except Exception:
                 log.debug("weather schedule after observation failed", exc_info=True)
     except ValueError as exc:
-        log.warning("rejected observation from %s: %s", node_id, exc)
+        db.rollback()
+        reason = "invalid observation payload" if isinstance(exc, ValidationError) else str(exc)
+        log.warning("rejected observation from %s: %s", node_id, reason)
+        _record_rejected(db, node_id, received_at)
     except Exception:
         log.exception("failed to persist observation from %s", node_id)
     finally:

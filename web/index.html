@@ -3594,6 +3594,9 @@
           ['Chip MAC', device.chip_mac || 'Not recorded'],
           ['Provisioning', device.provisioning_state], ['Lifecycle', device.lifecycle_state],
           ['Operational mode', device.availability || 'Unknown'], ['Status', device.status],
+          ['Created', formatSeen(device.created_at)],
+          ['First completed installation', formatSeen(device.first_installation_completed_at)],
+          ['Installation last updated', formatSeen(device.installation_updated_at)],
           ['Last seen', formatSeen(device.last_seen_at)],
         ]) addDetailField(metadata, label, value);
         summary.append(metadata);
@@ -3602,6 +3605,13 @@
         const monitoringSection = el('section');
         monitoringSection.append(el('h3', 'Health and availability'));
         renderDeviceMonitoring(monitoringSection, device);
+        if (device.observation_statistics) {
+          const statistics = el('details');
+          statistics.append(el('summary', 'Observation statistics'),
+            el('p', 'Device-reported counters are approximate and may lose unreported increments when the device restarts. Hub-measured traffic is counted independently.', 'notice'),
+            el('pre', JSON.stringify(device.observation_statistics, null, 2)));
+          monitoringSection.append(statistics);
+        }
         grid.append(monitoringSection);
 
         const stateFields = {

@@ -820,6 +820,10 @@ class NodeView(BaseModel):
     reported: dict[str, Any]
     last_seen_at: str | None
     installation: InstallationMetadataBody | None = None
+    created_at: str | None = None
+    first_installation_completed_at: str | None = None
+    installation_updated_at: str | None = None
+    observation_statistics: dict[str, Any] | None = None
     owner_type: Literal["user", "group"] | None = None
     owner_id: str | None = None
     owner_display_name: str | None = None

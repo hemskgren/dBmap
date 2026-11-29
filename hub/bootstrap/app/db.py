@@ -33,6 +33,11 @@ _legacy_monitor_cleanup_pending = False
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    if "first_completed_at" not in {
+        column["name"] for column in inspect(engine).get_columns("installation_metadata")
+    }:
+        with engine.begin() as connection:
+            connection.exec_driver_sql("ALTER TABLE installation_metadata ADD COLUMN first_completed_at DATETIME")
     _migrate_bootstrap_token_active_index()
     _migrate_device_ownership_to_user_or_group()
     _migrate_desired_state_firmware_id()
@@ -346,6 +351,13 @@ def _migrate_device_ownership_to_user_or_group() -> None:
         connection.exec_driver_sql(
             "CREATE INDEX ix_device_ownership_owner_group_id ON device_ownership(owner_group_id)"
         )
+
+
+def lock_device_writes(db: Session) -> None:
+    # The Local deployment uses SQLite. Acquire its write lock before reading
+    # lifecycle state so device-scoped writers cannot race permanent deletion.
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -26,6 +26,8 @@ DEVICE_WIPE_TABLES = (
     "deployment_attempt_events",
     "deployment_attempts",
     "device_ownership",
+    "device_observation_buckets",
+    "device_observation_stats",
     "registration_requests",
     "device_monitor_samples",
     "device_monitor_events",
@@ -223,7 +225,6 @@ print(json.dumps({{
 
 def wipe_device_data() -> dict[str, int]:
     tables_literal = ", ".join(f'"{name}"' for name in DEVICE_WIPE_TABLES)
-    deletes = "; ".join(f"DELETE FROM {name}" for name in DEVICE_WIPE_TABLES)
     code = f"""
 import json, os, sqlite3
 p = "/data/bootstrap.db"
@@ -231,7 +232,13 @@ assert os.path.isfile(p), "Hub database not found"
 tables = [{tables_literal}]
 db = sqlite3.connect(p)
 db.execute("PRAGMA foreign_keys=ON")
-db.executescript("BEGIN IMMEDIATE; {deletes}; COMMIT;")
+existing = {{row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}}
+optional = {{"device_observation_buckets", "device_observation_stats"}}
+tables = [table for table in tables if table not in optional or table in existing]
+db.execute("BEGIN IMMEDIATE")
+for table in tables:
+    db.execute(f"DELETE FROM {{table}}")
+db.commit()
 counts = {{table: db.execute(f"SELECT COUNT(*) FROM {{table}}").fetchone()[0] for table in tables}}
 db.close()
 print(json.dumps(counts))
