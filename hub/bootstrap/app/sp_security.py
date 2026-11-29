@@ -1,5 +1,7 @@
 """Local Hub adapters for the Sensor Platform security capability."""
 
+import os
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from sensor_platform.security.audit import AuditEvent
@@ -11,6 +13,8 @@ from sensor_platform.security.contracts import (
 )
 from sensor_platform.security.host import SecurityHost
 from sensor_platform.security.instrumentation import authorize_current
+from sensor_platform.security.outbound import outbound_receiver
+from sensor_platform.security.usage import Use
 from sqlalchemy import select
 
 from app.config import settings
@@ -18,6 +22,33 @@ from app.db import SessionLocal, engine
 from app.models import BootstrapToken, Node, NodeCredential
 
 security = SecurityHost(engine)
+outbound_available = False
+
+
+@contextmanager
+def local_outbound():
+    global outbound_available
+    path = os.getenv("SP_SECURITY_OUTBOUND_SOCKET", "")
+    token = settings.regional_hub_token
+    credential_id = security.handle("outbound-regional", token) if token else None
+    if not path or credential_id is None:
+        yield
+        return
+    from contextlib import ExitStack
+
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(outbound_receiver(
+                path, token, lambda: security.collector.submit(Use(credential_id, None)),
+            ))
+        except OSError:
+            security.collector.loss_observed = True
+        else:
+            outbound_available = True
+        try:
+            yield
+        finally:
+            outbound_available = False
 
 
 def configured_credentials():
@@ -76,6 +107,7 @@ def credentials():
             id=security.handle("outbound-regional", settings.regional_hub_token),
             principal_id="outbound-regional", purpose="peer synchronization",
             method="bearer", direction="outbound", status="configured",
+            tracking="available" if outbound_available else "unavailable",
         )
     with SessionLocal() as db:
         for row in db.scalars(select(BootstrapToken)):

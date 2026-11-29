@@ -51,7 +51,7 @@ export function createSecurityView({root, request}) {
       add(content, 'h3', 'Credential details');
       showFields(content, record, [
         'purpose', 'method', 'direction', 'status', 'created_at', 'created_by',
-        'rotated_at', 'expires_at', 'rotation_due_at', 'last_success', 'tracking',
+        'rotated_at', 'expires_at', 'rotation_due_at', 'last_success', 'tracking', 'usage_state',
       ]);
       add(content, 'h4', 'Recent source IP addresses');
       if (!record.recent_source_ips.length) {

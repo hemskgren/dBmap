@@ -147,6 +147,7 @@ class UsageCollector:
         self.queue: Queue[Use | Failure | AuditEvent] = Queue(maxsize=capacity)
         self.stopped = Event()
         self.thread: Thread | None = None
+        self.started_at: datetime | None = None
         self.last_flush: datetime | None = None
         self.loss_observed = False
         self.dropped = 0
@@ -161,6 +162,8 @@ class UsageCollector:
 
     def start(self) -> None:
         self.stopped.clear()
+        self.started_at = datetime.now(UTC)
+        self.last_flush = None
         self.thread = Thread(target=self._run, name="sp-security-usage", daemon=True)
         self.thread.start()
 

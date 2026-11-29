@@ -13,7 +13,7 @@ from app.logging_config import configure_logging
 from app.mqtt_listener import start_mqtt_thread
 from app.mqtt_security import ensure_broker_security
 from app.regional_environment import start_weather_worker
-from app.sp_security import inventory, security
+from app.sp_security import inventory, local_outbound, security
 
 
 def require_security_admin(
@@ -47,7 +47,7 @@ async def _lifespan(_app: FastAPI):
     # MQTT may already be running; Device Monitor tolerates MQTT being down.
     start_device_monitor_thread()
     start_weather_worker()
-    with security.run():
+    with security.run(), local_outbound():
         yield
 
 

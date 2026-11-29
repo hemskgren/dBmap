@@ -32,6 +32,7 @@ def security_router(
         return {
             "collection_status": collection_status,
             "last_flush": collector.last_flush,
+            "collection_started_at": collector.started_at,
             "dropped_since_start": collector.dropped,
             "credential_count": sum(1 for _ in inventory.credentials()),
             "principal_count": sum(1 for _ in inventory.principals()),
@@ -55,8 +56,16 @@ def security_router(
             if record.id == credential_id:
                 usage = collector.store.get(record.id)
                 latest = next(iter(usage["recent_source_ips"]), {})
+                if usage["last_success"] is not None:
+                    state = "recorded"
+                elif record.tracking == "unavailable" or collector.storage_unavailable:
+                    state = "unavailable"
+                elif collector.last_flush is None or collector.loss_observed:
+                    state = "partial"
+                else:
+                    state = "not_observed"
                 return {
-                    **record.model_dump(), **usage,
+                    **record.model_dump(), **usage, "usage_state": state,
                     "last_observed_source_ip": latest.get("address"),
                     "last_observed_source_ip_at": latest.get("last_used"),
                 }
