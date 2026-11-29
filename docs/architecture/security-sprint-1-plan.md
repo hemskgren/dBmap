@@ -1,6 +1,6 @@
 # Security & Traceability Sprint 1 implementation plan
 
-**Status** — Approved and implemented
+**Status** — Approved and implemented. Multi-service identity and telemetry are recorded in [SP Security multi-service foundation](./security-multiservice-foundation.md).
 
 **Architecture** — [ADR 0004 — Sensor Platform Server Architecture and Product Independence](../adr/0004-sensor-platform-server-architecture.md)
 

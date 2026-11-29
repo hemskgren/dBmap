@@ -51,3 +51,36 @@ The **Active policy source** view compares a fingerprint computed from the relev
 4. To roll back, stop the upgraded image and restore the prior Hub and Web images through the existing deployment procedure. The prior Hub skips the additive tables and leaves collected rows intact. Collection pauses until the SP-enabled image is restored. Restoring a pre-upgrade database also discards data written after the backup, including Security history. Preserve the database as a unit because its Security key is needed to keep credential IDs consistent.
 
 The [acceptance notes](../tests/sp_security/README.md) record the isolated migration, rollback and workload checks. Longer-running results describe the tested fixtures only.
+
+## Optional multi-service configuration
+
+Leave `SP_SECURITY_CONFIG` unset to keep the current per-database credential ids. Authentication, OPA decisions, and existing telemetry rows stay as they are. Setting the variable is an explicit visibility cutover: configured env credentials are then shown under the ids in the file, and older MAC-based rows are left in place until normal retention removes them. The file must be present before the process starts. Recreating the container applies an env or file change. An image rebuild is not required.
+
+The file is schema version 1. See [sp-security.example.json](../packages/sp-security/sp-security.example.json). It names the security domain, participant services and their API prefixes, and env-backed credentials by `secret_env`. It does not contain secret values. `SP_SECURITY_SERVICE_ID` must match one participant. Contract version 1 is the read API. It is not the file schema, the package version, or the credential generation.
+
+`generation` and `epoch` name a logical credential generation. Each service stores a private binding of that generation to the secret it loaded. The digest is not returned by the API, written to logs, or shown in the Web UI. Binding states are:
+
+| State | Meaning |
+| --- | --- |
+| `initialized` | This database had no binding for that generation. The new row does not prove what the secret was before this database existed. |
+| `established` | A later start of this service found the same secret as the binding already stored here. |
+| `mismatch` | The secret changed without a new generation and epoch. Sign-in still uses the normal verifier. Usage is not added to the previous generation. |
+| `unavailable` | The env var is missing, or two configured credentials resolved to the same secret. |
+
+The service keeps the current configured generation and up to 20 older bindings per credential. A pruned generation can only be initialized again. That is not verification of the deleted binding. Usage and IP rows still expire after 30 days without use.
+
+Usage from two services is not added together. Overview and telemetry report `correlation: unverified`. Matching ids, generations, and epochs are not evidence that the secrets are the same. No alignment tag is published.
+
+`GET /api/v1/security/telemetry` lists this service's usage, including legacy rows, with the same administrator authorization as the other Security routes. A participant's `base_path` can move that service's routes. Hub and Regional keep `/api/v1/security` unless their own participant entry says otherwise. Each service authorizes its own reads. OPA allows `security.read` for an authenticated administrator; viewers and members remain denied. The existing admin rule is unchanged.
+
+Policy evaluation failures are counted as audit kind `policy` / `unavailable` and as `policy_unavailable_since_start`. Authentication failures remain 401 counts. Authorization denials remain 403 counts. Other HTTP 503 responses are not included.
+
+When several participants are configured, Security & Access adds a Services sub-tab. A participant that does not answer stays listed. The tab distinguishes unavailable, unauthorized, unsupported, and stale collector status. One participant keeps the existing tabs.
+
+### What a database reset keeps
+
+Replacing `bootstrap.db` or `regional.db` removes application rows and Security telemetry, audit, bindings, and the per-database MAC key. It does not remove `.env`, Compose, TLS, Rego, `sp-security.json`, or the firmware catalog and Mosquitto DynSec volumes. Those volumes remain until they are reset on purpose.
+
+After a Local database reset, devices and their credentials must be provisioned again. DynSec accounts that were left in place still need that provisioning before devices can connect. After a Regional database reset, bootstrap users are created again from `REGIONAL_BOOTSTRAP_*`. Existing user ids are not rewritten. A configured `bootstrap_principals` id is used only when that username is inserted for the first time and the id is not already taken. Sessions are gone and people sign in again. Enrolled Hubs and synchronized devices are gone and must be enrolled again.
+
+Do not point this configuration at a database you intend to keep unless the displayed id change is accepted. The private MAC key is not copied between services.

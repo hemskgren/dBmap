@@ -22,7 +22,7 @@ The deployment's file-backed SQLite database identifies the collection domain. W
 
 Each worker and the owner have bounded queues. The writer retains one failed batch for up to 30 seconds between attempts. Usage and audit writes use separate idempotency markers, so an audit failure after a successful usage commit can be retried without duplicating usage. The API reports database unavailability, observed local drops and, after an unclean owner handoff, a continuity gap. The exact number of unpersisted events lost during process termination cannot be established. Worker drop counters apply to the serving worker.
 
-Run `pytest tests/sp_security/test_domain.py tests/sp_security/test_usage.py` against the installed wheel with local Unix sockets available. The domain test starts three independent processes, forwards events through the elected worker, terminates it, verifies replacement and retention ownership, and checks orderly shutdown and takeover. The tests use disposable SQLite files.
+Run `pytest tests/sp_security/test_domain.py tests/sp_security/test_usage.py tests/sp_security/test_foundation.py` against the installed wheel with local Unix sockets available. The foundation test uses two processes and disposable SQLite files. It checks configured identity, binding mismatch, rotation, rollback, and separate collector ownership. It does not start Compose or touch a deployment database. The domain test starts three independent processes, forwards events through the elected worker, terminates it, verifies replacement and retention ownership, and checks orderly shutdown and takeover. The tests use disposable SQLite files.
 
 ## Acceptance runs and rollback
 

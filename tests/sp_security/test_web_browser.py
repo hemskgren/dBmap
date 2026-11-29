@@ -119,3 +119,68 @@ function textIncludes(selector, text) {{
             server.shutdown()
             server_thread.join()
     assert 'data-sp-security-browser="passed"' in completed.stdout
+
+
+def test_services_tab_keeps_partial_participants(tmp_path):
+    chrome = shutil.which("google-chrome") or shutil.which("chromium")
+    if chrome is None:
+        pytest.skip("Chrome or Chromium is required")
+    source = os.getenv("SP_SECURITY_WEB_ARTIFACT") or str(
+        ROOT / "packages/sp-security-web/src/security.js"
+    )
+    shutil.copyfile(source, tmp_path / "sp-security.js")
+    (tmp_path / "index.html").write_text("""
+<!doctype html>
+<div id="tab-security"></div>
+<script type="module">
+import {createSecurityView} from './sp-security.js';
+const calls = [];
+const request = async (path) => {
+  calls.push(path);
+  if (path.endsWith('/overview') && calls.filter((item) => item.endsWith('/overview')).length === 1) {
+    return {
+      collection_status: 'collecting', contract_version: 1, configuration_status: 'ready',
+      participants: [
+        {service: 'hub', base_path: '/api/v1/security'},
+        {service: 'reference', base_path: '/api/v1/reference/security'},
+      ],
+    };
+  }
+  if (path === '/api/v1/security/overview') {
+    return {collection_status: 'collecting', contract_version: 1, configuration_status: 'ready', last_flush: null, policy_unavailable_since_start: 0};
+  }
+  if (path === '/api/v1/reference/security/overview') {
+    const error = new Error('denied');
+    error.status = 403;
+    throw error;
+  }
+  if (path === '/api/v1/security/telemetry?page=1&page_size=20') {
+    return {items: [{credential_id: 'local.admin', generation: 1, epoch: 'epoch-1', binding_state: 'initialized', correlation: 'unverified', last_success: null}], pagination: {total_pages: 1}};
+  }
+  return {items: [], pagination: {total_pages: 0}};
+};
+const view = createSecurityView({root: document.getElementById('tab-security'), request});
+await view.open();
+if (!document.body.textContent.includes('reference')) throw Error('missing participant');
+if (!document.body.textContent.includes('unauthorized')) throw Error('missing denial');
+if (!document.body.textContent.includes('Secret alignment is unverified')) throw Error('missing correlation limit');
+document.body.dataset.spSecurityBrowser = 'passed';
+</script>
+""")
+    handler = partial(SimpleHTTPRequestHandler, directory=tmp_path)
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        server_thread = Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+        try:
+            completed = subprocess.run(
+                [
+                    chrome, "--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
+                    f"--user-data-dir={tmp_path / 'chrome'}", "--virtual-time-budget=6000", "--dump-dom",
+                    f"http://127.0.0.1:{server.server_port}/",
+                ],
+                capture_output=True, text=True, check=True, timeout=30,
+            )
+        finally:
+            server.shutdown()
+            server_thread.join()
+    assert 'data-sp-security-browser="passed"' in completed.stdout
