@@ -143,4 +143,3 @@ def conditions():
 
 
 inventory = Inventory(principals, credentials, policies, roles, bindings, conditions)
-
