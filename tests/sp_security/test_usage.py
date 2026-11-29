@@ -114,7 +114,7 @@ def test_storage_lock_drops_bounded_batch_and_later_recovers(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'lock.db'}", connect_args={"timeout": 0.02})
     store = UsageStore(engine)
     store.migrate()
-    collector = UsageCollector(store, capacity=8, interval=0.01)
+    collector = UsageCollector(store, capacity=8, interval=0.01, retry_window=0)
     event = Use("credential", "203.0.113.10")
     with engine.connect() as blocker:
         blocker.exec_driver_sql("BEGIN IMMEDIATE")
@@ -185,3 +185,15 @@ store.apply("shared", datetime(2026, 1, 1, tzinfo=UTC), (Use("credential", "203.
                 worker.kill()
                 worker.wait()
     assert store.get("credential")["recent_source_ips"][0]["request_count"] == 1
+
+
+def test_audit_retry_is_idempotent(tmp_path):
+    from sensor_platform.security.audit import AuditEvent, AuditStore
+
+    store = AuditStore(create_engine(f"sqlite:///{tmp_path / 'retry-audit.db'}"))
+    store.migrate()
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    event = AuditEvent(occurred_at=now, kind="authentication", outcome="denied", count=7)
+    store.append((event,), now, "batch")
+    store.append((event,), now, "batch")
+    assert store.recent(10) == [event]

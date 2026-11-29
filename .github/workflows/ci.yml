@@ -104,7 +104,7 @@ jobs:
           cp tests/sp_security/*.py "$RUNNER_TEMP/sp-consumer/"
           cd "$RUNNER_TEMP/sp-consumer"
           bin/python -c 'import runpy, uvloop; uvloop.install(); runpy.run_path("clean_consumer.py", run_name="__main__")'
-          bin/python -m pytest -q test_usage.py
+          bin/python -m pytest -q test_usage.py test_domain.py
           node --input-type=module - "$RUNNER_TEMP/sp-artifacts/security.js" <<'JS'
           import {pathToFileURL} from 'node:url';
           const {createSecurityView} = await import(pathToFileURL(process.argv[2]));

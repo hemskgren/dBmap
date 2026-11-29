@@ -30,4 +30,4 @@ where = ["."]
 include = ["app*"]
 
 [tool.uv.sources]
-sp-security = { path = "../../packages/sp-security" }
+sp-security = { path = "../../packages/sp-security", editable = true }

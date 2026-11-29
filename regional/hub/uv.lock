@@ -88,7 +88,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = "==9.1.1" },
     { name = "python-multipart", specifier = "==0.0.32" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.16.10" },
-    { name = "sp-security", directory = "../../packages/sp-security" },
+    { name = "sp-security", editable = "../../packages/sp-security" },
     { name = "sqlalchemy", specifier = "==2.0.54" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.32.1" },
 ]
@@ -676,7 +676,7 @@ wheels = [
 [[package]]
 name = "sp-security"
 version = "0.1.0"
-source = { directory = "../../packages/sp-security" }
+source = { editable = "../../packages/sp-security" }
 dependencies = [
     { name = "fastapi" },
     { name = "sqlalchemy" },
