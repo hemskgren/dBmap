@@ -81,3 +81,33 @@ jobs:
 
       - name: Run observation publish contract gate
         run: ./firmware/scripts/run_firmware_fast_gate.sh --with-hub-observation-contract
+
+  sp-security-clean-consumer:
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Build the SP Security artifacts
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/sp-artifacts" packages/sp-security
+          sh packages/sp-security-web/build.sh "$RUNNER_TEMP/sp-artifacts"
+
+      - name: Verify the artifacts from a neutral directory
+        run: |
+          uv venv --python 3.14 "$RUNNER_TEMP/sp-consumer"
+          uv pip install --python "$RUNNER_TEMP/sp-consumer/bin/python" \
+            "$RUNNER_TEMP"/sp-artifacts/*.whl httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
+          cp tests/sp_security/*.py "$RUNNER_TEMP/sp-consumer/"
+          cd "$RUNNER_TEMP/sp-consumer"
+          bin/python -c 'import runpy, uvloop; uvloop.install(); runpy.run_path("clean_consumer.py", run_name="__main__")'
+          bin/python -m pytest -q test_usage.py
+          node --input-type=module - "$RUNNER_TEMP/sp-artifacts/security.js" <<'JS'
+          import {pathToFileURL} from 'node:url';
+          const {createSecurityView} = await import(pathToFileURL(process.argv[2]));
+          const view = createSecurityView({root: {replaceChildren() {}}, request: async () => ({})});
+          view.clear();
+          JS
