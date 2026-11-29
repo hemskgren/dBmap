@@ -202,6 +202,21 @@ def set_node_security_active(node_type: str, node_id: str, active: bool) -> None
     role = f"node-{node_id.lower()}"
     acls = _node_acls(node_type, node_id) if active else []
     _ensure_role(role, acls)
+    command = "enableClient" if active else "disableClient"
+    result = _command({"command": command, "username": node_id.lower()})
+    if result.get("error") not in (None, "Client not found"):
+        raise MqttSecurityError("could not change broker client authentication")
+
+
+def remove_node_security(node_id: str) -> None:
+    for command, field, value, missing in (
+        ("deleteClient", "username", node_id.lower(), "Client not found"),
+        ("deleteRole", "rolename", f"node-{node_id.lower()}", "Role not found"),
+    ):
+        result = _command({"command": command, field: value})
+        if result.get("error") not in (None, missing):
+            raise MqttSecurityError("could not remove device broker credentials")
+
 
 
 def _node_acls(node_type: str, node_id: str) -> list[dict[str, Any]]:

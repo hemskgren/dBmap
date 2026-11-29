@@ -1204,6 +1204,26 @@ def get_node(node_id: str, db: Session = Depends(get_db)) -> NodeView:
         raise HTTPException(status_code=404, detail="unknown node") from None
 
 
+@router.delete(
+    "/api/v1/nodes/{node_id}",
+    status_code=204,
+    dependencies=[Depends(require_policy("nodes.delete", "nodes"))],
+)
+def delete_node(node_id: str, db: Session = Depends(get_db)) -> Response:
+    try:
+        service.delete_node(db, node_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="unknown node") from None
+    except service.DeviceMustBeDeactivated:
+        raise HTTPException(status_code=409, detail={
+            "code": "device_must_be_deactivated",
+            "message": "Deactivate the device before deleting it.",
+        }) from None
+    except MqttSecurityError as exc:
+        raise HTTPException(status_code=503, detail="Could not remove device broker credentials. Retry deletion.") from exc
+    return Response(status_code=204)
+
+
 @router.get(
     "/api/v1/nodes/{node_id}/monitoring/events",
     dependencies=[Depends(require_policy("nodes.read_detail", "nodes"))],

@@ -149,6 +149,14 @@ class Node(Base):
     )
 
 
+class RetiredNodeIdentity(Base):
+    """Reserve a deleted technical ID without retaining the device record."""
+
+    __tablename__ = "retired_node_identities"
+
+    node_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
 class DeviceOwnership(Base):
     __tablename__ = "device_ownership"
     __table_args__ = (

@@ -3,7 +3,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -31,7 +31,15 @@ from app.ids import (
 )
 from app.models import (
     BootstrapToken,
+    DeploymentAttempt,
+    DeploymentAttemptEvent,
     DesiredState,
+    DeviceDiagEvent,
+    DeviceDiagState,
+    DeviceMonitorEvent,
+    DeviceMonitorSample,
+    DeviceObservationBucket,
+    DeviceObservationStats,
     DeviceOwnership,
     InstallationMetadata,
     Node,
@@ -39,8 +47,14 @@ from app.models import (
     Observation,
     RegistrationRequest,
     ReportedState,
+    RetiredNodeIdentity,
 )
-from app.mqtt_security import ensure_node_security, set_node_security_active
+from app.mqtt_security import (
+    MqttSecurityError,
+    ensure_node_security,
+    remove_node_security,
+    set_node_security_active,
+)
 from app.ownership_service import add_initial_owner, get_current_owner
 from app.schemas import (
     CreateNodeRequest,
@@ -105,7 +119,9 @@ class DeviceForbidden(Exception):
 
 def _node_id_is_taken(db: Session, node_id: str) -> bool:
     """True when a node id is already used by a node or leftover related rows."""
-    if db.get(Node, node_id) is not None:
+    if db.get(Node, node_id) is not None or db.get(RetiredNodeIdentity, node_id) is not None:
+        return True
+    if db.scalar(select(Observation.id).where(Observation.node_id == node_id).limit(1)) is not None:
         return True
     if (
         db.scalar(
@@ -256,6 +272,7 @@ def rotate_pending_bootstrap_token(db: Session, node_id: str) -> str:
 def provision(db: Session, body: ProvisionRequest) -> ProvisionResponse:
     if body.mqtt_profile == "external" and not settings.public_hub_url.strip():
         raise ValueError("external call-home route is not configured")
+    lock_device_writes(db)
     row = db.get(BootstrapToken, token_hash(body.bootstrap_token))
     if row is None or row.consumed_at is not None:
         raise ValueError("invalid or consumed bootstrap token")
@@ -549,12 +566,44 @@ def set_desired_firmware(
     desired.firmware_version = firmware_version
 
 
+class DeviceMustBeDeactivated(Exception):
+    pass
+
+
+def delete_node(db: Session, node_id: str) -> None:
+    lock_device_writes(db)
+    node = db.get(Node, node_id.upper(), with_for_update=True)
+    if node is None:
+        raise KeyError(node_id)
+    if node.lifecycle_state != "deactivated":
+        raise DeviceMustBeDeactivated
+    if settings.mqtt_enabled:
+        remove_node_security(node.node_id)
+
+    node_id = node.node_id
+    attempts = select(DeploymentAttempt.attempt_id).where(DeploymentAttempt.node_id == node_id)
+    db.execute(delete(DeploymentAttemptEvent).where(DeploymentAttemptEvent.attempt_id.in_(attempts)))
+    for model in (
+        DeploymentAttempt, DeviceOwnership, RegistrationRequest,
+        InstallationMetadata, BootstrapToken, NodeCredential, DesiredState, ReportedState,
+        DeviceMonitorSample, DeviceMonitorEvent, DeviceDiagEvent, DeviceDiagState,
+        DeviceObservationBucket, DeviceObservationStats,
+    ):
+        db.execute(delete(model).where(model.node_id == node_id))
+    # Observations retain their original technical ID, even after retention
+    # removes the last row or the hardware registers with a different ID.
+    db.add(RetiredNodeIdentity(node_id=node_id))
+    db.delete(node)
+    db.commit()
+
+
 def set_node_lifecycle(
     db: Session,
     node_id: str,
     body: NodeLifecycleBody,
 ) -> NodeView:
-    node = db.get(Node, node_id.upper())
+    lock_device_writes(db)
+    node = db.get(Node, node_id.upper(), with_for_update=True)
     if node is None:
         raise KeyError(node_id)
 
@@ -562,10 +611,14 @@ def set_node_lifecycle(
         set_node_security_active(node.node_type, node.node_id, active=False)
 
     node.lifecycle_state = body.lifecycle_state
-    db.commit()
-
     if body.lifecycle_state == "active" and settings.mqtt_enabled:
-        set_node_security_active(node.node_type, node.node_id, active=True)
+        try:
+            set_node_security_active(node.node_type, node.node_id, active=True)
+        except MqttSecurityError:
+            # Preserve the established partial-reactivation behavior.
+            db.commit()
+            raise
+    db.commit()
 
     return node_view(db, node)
 
@@ -838,7 +891,7 @@ def apply_reported(
     lock_device_writes(db)
     node_id = node_id.upper()
     node = db.get(Node, node_id)
-    if node is None:
+    if node is None or node.lifecycle_state != "active":
         return
 
     reported = db.get(ReportedState, node_id)

@@ -1949,6 +1949,42 @@ paths:
         - Nodes
       security:
         - bearerAuth: []
+    delete:
+      summary: Permanently delete a deactivated Local Hub device
+      operationId: deleteNode
+      description: >-
+        Admin only. Removes device credentials, installation and operational history,
+        including observation statistics. Recorded observations retain their original device ID.
+        The physical MAC address becomes available for registration under a new device ID.
+      parameters:
+        - name: node_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Device deleted.
+        "401":
+          description: Missing or invalid Local bearer token.
+        "403":
+          description: OPA denied the action.
+        "404":
+          description: Unknown device.
+        "409":
+          description: Deactivate the device before deleting it.
+          content:
+            application/json:
+              example:
+                detail:
+                  code: device_must_be_deactivated
+                  message: Deactivate the device before deleting it.
+        "503":
+          description: OPA or the MQTT credential service is unavailable.
+      tags:
+        - Nodes
+      security:
+        - bearerAuth: []
   "/api/v1/nodes/{node_id}/monitoring/events":
     get:
       summary: List recent device monitoring events

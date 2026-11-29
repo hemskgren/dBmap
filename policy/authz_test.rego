@@ -302,3 +302,17 @@ test_admin_can_write_and_delete_analysis_scratch if {
 		"context": {},
 	}
 }
+
+test_only_authenticated_admin_can_delete_local_device if {
+	request := {
+		"subject": {"id": "local-admin", "role": "admin", "authenticated": true},
+		"action": "nodes.delete",
+		"resource": {"type": "nodes", "id": "EAR-001", "owner_id": "owner"},
+		"context": {},
+	}
+	authz.allow with input as request
+	every role in ["viewer", "user", "regional_service"] {
+		subject := {"id": "owner", "role": role, "authenticated": true}
+		not authz.allow with input as object.union(request, {"subject": subject})
+	}
+}

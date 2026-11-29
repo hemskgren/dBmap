@@ -3506,26 +3506,7 @@
           view.addEventListener('click', () => showDevice(device));
           actionCell.append(view);
           if (currentRole === 'admin') {
-            const toggle = el('button', device.lifecycle_state === 'active' ? 'Deactivate' : 'Reactivate');
-            toggle.type = 'button';
-            toggle.className = device.lifecycle_state === 'active' ? 'danger' : 'secondary';
-            toggle.addEventListener('click', async () => {
-              toggle.disabled = true;
-              try {
-                const lifecycle_state = device.lifecycle_state === 'active' ? 'deactivated' : 'active';
-                await api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}/lifecycle`, {
-                  method: 'PUT',
-                  body: JSON.stringify({ lifecycle_state }),
-                });
-                await Promise.all([refreshDevices(), refreshHubStatus()]);
-                if (selectedDeviceId === device.node_id) await loadDeviceDetail(device.node_id);
-              } catch (error) {
-                showStatus(error.message, true);
-              } finally {
-                toggle.disabled = false;
-              }
-            });
-            actionCell.append(toggle);
+            actionCell.append(deviceLifecycleButton(device));
           }
           row.append(actionCell);
           list.append(row);
@@ -3567,6 +3548,67 @@
         } catch (error) {
           detail.replaceChildren(el('p', error.message, 'notice error'));
         }
+      }
+
+      function deviceLifecycleButton(device, fullLabel = false) {
+        const active = device.lifecycle_state === 'active';
+        const label = active ? 'Deactivate' : 'Reactivate';
+        const toggle = el('button', fullLabel ? label + ' device' : label, active ? 'danger' : 'secondary');
+        toggle.type = 'button';
+        toggle.addEventListener('click', async () => {
+          toggle.disabled = true;
+          try {
+            await api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}/lifecycle`, {
+              method: 'PUT',
+              body: JSON.stringify({ lifecycle_state: active ? 'deactivated' : 'active' }),
+            });
+            await Promise.all([refreshDevices(), refreshHubStatus()]);
+            if (selectedDeviceId === device.node_id) await loadDeviceDetail(device.node_id);
+          } catch (error) {
+            showStatus(error.message, true);
+          } finally {
+            toggle.disabled = false;
+          }
+        });
+        return toggle;
+      }
+
+      function renderDeviceLifecycleActions(detail, device) {
+        if (currentRole !== 'admin') return;
+        const section = el('section');
+        section.append(el('h3', 'Device lifecycle'), deviceLifecycleButton(device, true));
+        const remove = el('button', 'Delete device', 'danger');
+        remove.type = 'button';
+        remove.disabled = device.lifecycle_state !== 'deactivated';
+        section.append(remove);
+        if (remove.disabled) {
+          section.append(el('p', 'Deactivate the device before deleting it.', 'notice'));
+        }
+        remove.addEventListener('click', async () => {
+          if (remove.disabled || !window.confirm(
+            `Permanently delete ${device.node_id} and its associated operational history? ` +
+            'This removes device credentials, installation records, and observation statistics. ' +
+            'Recorded observations remain attributed to the original device ID. This cannot be undone.'
+          )) return;
+          remove.disabled = true;
+          try {
+            await api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}`, { method: 'DELETE' });
+            pendingBootstrapTokens.delete(device.node_id);
+            if (selectedDeviceId === device.node_id) {
+              selectedDeviceId = '';
+              detail.hidden = true;
+              detail.replaceChildren();
+            }
+            await Promise.all([refreshDevices(), refreshHubStatus()]);
+            showStatus(`Device ${device.node_id} deleted.`);
+          } catch (error) {
+            showStatus(error.message, true);
+            if (selectedDeviceId === device.node_id) await loadDeviceDetail(device.node_id);
+          } finally {
+            remove.disabled = false;
+          }
+        });
+        detail.append(section);
       }
 
       function renderDeviceDetail(device) {
@@ -3917,6 +3959,8 @@
         }
 
         if (currentRole === 'admin') {
+          renderDeviceLifecycleActions(detail, device);
+          const management = el('details', undefined, 'device-admin-panel');
           const editor = el('details');
           editor.className = 'device-admin-panel';
           editor.append(el('summary', 'Edit installation'));
