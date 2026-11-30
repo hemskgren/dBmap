@@ -37,7 +37,7 @@ def timing_safe_eq(a: str, b: str) -> bool:
 
 @router.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "observation"}
+    return {"status": "ok", "service": "observations"}
 
 
 def _authenticate(authorization: str | None) -> Principal:

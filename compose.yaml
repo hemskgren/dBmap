@@ -294,11 +294,11 @@ services:
       retries: 5
       start_period: 10s
 
-  observation:
+  observations:
     profiles:
-      - observation
+      - observations
     build:
-      context: ./observation
+      context: ./observations
     platform: linux/amd64
     restart: unless-stopped
     logging: *default-logging
@@ -313,9 +313,9 @@ services:
       - --port
       - "8443"
       - --ssl-certfile
-      - /certs/observation.crt
+      - /certs/observations.crt
       - --ssl-keyfile
-      - /certs/observation.key
+      - /certs/observations.key
       - --forwarded-allow-ips
       - "*"
     environment:
@@ -329,8 +329,8 @@ services:
       DBMAP_ANALYSIS_SCRATCH_MAX_PAYLOAD_BYTES: ${DBMAP_ANALYSIS_SCRATCH_MAX_PAYLOAD_BYTES:-1048576}
       DBMAP_ANALYSIS_SCRATCH_MAX_OBJECTS: ${DBMAP_ANALYSIS_SCRATCH_MAX_OBJECTS:-1000}
     volumes:
-      - observation-data:/data
-      - ./shared/observation/certs:/certs:ro
+      - observations-data:/data
+      - ./shared/observations/certs:/certs:ro
     networks:
       - default
       - opa-private
@@ -347,7 +347,7 @@ volumes:
   operations-data:
   firmware-catalog:
   firmware-artifacts:
-  observation-data:
+  observations-data:
 
 networks:
   default:

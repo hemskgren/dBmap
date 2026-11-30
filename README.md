@@ -41,7 +41,7 @@ See the [Regional Hub README](regional/README.md) for deployment and scope.
 ```text
 hub          Hub API, device management, Observation ingest, Device Monitor
 operations/            Optional infrastructure monitoring and diagnostics API
-observation/          Optional observation service and analysis scratch persistence (profile `observation`)
+observations/         Optional observations service and analysis scratch persistence (profile `observations`)
 mqtt                   Broker config and TLS
 nginx/                 HTTPS gateway and API routing
 web/                   Hub UI, including optional Operations views
@@ -98,7 +98,7 @@ uv run ruff check app
 uv run pytest tests ../tests
 ```
 
-From `observation`:
+From `observations`:
 
 ```bash
 uv sync --extra dev

@@ -86,7 +86,7 @@ The platform Observation envelope must eventually admit non-acoustic products **
 | --- | --- | --- |
 | Devices and Observation | Device management, Observation ingest, persistence, and Device Monitor run in `hub` | Standalone Devices and Observation containers are not implemented |
 | Event and Track analysis | Derived findings and correlation workflows in `scripts/hub_event_track.py`; not Hub-persisted entities | Dedicated Hub Event/Track services remain future work |
-| Analysis | Optional `observation` Compose profile provides the analysis scratch API and persistence for map/analysis workflows | Does not own Observation ingest or durable Event/Track history |
+| Analysis | Optional `observations` Compose profile provides the analysis scratch API and persistence for map/analysis workflows | Does not own Observation ingest or durable Event/Track history |
 | Infrastructure monitoring | Optional `operations` Compose profile owns infrastructure/public monitoring and runtime diagnostics | Hub remains functional when Operations is absent |
 
 These are the current deployment boundaries; repository directories and API

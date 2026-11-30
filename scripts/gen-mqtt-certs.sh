@@ -24,7 +24,7 @@ if [[ ! "$LAN_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
   exit 1
 fi
 
-SERVICES=(nginx hub mosquitto web opa firmware-builder observation operations)
+SERVICES=(nginx hub mosquitto web opa firmware-builder observations operations)
 
 mkdir -p "$TRUST_DIR" "$CA_DIR"
 for service in "${SERVICES[@]}"; do
@@ -137,8 +137,8 @@ issue_cert mosquitto mosquitto "$MOSQUITTO_SAN"
 issue_cert web web "DNS:web"
 issue_cert opa opa "DNS:opa"
 issue_cert firmware-builder firmware-builder "DNS:firmware-builder"
-# Internal observation service. Nginx verifies DNS:observation; the health check uses localhost.
-issue_cert observation observation "DNS:observation,DNS:localhost"
+# Internal observations service. Nginx verifies DNS:observations; the health check uses localhost.
+issue_cert observations observations "DNS:observations,DNS:localhost"
 issue_cert operations operations "DNS:operations,DNS:localhost"
 
 # Copy public CA into each service certs dir so Compose can use a single read-only
@@ -155,7 +155,7 @@ chmod 600 "$CA_DIR/ca.key" \
   "$SHARED/web/certs/web.key" \
   "$SHARED/opa/certs/opa.key" \
   "$SHARED/firmware-builder/certs/firmware-builder.key" \
-  "$SHARED/observation/certs/observation.key" \
+  "$SHARED/observations/certs/observations.key" \
   "$SHARED/operations/certs/operations.key"
 chmod 644 "$TRUST_DIR/ca.crt"
 
