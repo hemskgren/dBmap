@@ -41,7 +41,7 @@ services:
     expose:
       - "443"
     volumes:
-      - ./shared/dbmap-web/certs:/certs:ro
+      - ./shared/web/certs:/certs:ro
     healthcheck:
       test:
         - CMD
@@ -183,7 +183,7 @@ services:
       - bootstrap-data:/data
       - firmware-catalog:/firmware-catalog
       - ./deploy/local/sp-security.json:/sp-security.json:ro
-      - ./shared/hub-bootstrap/certs:/certs:ro
+      - ./shared/hub/certs:/certs:ro
     networks:
       - default
       - opa-private

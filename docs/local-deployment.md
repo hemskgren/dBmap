@@ -88,7 +88,7 @@ set +a
 docker compose up --build -d
 ```
 
-Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key only on the host). Each Compose service gets its own leaf under `shared/<service>/certs/`. Nginx publishes HTTPS on `DBMAP_HTTPS_PORT` (default `8443`); Mosquitto publishes `DBMAP_MQTT_PUBLISH_PORT` (default `8883`) on `DBMAP_LAN_IP` and keeps listening on `8883` inside the project network. Hub API, web, and OPA stay on the Compose network.
+Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key only on the host). Each Compose service gets its own leaf under `shared/<service>/certs/`. The directory name is the Compose service name: `hub`, `web`, `observation`, `nginx`, `mosquitto`, `opa`, `operations`, and `firmware-builder`. Nginx publishes HTTPS on `DBMAP_HTTPS_PORT` (default `8443`); Mosquitto publishes `DBMAP_MQTT_PUBLISH_PORT` (default `8883`) on `DBMAP_LAN_IP` and keeps listening on `8883` inside the project network. Hub API, web, and OPA stay on the Compose network.
 
 - Optional path prefix: `DBMAP_PUBLIC_BASE_PATH=/dbmap` (or empty for `/`).
 - OPA is HTTPS-only on a private network; policy lives in `policy/` and reloads on change. Policy unit tests: `sh scripts/test-policy.sh`.
@@ -108,7 +108,7 @@ Verified from the Compose file, certificate script, provisioning response, Secur
 
 - `COMPOSE_PROJECT_NAME` in that checkout's `.env` selects the project. When it is absent, Local uses the directory name (`dBmap` becomes `dbmap`) and Regional uses `regional`.
 - `DBMAP_MQTT_PUBLISH_PORT` is the host port mapped to container port `8883`. Device provisioning does not read that variable. `POST /api/v1/provision` returns `DBMAP_LOCAL_MQTT_HOST` and `DBMAP_LOCAL_MQTT_PORT` for `mqtt_profile=local`, otherwise `DBMAP_PUBLIC_MQTT_HOST` and `DBMAP_PUBLIC_MQTT_PORT`. Those advertised ports have to be the published host port.
-- `scripts/gen-mqtt-certs.sh` always puts `DNS:hub.local`, `DNS:localhost`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the Nginx certificate, and `DNS:mosquitto`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the broker certificate. It adds `DBMAP_PUBLIC_HUB_HOST`, `DBMAP_LOCAL_MQTT_HOST`, and `DBMAP_PUBLIC_MQTT_HOST` only when those variables are set at generation time. A hostname that was not present then is not accepted by TLS. Operations probes Nginx as `hub.local` unless `DBMAP_NGINX_PROBE_NAME` is changed, and the generated certificate includes `hub.local`. The Web certificate is `DNS:web` under `shared/dbmap-web/certs`. A certificate issued for `DNS:dbmap-web` does not match the `web` service. The Web image name remains `dbmap-web:local`. The Hub certificate is `DNS:hub` under `shared/hub-bootstrap/certs` (`hub.crt`). A certificate issued for `DNS:hub-bootstrap` does not match the `hub` service. The observation certificate is `DNS:observation` under `shared/observation/certs` (`observation.crt`). A certificate issued for `DNS:analysis` does not match the `observation` service. Regenerate certificates before the next start so Nginx can verify `proxy_ssl_name hub`, `proxy_ssl_name web`, and `proxy_ssl_name observation`. The broker account remains `hub-bootstrap`. Existing files under `shared/analysis/certs` are not used by the observation service.
+- `scripts/gen-mqtt-certs.sh` always puts `DNS:hub.local`, `DNS:localhost`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the Nginx certificate, and `DNS:mosquitto`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the broker certificate. It adds `DBMAP_PUBLIC_HUB_HOST`, `DBMAP_LOCAL_MQTT_HOST`, and `DBMAP_PUBLIC_MQTT_HOST` only when those variables are set at generation time. A hostname that was not present then is not accepted by TLS. Operations probes Nginx as `hub.local` unless `DBMAP_NGINX_PROBE_NAME` is changed, and the generated certificate includes `hub.local`. Leaf certificates are `shared/web/certs/web.crt` (`DNS:web`), `shared/hub/certs/hub.crt` (`DNS:hub` and `DNS:localhost`), and `shared/observation/certs/observation.crt` (`DNS:observation` and `DNS:localhost`). Nginx verifies those names with `proxy_ssl_name`. The Web image name remains `dbmap-web:local`. The broker account remains `hub-bootstrap`. A second run reuses `shared/trust/ca.crt` and `shared/ca/ca.key` and reissues the leaf certificates. It does not create `shared/hub-bootstrap`, `shared/dbmap-web`, or `shared/analysis`.
 - The device call-home URL is `https://DBMAP_LOCAL_MQTT_HOST:DBMAP_HTTPS_PORT`. It is not taken from the browser address.
 - SP Security `domain` is only the `domain` field in the mounted JSON file. It is not copied from `DBMAP_HUB_ID`. `SP_SECURITY_SERVICE_ID` must match a participant `service` (`hub` or `regional`). A domain is stored in that service's own database.
 - Regional enrollment is `POST /api/v1/local-hubs` and rejects a repeated Hub ID. A later Regional call to that Local Hub reads `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN`, with the Hub ID uppercased and hyphens turned into underscores. The Hub ID must match `[a-z0-9]+(?:-[a-z0-9]+)*`. The token must be that Local Hub's `DBMAP_REGIONAL_TOKEN`. This is separate from the credential returned by enrollment. Regional verifies the Local certificate with the CA mounted at `/certs/ca.crt`.
@@ -152,6 +152,47 @@ These values are the intended configuration after the current `dbmap` and `regio
 | `REGIONAL_HTTP_PORT`, `REGIONAL_HTTPS_PORT` | Keep `80` and `443` |
 
 `se-sth-01` is already a valid Hub ID and Security domain. Changing `DBMAP_LOCAL_MQTT_HOST` or `DBMAP_PUBLIC_MQTT_HOST` to a new DNS name requires a new certificate. The current names `hub.local` and `dbmap.ddns.net` are already on the existing certificate and can stay with the retained ports. Regional callback variables for this Hub ID are `SE_STH_01_API_URL` and `SE_STH_01_API_TOKEN`.
+
+### Prepare the existing shared directories
+
+The current checkout still has leaf certificates in the previous directories. This repository change does not move or delete them, and it does not regenerate them.
+
+Compose now mounts:
+
+| Service | Host directory | Files loaded in the container |
+| --- | --- | --- |
+| `hub` | `shared/hub/certs` | `/certs/hub.crt`, `/certs/hub.key`, `/certs/ca.crt` |
+| `web` | `shared/web/certs` | `/certs/web.crt`, `/certs/web.key`, `/certs/ca.crt` |
+| `observation` | `shared/observation/certs` | `/certs/observation.crt`, `/certs/observation.key`, `/certs/ca.crt` |
+| `nginx` | `shared/nginx/certs` | `/certs/nginx.crt`, `/certs/nginx.key` |
+| `mosquitto` | `shared/mosquitto/certs` | broker certificate and CA |
+| `opa` | `shared/opa/certs` | `/certs/opa.crt`, `/certs/opa.key`, `/certs/ca.crt` |
+| `operations` | `shared/operations/certs` | `/certs/operations.crt`, `/certs/operations.key`, `/certs/ca.crt` |
+| `firmware-builder` | `shared/firmware-builder/certs` | builder certificate and CA |
+
+Before the next start:
+
+1. Leave `shared/trust/ca.crt`, `shared/ca/ca.key`, and `shared/ca/ca.srl` in place. Do not pass `--rotate-ca`.
+2. Record the CA fingerprint with `openssl x509 -in shared/trust/ca.crt -noout -fingerprint -sha256`.
+3. Load the existing environment and run the generator once:
+
+```bash
+set -a
+. ./.env
+set +a
+./scripts/gen-mqtt-certs.sh
+```
+
+4. Confirm the CA fingerprint is unchanged. The command reissues every service leaf, including Nginx and Mosquitto, and writes the new Hub, Web, and observation leaves into the directories in the table. It leaves the previous directories on disk.
+5. Start the stack only after those new files exist. Nginx checks `DNS:hub`, `DNS:web`, and `DNS:observation`.
+
+After that generation and a successful TLS check, these directories are unused and can be removed:
+
+- `shared/hub-bootstrap/`
+- `shared/dbmap-web/`
+- `shared/analysis/`
+
+They hold the previous leaf certificates and private keys. Removing them does not remove the CA. Leave them in place until the new leaves are verified.
 
 ### Security & Access
 
