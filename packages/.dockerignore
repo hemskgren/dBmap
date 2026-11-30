@@ -1,0 +1,6 @@
+# Generated Python package output. Prebuilt wheels/ directories stay in the context.
+**/build/
+**/dist/
+**/*.egg-info/
+**/__pycache__/
+**/*.py[cod]
