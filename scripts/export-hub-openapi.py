@@ -481,7 +481,7 @@ EXTRA_SCHEMAS = {
         "required": ["status", "service"],
         "properties": {
             "status": {"type": "string", "example": "ok"},
-            "service": {"type": "string", "example": "hub-bootstrap"},
+            "service": {"type": "string", "example": "hub"},
         },
     },
     "DeviceDesiredFirmware": {
@@ -925,7 +925,7 @@ def build() -> dict:
         "title": "dBmap Hub API",
         "version": "v1",
         "description": (
-            "HTTPS API served by `hub-bootstrap` and published on the LAN through Nginx. "
+            "HTTPS API served by `hub` and published on the LAN through Nginx. "
             "Call `https://<hub-host>:<https-port>[<public-base-path>]/api/v1/...`. "
             "Local administrators and viewers send `Authorization: Bearer <token>`. "
             "The API checks the token, then asks OPA for the named action. "

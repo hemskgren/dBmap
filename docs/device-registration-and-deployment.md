@@ -50,7 +50,7 @@ From the repository root, confirm the normal Hub services are running and health
 docker compose ps
 ```
 
-Expect `mosquitto`, `dbmap-web`, `opa`, `nginx`, and `hub-bootstrap` to be healthy. The optional ESP-IDF builder is not required for normal Hub operation. If a required service is missing or unhealthy, complete or troubleshoot [Local deployment](./local-deployment.md) first. That guide also covers the Hub's advertised MQTT address, which must be reachable by the device.
+Expect `mosquitto`, `web`, `opa`, `nginx`, and `hub` to be healthy. The optional ESP-IDF builder is not required for normal Hub operation. If a required service is missing or unhealthy, complete or troubleshoot [Local deployment](./local-deployment.md) first. That guide also covers the Hub's advertised MQTT address, which must be reachable by the device.
 
 ## 2. Understand the build outputs
 

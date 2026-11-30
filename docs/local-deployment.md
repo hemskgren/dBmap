@@ -70,7 +70,7 @@ COMPOSE_PROFILES=analysis
 
 Generate each secret with `openssl rand -hex 32`. Keep admin and viewer tokens different. `chmod 600 .env`. For a minimal Hub, omit `COMPOSE_PROFILES` or leave it empty. Profiles are comma-separated — for example `analysis,firmware-build` when you also want the on-Hub ESP-IDF builder.
 
-`DBMAP_HUB_ID` is the Hub id shown in the UI (default `local-01`). Change it in `.env` and recreate `hub-bootstrap` if you run several Hubs later.
+`DBMAP_HUB_ID` is the Hub id shown in the UI (default `local-01`). Change it in `.env` and recreate `hub` if you run several Hubs later.
 
 ### If `.env` does not exist
 
@@ -93,7 +93,7 @@ Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key on
 - Optional path prefix: `DBMAP_PUBLIC_BASE_PATH=/dbmap` (or empty for `/`).
 - OPA is HTTPS-only on a private network; policy lives in `policy/` and reloads on change. Policy unit tests: `sh scripts/test-policy.sh`.
 - Optional Analysis service: Compose profile `analysis`, enabled for normal development by `COMPOSE_PROFILES=analysis` in `.env`. Own SQLite volume and `/api/v1/analysis/*` routes via Nginx. Omit the profile for a minimal Hub; EAR ingest and Hub Observation APIs are unaffected. When the profile is off, analysis routes return JSON `503`.
-- Optional Operations service: Compose profile `operations`; it is the sole active owner of infrastructure monitoring and Docker runtime diagnostics. Start with `docker compose --profile operations up -d --build hub-bootstrap nginx opa operations dbmap-web mosquitto`. Operations requires OPA for authorization. If viewer requests receive `access denied by policy`, verify the mounted `policy/authz.rego` includes the `operations.*.read` actions and restart OPA with `docker compose restart opa`. Hub-bootstrap does not depend on Operations and does not mount the Docker socket.
+- Optional Operations service: Compose profile `operations`; it is the sole active owner of infrastructure monitoring and Docker runtime diagnostics. Start with `docker compose --profile operations up -d --build hub nginx opa operations web mosquitto`. Operations requires OPA for authorization. If viewer requests receive `access denied by policy`, verify the mounted `policy/authz.rego` includes the `operations.*.read` actions and restart OPA with `docker compose restart opa`. Hub does not depend on Operations and does not mount the Docker socket.
 - Optional firmware builder: Compose profile `firmware-build` (not required for normal Hub use; heavy ESP-IDF image). Enable with `COMPOSE_PROFILES=analysis,firmware-build` or `docker compose --profile firmware-build up -d firmware-builder nginx`.
 - Trust `shared/trust/ca.crt` in browsers/OS clients that talk to the Hub; CLI tools use `--cacert shared/trust/ca.crt`.
 - Optional mDNS: `./scripts/publish-hub-mdns.sh "$DBMAP_LAN_IP"`.
@@ -102,13 +102,13 @@ Local vs external device call-home pairs come from `.env` (`DBMAP_LOCAL_*` / `DB
 
 ### Two Local Hubs on one host
 
-Each installation is its own Git checkout, `.env`, `shared/` certificates, and Compose project. Compose prefixes containers, networks, and volumes with the project name. Service DNS names stay `nginx`, `hub-bootstrap`, `mosquitto`, `dbmap-web`, `opa`, `analysis`, `operations`, and `firmware-builder`. `hub-bootstrap` keeps listening on container port `8443`. Mosquitto keeps listening on container port `8883`. Nginx listens on `DBMAP_HTTPS_PORT` both inside the project and on `DBMAP_LAN_IP`.
+Each installation is its own Git checkout, `.env`, `shared/` certificates, and Compose project. Compose prefixes containers, networks, and volumes with the project name. Service DNS names stay `nginx`, `hub`, `mosquitto`, `web`, `opa`, `analysis`, `operations`, and `firmware-builder`. `hub` keeps listening on container port `8443`. Mosquitto keeps listening on container port `8883`. Nginx listens on `DBMAP_HTTPS_PORT` both inside the project and on `DBMAP_LAN_IP`.
 
 Verified from the Compose file, certificate script, provisioning response, Security config loader, and Operations container lookup:
 
 - `COMPOSE_PROJECT_NAME` in that checkout's `.env` selects the project. When it is absent, Local uses the directory name (`dBmap` becomes `dbmap`) and Regional uses `regional`.
 - `DBMAP_MQTT_PUBLISH_PORT` is the host port mapped to container port `8883`. Device provisioning does not read that variable. `POST /api/v1/provision` returns `DBMAP_LOCAL_MQTT_HOST` and `DBMAP_LOCAL_MQTT_PORT` for `mqtt_profile=local`, otherwise `DBMAP_PUBLIC_MQTT_HOST` and `DBMAP_PUBLIC_MQTT_PORT`. Those advertised ports have to be the published host port.
-- `scripts/gen-mqtt-certs.sh` always puts `DNS:hub.local`, `DNS:localhost`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the Nginx certificate, and `DNS:mosquitto`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the broker certificate. It adds `DBMAP_PUBLIC_HUB_HOST`, `DBMAP_LOCAL_MQTT_HOST`, and `DBMAP_PUBLIC_MQTT_HOST` only when those variables are set at generation time. A hostname that was not present then is not accepted by TLS. Operations probes Nginx as `hub.local` unless `DBMAP_NGINX_PROBE_NAME` is changed, and the generated certificate includes `hub.local`.
+- `scripts/gen-mqtt-certs.sh` always puts `DNS:hub.local`, `DNS:localhost`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the Nginx certificate, and `DNS:mosquitto`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the broker certificate. It adds `DBMAP_PUBLIC_HUB_HOST`, `DBMAP_LOCAL_MQTT_HOST`, and `DBMAP_PUBLIC_MQTT_HOST` only when those variables are set at generation time. A hostname that was not present then is not accepted by TLS. Operations probes Nginx as `hub.local` unless `DBMAP_NGINX_PROBE_NAME` is changed, and the generated certificate includes `hub.local`. The Web certificate is `DNS:web` under `shared/dbmap-web/certs`. A certificate issued for `DNS:dbmap-web` does not match the `web` service. The Web image name remains `dbmap-web:local`. The Hub certificate is `DNS:hub` under `shared/hub-bootstrap/certs` (`hub.crt`). A certificate issued for `DNS:hub-bootstrap` does not match the `hub` service. Regenerate certificates before the next start so Nginx can verify `proxy_ssl_name hub` and `proxy_ssl_name web`. The broker account remains `hub-bootstrap`.
 - The device call-home URL is `https://DBMAP_LOCAL_MQTT_HOST:DBMAP_HTTPS_PORT`. It is not taken from the browser address.
 - SP Security `domain` is only the `domain` field in the mounted JSON file. It is not copied from `DBMAP_HUB_ID`. `SP_SECURITY_SERVICE_ID` must match a participant `service` (`hub` or `regional`). A domain is stored in that service's own database.
 - Regional enrollment is `POST /api/v1/local-hubs` and rejects a repeated Hub ID. A later Regional call to that Local Hub reads `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN`, with the Hub ID uppercased and hyphens turned into underscores. The Hub ID must match `[a-z0-9]+(?:-[a-z0-9]+)*`. The token must be that Local Hub's `DBMAP_REGIONAL_TOKEN`. This is separate from the credential returned by enrollment. Regional verifies the Local certificate with the CA mounted at `/certs/ca.crt`.
@@ -311,7 +311,7 @@ docs/                  This guide and related docs
 compose.yaml           Local Hub stack
 ```
 
-Observation ingest/persistence remains in Hub-bootstrap. Event/Track analysis
+Observation ingest/persistence remains in Hub. Event/Track analysis
 is derived by `hub_event_track.py`; it is not a standalone service or Hub-owned
 Event/Track database. Analysis and Operations are optional profiles.
 Standalone Observation and Devices containers are planned extractions, not

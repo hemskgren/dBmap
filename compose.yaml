@@ -27,7 +27,7 @@ services:
       timeout: 5s
       retries: 5
 
-  dbmap-web:
+  web:
     image: dbmap-web:local
     build:
       context: ./web
@@ -47,7 +47,7 @@ services:
         - CMD
         - python
         - -c
-        - "import ssl, urllib.request; urllib.request.urlopen('https://dbmap-web/health', context=ssl.create_default_context(cafile='/certs/ca.crt'), timeout=3)"
+        - "import ssl, urllib.request; urllib.request.urlopen('https://web/health', context=ssl.create_default_context(cafile='/certs/ca.crt'), timeout=3)"
       interval: 15s
       timeout: 5s
       retries: 5
@@ -113,7 +113,7 @@ services:
       timeout: 5s
       retries: 5
 
-  hub-bootstrap:
+  hub:
     build:
       context: ./hub/bootstrap
       additional_contexts:
@@ -134,9 +134,9 @@ services:
       - --port
       - "8443"
       - --ssl-certfile
-      - /certs/hub-bootstrap.crt
+      - /certs/hub.crt
       - --ssl-keyfile
-      - /certs/hub-bootstrap.key
+      - /certs/hub.key
       # nginx sets X-Forwarded-For to the client. Trust it so access logs are not the proxy container IP.
       - --no-proxy-headers
     environment:
@@ -224,13 +224,13 @@ services:
       DBMAP_DATABASE_URL: sqlite:////data/operations.db
       DBMAP_DOCKER_SOCKET: ${DBMAP_DOCKER_SOCKET:-/var/run/docker.sock}
       DBMAP_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-}
-      DBMAP_HUB_API_HOST: hub-bootstrap
+      DBMAP_HUB_API_HOST: hub
       DBMAP_HUB_API_PORT: "8443"
       DBMAP_PUBLIC_BASE_PATH: ${DBMAP_PUBLIC_BASE_PATH:-}
       DBMAP_NGINX_PROBE_HOST: nginx
       DBMAP_NGINX_PROBE_PORT: ${DBMAP_HTTPS_PORT:-8443}
       DBMAP_NGINX_PROBE_NAME: hub.local
-      DBMAP_WEB_PROBE_HOST: dbmap-web
+      DBMAP_WEB_PROBE_HOST: web
       DBMAP_WEB_PROBE_PORT: "443"
       DBMAP_OPA_HOST: opa
       DBMAP_OPA_PORT: "8181"

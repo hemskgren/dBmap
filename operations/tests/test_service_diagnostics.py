@@ -133,7 +133,7 @@ def test_operations_details_and_logs_use_operations_owned_diagnostics(
     result = details.json()
     assert result["status"] == "ok"
     assert result["source"] == "Operations direct probe"
-    assert result["hub_diagnostics_source"] == "hub-bootstrap"
+    assert result["hub_diagnostics_source"] == "hub"
     assert result["hub_diagnostics"]["status"] == "online"
     assert result["runtime"]["restart_count"] == 1
     assert result["hub_api_via_nginx"]["status"] == "offline"
@@ -183,6 +183,6 @@ def test_hub_api_details_include_hub_owned_database_diagnostics(monkeypatch) -> 
     result = api_module.service_details("hub-api")
 
     assert result["status"] == "ok"
-    assert result["database_source"] == "hub-bootstrap"
+    assert result["database_source"] == "hub"
     assert result["database"]["service"] == "database"
     assert result["database"]["status"] == "online"

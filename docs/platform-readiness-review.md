@@ -85,7 +85,7 @@ Reply on the **Q-** items in section 4. These are conflicts, not missing code.
 | Step 4 is a JSON placeholder vs real builder/catalog | S4 §Step 4 vs S6 Step 4 | Catalog + optional builder + browser flash exist; Devices tab still shows a leftover “build handoff preview (not implemented)” |
 | Browser must not send Wi-Fi to Hub vs provision via Hub | S4 Wi-Fi secrets vs S6 Step 6 | Wi-Fi stays in the browser; USB write to NVS; Hub never stores the password — this is the intended split |
 | Deployment success = NVS write vs Hub-verified connection | S5 §7, S6 Step 6 vs current UI copy | UI **skips** Hub online check after NVS (`web/index.html` registration provision step) |
-| Separate hub-ingest / hub-event / hub-rules services | S1 §§23–27 vs README “not in this slice” | Single `hub-bootstrap` process; service *boundaries* are not separate containers |
+| Separate hub-ingest / hub-event / hub-rules services | S1 §§23–27 vs README “not in this slice” | Single `hub` process; service *boundaries* are not separate containers |
 | OPA vs “do not introduce OPA” | S3 §7 vs current `policy/` | OPA is already in the stack; keep it |
 | GitHub OAuth for ordinary users | S2 §5, S3 §§3–5 vs current tokens | Tables exist; no OAuth routes; local admin path works offline |
 
@@ -175,7 +175,7 @@ Output is push-capable; sensor nodes were specified as pull. Mixing those models
 
 **Reply:** `Q-08 do` / `skip` / `later` / `question:`
 
-**This branch:** **skip** (keep one `hub-bootstrap`; clear module boundaries are enough until load requires a split).
+**This branch:** **skip** (keep one `hub`; clear module boundaries are enough until load requires a split).
 
 ---
 

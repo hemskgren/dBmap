@@ -44,7 +44,7 @@ def test_inspect_runtime_filters_compose_project_and_returns_selected_metadata(
 
     assert result == {
         "service": "Web",
-        "compose_service": "dbmap-web",
+        "compose_service": "web",
         "container_id": "abc123abc123",
         "running": True,
         "docker_state": "running",
@@ -53,7 +53,7 @@ def test_inspect_runtime_filters_compose_project_and_returns_selected_metadata(
         "restart_count": 3,
     }
     listed_path = calls[1][1]
-    assert "com.docker.compose.service%3Ddbmap-web" in listed_path
+    assert "com.docker.compose.service%3Dweb" in listed_path
     assert "com.docker.compose.project%3Ddbmap-test" in listed_path
     assert "Config" not in result
 

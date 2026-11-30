@@ -4,9 +4,9 @@ Operations is dBmap's optional infrastructure administration service and the
 sole active owner of Core Hub, public endpoint, service health, and container
 runtime monitoring. It does not manage Devices or Observation reports.
 
-Operations is a Compose profile and can be absent. Hub-bootstrap, MQTT,
-dbmap-web, Nginx, EAR communication, and Observation processing do not depend
-on it. Device Monitor remains active in Hub-bootstrap when Operations is
+Operations is a Compose profile and can be absent. Hub, MQTT,
+web, Nginx, EAR communication, and Observation processing do not depend
+on it. Device Monitor remains active in Hub when Operations is
 disabled.
 
 ## Responsibilities
@@ -16,7 +16,7 @@ Operations directly monitors:
 - Hub API reachability
 - Nginx-local HTTPS availability
 - Hub API reachability through Nginx (the existing end-to-end `/health` path)
-- dbmap-web reachability
+- web reachability
 - Mosquitto MQTT reachability
 - OPA dependency health
 - Optional public API reachability
@@ -49,9 +49,9 @@ runtime inspection, restart detection, and bounded log tails. It filters by
 Compose service and project, returns selected runtime metadata rather than full
 inspect results, and caps Docker responses at 1,000,000 bytes. Runtime
 checkpoints and inferred restart events are persisted in the Operations
-database. Operations still uses authenticated Hub-bootstrap APIs for
+database. Operations still uses authenticated Hub APIs for
 Hub-owned database and service diagnostics; direct HTTPS probes remain
-independent of those APIs. Hub-bootstrap no longer mounts the socket or runs
+independent of those APIs. Hub no longer mounts the socket or runs
 the legacy Hub/Public infrastructure monitoring workers. Operations has no
 access to the Hub database.
 
@@ -69,7 +69,7 @@ The implementation does not use an external database or native extensions.
 Operations is enabled with the `operations` Compose profile:
 
 ```bash
-docker compose --profile operations up -d --build hub-bootstrap nginx opa operations dbmap-web mosquitto
+docker compose --profile operations up -d --build hub nginx opa operations web mosquitto
 ```
 
 The service is bound only to the internal Compose network. It is not host-published.
@@ -88,7 +88,7 @@ Viewer access is allowed for `operations.status.read`,
 The deployed policy must include the same rules as
 [`policy/authz.rego`](../policy/authz.rego).
 
-Operations uses a dedicated `operations-data` volume. Hub-bootstrap does not
+Operations uses a dedicated `operations-data` volume. Hub does not
 run infrastructure monitoring and does not access the Operations database.
 New installations do not create pre-cutover Hub/Public monitoring tables.
 Existing installations remove the allowlisted tables during Hub schema
@@ -100,8 +100,8 @@ initialization, after preserving Device Monitor checkpoint continuity.
 | --- | --- | --- |
 | `DBMAP_ADMIN_TOKEN` | Required | Service-to-service authentication for Hub-owned diagnostics |
 | `DBMAP_HUB_ID` | `local-01` | Logical Hub identity |
-| `DBMAP_HUB_API_HOST` | `hub-bootstrap` | Hub-owned diagnostics host |
-| `DBMAP_HUB_API_PORT` | `8443` | Hub-bootstrap HTTPS port |
+| `DBMAP_HUB_API_HOST` | `hub` | Hub-owned diagnostics host |
+| `DBMAP_HUB_API_PORT` | `8443` | Hub HTTPS port |
 | `DBMAP_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine Unix socket path |
 | `DBMAP_COMPOSE_PROJECT` | This container's Compose project | Limits runtime access to that project. An empty value uses the container label and does not select another installation. |
 | `DBMAP_PUBLIC_BASE_PATH` | Empty | Public URL prefix used for Nginx health probes |
@@ -141,7 +141,7 @@ Runtime inspection and log retrieval run directly in Operations and allow only
 `operations`, `hub-api`, `nginx`, `web`, `mqtt`, and `opa`. Runtime responses
 contain a sanitized container identity, running/health state, start time, and
 restart count. Logs are an on-demand tail of at most 30 lines. Hub-owned
-Details and database diagnostic interfaces remain owned by Hub-bootstrap.
+Details and database diagnostic interfaces remain owned by Hub.
 
 `/status` separates Operations process health from Hub monitoring health and
 availability. `/services` returns the logical Monitored Services inventory.
@@ -214,7 +214,7 @@ Example service details result:
 
 `GET /api/v1/operations/services/{service}/details` provides direct service
 reachability and diagnostic data. Hub-owned diagnostic details are included
-with an explicit `hub-bootstrap` source. Runtime details are returned only for
+with an explicit `hub` source. Runtime details are returned only for
 allowlisted services: `operations`, `hub-api`, `nginx`, `web`, `mqtt`, and
 `opa`. Hub database diagnostics appear within the Hub API details; Operations
 database diagnostics appear within Operations details.
@@ -254,12 +254,12 @@ the broker log.
 | Monitored service | Direct Details signal | Supplementary diagnostic source | Logs |
 | --- | --- | --- | --- |
 | Operations | Own worker and SQLite status | Operations Docker runtime | Allowlisted 30-line tail |
-| Hub API | Direct HTTPS health | Hub-bootstrap API and database diagnostics; Operations Docker runtime | Allowlisted 30-line tail |
-| Nginx | Nginx-local HTTPS health and separate Hub API-through-Nginx result | Hub-bootstrap Nginx details; Operations Docker runtime | Allowlisted 30-line tail |
-| Web | Direct HTTPS health | Hub-bootstrap Web details; Operations Docker runtime | Allowlisted 30-line tail |
-| MQTT broker | Direct MQTT TLS connection | Hub-bootstrap broker metrics; Operations Docker runtime | Allowlisted 30-line tail |
-| OPA | Direct OPA health | Hub-bootstrap policy health summary; Operations Docker runtime | Allowlisted 30-line tail |
-| Hub database (under Hub API) | Hub-owned SQLite diagnostic | Hub-bootstrap | Not supported |
+| Hub API | Direct HTTPS health | Hub API and database diagnostics; Operations Docker runtime | Allowlisted 30-line tail |
+| Nginx | Nginx-local HTTPS health and separate Hub API-through-Nginx result | Hub Nginx details; Operations Docker runtime | Allowlisted 30-line tail |
+| Web | Direct HTTPS health | Hub Web details; Operations Docker runtime | Allowlisted 30-line tail |
+| MQTT broker | Direct MQTT TLS connection | Hub broker metrics; Operations Docker runtime | Allowlisted 30-line tail |
+| OPA | Direct OPA health | Hub policy health summary; Operations Docker runtime | Allowlisted 30-line tail |
+| Hub database (under Hub API) | Hub-owned SQLite diagnostic | Hub | Not supported |
 | Operations database (under Operations) | Operations-owned SQLite diagnostic | Operations | Not supported |
 
 When a worker or SQLite database is unhealthy, health is `degraded` or
@@ -296,7 +296,7 @@ continues to affect overall Hub availability. `nginx_local` records Nginx's
 independent local health and drives the Nginx service state and its
 component-availability calculation. Nginx serves
 `GET /api/v1/nginx/health` directly with a JSON `200`; the existing `/health`
-endpoint still proxies to Hub-bootstrap. The Docker healthcheck uses the local
+endpoint still proxies to Hub. The Docker healthcheck uses the local
 endpoint so a Hub API restart does not mark the Nginx container unhealthy.
 Existing `nginx_local` continuity is preserved because that component key is
 unchanged. Historical Operations rows whose `nginx` key represented the
@@ -460,7 +460,7 @@ Passwords, bearer tokens, private keys, and sensitive configuration values are
 not logged. Probe failures use short bounded reasons.
 
 Compose retains the project's Docker `json-file` rotation settings for the
-container logs used by Operations. Hub-bootstrap does not mount Docker socket.
+container logs used by Operations. Hub does not mount Docker socket.
 The Hub component container-logs endpoint is retired; Operations owns the
 allowlisted container log tails. Firmware Builder build status and complete
 build logs continue through its dedicated API and are not part of Operations
@@ -580,7 +580,7 @@ not report Operations availability or event history.
   investigation item; no startup behavior or monitoring algorithms were
   changed in response.
 - Hub database details and supplementary service diagnostics depend on
-  authenticated Hub-bootstrap APIs. If Hub-bootstrap is unavailable, those
+  authenticated Hub APIs. If Hub is unavailable, those
   details are unavailable; direct Operations probes and Docker runtime reads
   continue.
 - Operations has direct Docker socket access, which is not suitable as a final
@@ -613,7 +613,7 @@ the Hub dependencies and Operations profile:
 set -a
 . ./.env
 set +a
-docker compose --profile operations up -d --build hub-bootstrap nginx opa operations dbmap-web mosquitto
+docker compose --profile operations up -d --build hub nginx opa operations web mosquitto
 docker compose --profile operations ps
 curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/status
 curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/services/hub-api/details
@@ -639,7 +639,7 @@ restart-detection check (this interrupts the Hub API briefly), restart the Hub
 and wait at least one Core polling interval:
 
 ```bash
-docker compose --profile operations restart hub-bootstrap
+docker compose --profile operations restart hub
 sleep 70
 curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/services/nginx/details
 curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" "https://hub.local:8443/api/v1/operations/events?page_size=50"
@@ -648,16 +648,16 @@ curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TO
 Nginx Details report its direct local health separately from
 `hub_api_via_nginx`; Hub API restart state must not be used as Nginx-local
 availability. To verify the separation across a complete polling cycle, during
-a planned local maintenance window, stop Hub-bootstrap for at least 70 seconds,
-request Nginx Details while it is stopped, then start Hub-bootstrap again. This
+a planned local maintenance window, stop Hub for at least 70 seconds,
+request Nginx Details while it is stopped, then start Hub again. This
 temporarily makes the Hub API unavailable; Nginx-local health should remain
 healthy while `hub_api_via_nginx` is unavailable:
 
 ```bash
-docker compose --profile operations stop hub-bootstrap
+docker compose --profile operations stop hub
 sleep 70
 curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/services/nginx/details
-docker compose --profile operations start hub-bootstrap
+docker compose --profile operations start hub
 ```
 
 Inspect a node's Device Monitor summary through
@@ -669,7 +669,7 @@ For Operations-disabled verification:
 
 ```bash
 docker compose --profile operations stop operations
-COMPOSE_PROFILES= docker compose up -d --build hub-bootstrap nginx opa dbmap-web mosquitto
+COMPOSE_PROFILES= docker compose up -d --build hub nginx opa web mosquitto
 COMPOSE_PROFILES= docker compose ps
 curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/hub/status
 curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/nodes

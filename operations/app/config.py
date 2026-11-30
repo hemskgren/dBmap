@@ -24,13 +24,13 @@ class Settings(BaseSettings):
     opa_ca_file: str = "/certs/ca.crt"
     opa_timeout_s: float = 2.0
 
-    hub_api_host: str = "hub-bootstrap"
+    hub_api_host: str = "hub"
     hub_api_port: int = 8443
     public_base_path: str = ""
     nginx_probe_host: str = "nginx"
     nginx_probe_port: int = 8443
     nginx_probe_name: str = "hub.local"
-    web_probe_host: str = "dbmap-web"
+    web_probe_host: str = "web"
     web_probe_port: int = 443
     opa_host: str = "opa"
     opa_port: int = 8181

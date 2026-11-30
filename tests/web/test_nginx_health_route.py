@@ -13,4 +13,4 @@ def test_nginx_local_health_is_direct_and_keeps_existing_health_proxy() -> None:
     local_location = TEMPLATE[local_location_start:legacy_health]
     assert "return 200 '{\"status\":\"ok\",\"service\":\"nginx\"}'" in local_location
     assert "proxy_pass" not in local_location
-    assert "proxy_pass https://$hub_bootstrap_upstream$health_uri;" in TEMPLATE
+    assert "proxy_pass https://$hub_upstream$health_uri;" in TEMPLATE

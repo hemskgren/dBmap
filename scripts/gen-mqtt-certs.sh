@@ -123,8 +123,8 @@ append_san NGINX_SAN "$PUBLIC_HUB_HOST"
 append_san NGINX_SAN "$LOCAL_MQTT_HOST"
 issue_cert nginx nginx "$NGINX_SAN"
 
-# Internal Hub API. Nginx verifies DNS:hub-bootstrap; the health check uses localhost.
-issue_cert hub-bootstrap hub-bootstrap "DNS:hub-bootstrap,DNS:localhost"
+# Internal Hub API. Nginx verifies DNS:hub; the health check uses localhost.
+issue_cert hub-bootstrap hub "DNS:hub,DNS:localhost"
 
 # Broker. Internal clients use mosquitto; the entrypoint bootstrap uses 127.0.0.1.
 MOSQUITTO_SAN="DNS:mosquitto,IP:127.0.0.1,IP:${LAN_IP}"
@@ -132,7 +132,7 @@ append_san MOSQUITTO_SAN "$LOCAL_MQTT_HOST"
 append_san MOSQUITTO_SAN "$PUBLIC_MQTT_HOST"
 issue_cert mosquitto mosquitto "$MOSQUITTO_SAN"
 
-issue_cert dbmap-web web "DNS:dbmap-web" dbmap-web
+issue_cert dbmap-web web "DNS:web" web
 issue_cert opa opa "DNS:opa"
 issue_cert firmware-builder firmware-builder "DNS:firmware-builder"
 # Internal analysis API. Nginx verifies DNS:analysis; the health check uses localhost.
@@ -148,7 +148,7 @@ done
 
 chmod 600 "$CA_DIR/ca.key" \
   "$SHARED/nginx/certs/nginx.key" \
-  "$SHARED/hub-bootstrap/certs/hub-bootstrap.key" \
+  "$SHARED/hub-bootstrap/certs/hub.key" \
   "$SHARED/mosquitto/certs/mosquitto.key" \
   "$SHARED/dbmap-web/certs/web.key" \
   "$SHARED/opa/certs/opa.key" \

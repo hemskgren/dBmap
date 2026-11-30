@@ -12,7 +12,7 @@ infrastructure monitoring behavior is documented in [Operations](./operations.md
 > installations remove the allowlisted legacy tables during Hub schema
 > initialization after the Device Monitor checkpoint handoff; only the legacy
 > checkpoint table can remain temporarily if continuity is not yet verified.
-> Device Monitor remains active in `hub-bootstrap` and does not depend on
+> Device Monitor remains active in `hub` and does not depend on
 > Operations. See
 > [Operations](./operations.md).
 
@@ -42,7 +42,7 @@ The checkpoint table may be retained temporarily if the Device Monitor
 continuity handoff cannot yet be verified.
 
 Before cutover, every `DBMAP_HUB_MONITOR_INTERVAL_S` seconds (default **60**),
-a background thread inside `hub-bootstrap` ran a monitor cycle that:
+a background thread inside `hub` ran a monitor cycle that:
 
 1. Probes API/database, Nginx, Web, MQTT, and OPA.
 2. Optionally reads Docker runtime diagnostics for monitored Compose services (not Firmware Builder).
@@ -55,7 +55,7 @@ The background cycle persists samples and events. Status requests calculate the 
 
 **Attribution compatibility:** sparse-era samples hold state until the next sample (including a pre-window carry-in sample so a stable state can cover a window with no interior samples). Legacy dense samples (no `sample_mode`) keep interval confirmation for long inter-sample gaps so historical Hub-down periods stay unobserved without rewriting rows. Older samples may still contain a `docker` blob in `components_json`; readers must tolerate its presence or absence.
 
-The monitor runs inside the existing `hub-bootstrap` container. It does not add containers, databases, or external services.
+The monitor runs inside the existing `hub` container. It does not add containers, databases, or external services.
 
 ### Component probes
 
@@ -64,7 +64,7 @@ The monitor runs inside the existing `hub-bootstrap` container. It does not add 
 | API | Monitor process is running the cycle | Core | Being able to run the check is the signal |
 | Database | `SELECT 1` against the Hub SQLite database | Reachability | Failure marks database unhealthy |
 | Nginx | HTTPS `GET` of the public `/health` path through the Nginx service | Reachability | Uses the configured public base path |
-| Web | HTTPS `GET https://dbmap-web/health` | Reachability / Web availability | Application health, not merely container state |
+| Web | HTTPS `GET https://web/health` | Reachability / Web availability | Application health, not merely container state |
 | MQTT | Hub TLS session `is_connected()`; `$SYS` metrics are contextual | Core (device communication) | MQTT down does not block the API after startup |
 | OPA | `GET /health?plugins=true` over HTTPS | Auxiliary | Used for degraded vs healthy; does not mark Core Hub unavailable |
 
@@ -251,7 +251,7 @@ Online means `last_seen_at` is within `DBMAP_DEVICE_ONLINE_WINDOW_S` (default **
 
 ### D0 — Hub-observed availability
 
-Device Monitor runs every 30 seconds by default on its own background thread in `hub-bootstrap`. Its schedule and persistent checkpoint are independent of Operations. Device checks sample connectivity from reported state; they do not run infrastructure probes, depend on Operations, or update Operations continuity.
+Device Monitor runs every 30 seconds by default on its own background thread in `hub`. Its schedule and persistent checkpoint are independent of Operations. Device checks sample connectivity from reported state; they do not run infrastructure probes, depend on Operations, or update Operations continuity.
 
 Each Device Monitor check:
 

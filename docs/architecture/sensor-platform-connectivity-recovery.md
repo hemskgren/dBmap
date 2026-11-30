@@ -579,7 +579,7 @@ UART disconnect detail exists (`reason`, `failures`, `armed`, `in_flight`, `neti
 
 ### F12. Hub `heartbeat_overdue` is a database row, not a container log line
 
-`_record_event` in `device_monitor.py` inserts `DeviceMonitorEvent` and does not log each transition. The legacy `hub_monitor.py` implementation has been removed. Absence of a matching `hub-bootstrap` log line does not show that the Hub ignored the device; the Device Monitor event is the record. Broker logs are a separate file (`mosquitto_log_path`) and are not evidence of whether Hub persisted that event.
+`_record_event` in `device_monitor.py` inserts `DeviceMonitorEvent` and does not log each transition. The legacy `hub_monitor.py` implementation has been removed. Absence of a matching `hub` log line does not show that the Hub ignored the device; the Device Monitor event is the record. Broker logs are a separate file (`mosquitto_log_path`) and are not evidence of whether Hub persisted that event.
 
 Identical timestamps across devices are also what this code does. `sample_devices` uses one `observed_at` for the whole cycle. Two nodes that cross the 90 s window between polls share that stamp even when their last keepalives differed.
 
@@ -610,7 +610,7 @@ These are not established for the two devices. Do not treat them as the same fau
 
 - `heartbeat_overdue` / "no keepalive within 90s online window" is produced by `device_monitor._emit_transition` when a sample moves `available` → `unavailable`.
 - The stamp `2026-11-16 16:32:30 CET` is the monitor sample time, not a measured device-side failure time. Two devices in one cycle share it.
-- No `hub-bootstrap` log line is required for that event to exist (F12).
+- No `hub` log line is required for that event to exist (F12).
 
 **Hypothesis A — false healthy session (fits a quiet console)**
 
@@ -773,7 +773,7 @@ Add these `diag` fields on health/keepalive. Include them even when zero so a mi
 
 Existing counters (`wifi_disconnects`, `mqtt_connect_failures`, …) stay. Hub `device_diag.py` stores the diag object and already ignores unknown keys for health scoring. New fields ride along in `last_diag_json` without a new Hub event type. That is enough for a post-mortem after the device speaks again.
 
-The Hub still cannot see a silent device's stage **during** the outage. `heartbeat_overdue` remains the live signal. It means "no hello/health/keepalive/status inside the window". It does not mean "device powered off", "Wi-Fi down", or "MQTT task wedged". After this change, the next keepalive distinguishes those. Optional later Hub work, not part of the firmware fix: log one `hub-bootstrap` warning when recording `heartbeat_overdue`, so container logs and the UI event match. That would be a Hub logging change, not a new event type.
+The Hub still cannot see a silent device's stage **during** the outage. `heartbeat_overdue` remains the live signal. It means "no hello/health/keepalive/status inside the window". It does not mean "device powered off", "Wi-Fi down", or "MQTT task wedged". After this change, the next keepalive distinguishes those. Optional later Hub work, not part of the firmware fix: log one `hub` warning when recording `heartbeat_overdue`, so container logs and the UI event match. That would be a Hub logging change, not a new event type.
 
 Intentionally offline versus stuck: the firmware has no supported "stay offline" mode after provisioning. Unprovisioned devices reboot through the USB window and never hold a quiet MQTT session. A provisioned device that stops progress is stuck or out of range. The Hub cannot tell those apart until the device reports `wifi_link=down` with `recovery_stage` advancing, or never returns. `recovery_suppressed` on the next session means retries continued and the reboot budget was spent.
 

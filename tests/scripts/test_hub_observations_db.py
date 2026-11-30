@@ -40,7 +40,7 @@ def test_compose_project_comes_from_this_checkout(monkeypatch, tmp_path) -> None
         return Result()
 
     monkeypatch.setattr(hub_observations_db.subprocess, "run", fake_run)
-    hub_observations_db._compose("ps", "-q", "hub-bootstrap", check=False)
+    hub_observations_db._compose("ps", "-q", "hub", check=False)
     assert captured["command"][:5] == [
         "docker",
         "compose",
