@@ -63,12 +63,13 @@ from app.pagination import (
 from app.security import (
     authenticate_password,
     create_session,
+    enrollment_identity,
     issue_hub_credential,
     resolve_session,
     revoke_session,
     token_digest,
 )
-from app.sp_security import record_peer_generation, security, track
+from app.sp_security import record_peer_generation, security, track, track_enrollment
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -585,7 +586,7 @@ def _require_hub(auth: str | None, hub_id: str, db: Session) -> LocalHub:
         or not hmac.compare_digest(token_hash, hub.api_token_hash)
     ):
         raise HTTPException(status_code=401, detail="invalid or revoked Local Hub credential")
-    track("peer", token_hash)
+    track_enrollment(hub)
     return hub
 
 
@@ -1017,6 +1018,7 @@ def enroll_local_hub(
     if db.get(LocalHub, body.hub_id):
         raise HTTPException(status_code=409, detail="Local Hub ID already enrolled")
     token, token_hash = issue_hub_credential()
+    credential_id, generation, epoch = enrollment_identity(body.hub_id, 1)
     hub = LocalHub(
         hub_id=body.hub_id,
         name=body.name.strip(),
@@ -1025,10 +1027,13 @@ def enroll_local_hub(
         mqtt_port=body.mqtt_port,
         mqtt_use_tls=int(body.mqtt_use_tls),
         api_token_hash=token_hash,
+        security_credential_id=credential_id,
+        security_generation=generation,
+        security_epoch=epoch,
     )
     db.add(hub)
     db.commit()
-    record_peer_generation(token_hash, principal.user_id, rotated=False)
+    record_peer_generation(hub, principal.user_id, rotated=False)
     return {**_hub_view(hub), "api_credential": token}
 
 
@@ -1043,8 +1048,14 @@ def rotate_hub_credential(
     if hub is None:
         raise HTTPException(status_code=404, detail="Local Hub not found")
     token, hub.api_token_hash = issue_hub_credential()
+    credential_id, generation, epoch = enrollment_identity(
+        hub.hub_id, (hub.security_generation or 0) + 1,
+    )
+    hub.security_credential_id = credential_id
+    hub.security_generation = generation
+    hub.security_epoch = epoch
     db.commit()
-    record_peer_generation(hub.api_token_hash, principal.user_id, rotated=True)
+    record_peer_generation(hub, principal.user_id, rotated=True)
     return {"hub_id": hub_id, "api_credential": token}
 
 

@@ -53,6 +53,7 @@ class ConfiguredCredential(BaseModel):
     purpose: str = Field(min_length=1, max_length=80)
     method: str = Field(min_length=1, max_length=40)
     direction: str
+    optional: bool = False
 
     @field_validator("id", "principal_id")
     @classmethod

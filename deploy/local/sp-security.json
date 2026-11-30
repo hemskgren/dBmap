@@ -24,6 +24,28 @@
       "purpose": "read-only",
       "method": "bearer",
       "direction": "inbound"
+    },
+    {
+      "id": "local.regional-inbound",
+      "principal_id": "regional-service",
+      "generation": 1,
+      "epoch": "regional-inbound-1",
+      "secret_env": "DBMAP_REGIONAL_TOKEN",
+      "purpose": "peer integration",
+      "method": "bearer",
+      "direction": "inbound",
+      "optional": true
+    },
+    {
+      "id": "local.regional-outbound",
+      "principal_id": "outbound-regional",
+      "generation": 1,
+      "epoch": "regional-outbound-1",
+      "secret_env": "DBMAP_REGIONAL_HUB_TOKEN",
+      "purpose": "peer synchronization",
+      "method": "bearer",
+      "direction": "outbound",
+      "optional": true
     }
   ],
   "bootstrap_principals": []

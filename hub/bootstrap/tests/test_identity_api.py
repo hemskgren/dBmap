@@ -542,6 +542,16 @@ def test_device_management_source_is_admin_only_and_preserves_owner(monkeypatch)
         assert updated[field] == original[field]
 
 
+def test_regional_token_collision_keeps_administrator_access(monkeypatch):
+    monkeypatch.setattr(settings, "regional_token", settings.admin_token)
+    client = TestClient(create_app())
+    headers = {"Authorization": f"Bearer {settings.admin_token}"}
+    assert client.get("/api/v1/session", headers=headers).json()["role"] == "admin"
+    integration = client.get("/api/v1/regional/integration", headers=headers)
+    assert integration.status_code == 200
+    assert integration.json()["principal"] == "local-admin"
+
+
 def test_regional_service_is_opt_in_and_cannot_use_admin_endpoints(monkeypatch):
     monkeypatch.setattr(settings, "regional_token", "")
     client = TestClient(create_app())
