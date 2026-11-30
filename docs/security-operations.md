@@ -102,7 +102,7 @@ Local, from the repository root:
 
 Use this when the current Local and Regional installations are disposable development state. Do not copy `bootstrap.db` or `regional.db`.
 
-1. Stop the Compose project you intend to replace. Remove its volumes (`bootstrap-data`, `mosquitto-data`, `firmware-catalog`, `firmware-artifacts`, `operations-data`, `analysis-data`, and the Regional `regional-data` and `regional-firmware` volumes). Leave `.env`, TLS, Rego, and the identity files unless you are also replacing those inputs.
+1. Stop the Compose project you intend to replace with `scripts/maintenance/reset-deployment.sh local --yes` and `scripts/maintenance/reset-deployment.sh regional --yes`. The current development projects are `dbmap` and `regional`. Do not set `COMPOSE_PROJECT_NAME` on those checkouts before this reset. The script removes `bootstrap-data`, `mosquitto-data`, `firmware-catalog`, `firmware-artifacts`, `operations-data`, `analysis-data`, and the Regional `regional-data` and `regional-firmware` volumes. It leaves `.env`, TLS, Rego, and the identity files in place.
 2. Start the projects again with the commands in the new-installation steps. DynSec, device rows, sessions, and enrolled Hubs are created again. They are not recovered from the deleted volumes.
 3. Provision devices and enroll the Local Hub again. Confirm Security bindings are `initialized`, then `established` after a container restart that does not change the secret.
 

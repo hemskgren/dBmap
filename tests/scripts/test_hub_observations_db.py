@@ -22,6 +22,44 @@ def test_prune_defaults_to_four_hours() -> None:
     assert args.older_than_hours == 4.0
 
 
+def test_compose_project_comes_from_this_checkout(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(hub_observations_db, "REPO_ROOT", tmp_path)
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "other-deployment")
+    (tmp_path / ".env").write_text(
+        "COMPOSE_PROJECT_NAME=dbmap-local-02\nDBMAP_ADMIN_TOKEN=secret\n",
+        encoding="utf-8",
+    )
+    assert hub_observations_db._compose_project_name() == "dbmap-local-02"
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        class Result:
+            stdout = ""
+            returncode = 0
+        return Result()
+
+    monkeypatch.setattr(hub_observations_db.subprocess, "run", fake_run)
+    hub_observations_db._compose("ps", "-q", "hub-bootstrap", check=False)
+    assert captured["command"][:5] == [
+        "docker",
+        "compose",
+        "--project-name",
+        "dbmap-local-02",
+        "--project-directory",
+    ]
+    assert "other-deployment" not in captured["command"]
+    assert "secret" not in captured["command"]
+
+
+def test_compose_project_defaults_to_checkout_directory(monkeypatch, tmp_path) -> None:
+    checkout = tmp_path / "dBmap"
+    checkout.mkdir()
+    monkeypatch.setattr(hub_observations_db, "REPO_ROOT", checkout)
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "dbmap-local-02")
+    assert hub_observations_db._compose_project_name() == "dbmap"
+
+
 def test_wipe_requires_yes() -> None:
     parser = hub_observations_db.build_parser()
     args = parser.parse_args(["wipe-device-data"])

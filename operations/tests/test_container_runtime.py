@@ -58,6 +58,23 @@ def test_inspect_runtime_filters_compose_project_and_returns_selected_metadata(
     assert "Config" not in result
 
 
+def test_missing_project_identity_does_not_select_another_installation(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "compose_project", " ")
+    monkeypatch.setattr(container_runtime.socket, "gethostname", lambda: "operations-host")
+    container_runtime._api_version = None
+
+    def fake_request(method: str, path: str) -> tuple[int, bytes]:
+        if path == "/version":
+            return 200, b'{"ApiVersion":"1.47"}'
+        if path == "/v1.47/containers/operations-host/json":
+            return 200, b'{"Config":{"Labels":{}}}'
+        raise AssertionError(path)
+
+    monkeypatch.setattr(container_runtime, "_request", fake_request)
+    with pytest.raises(container_runtime.ContainerRuntimeUnavailable, match="Compose project"):
+        container_runtime._project_name()
+
+
 def test_logs_are_scoped_to_allowlist_and_limited_to_thirty_lines(monkeypatch) -> None:
     monkeypatch.setattr(settings, "compose_project", "dbmap")
     container_runtime._api_version = None
