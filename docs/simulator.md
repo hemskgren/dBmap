@@ -607,7 +607,7 @@ uv run python scripts/hub_observations_db.py prune
 uv run python scripts/hub_observations_db.py prune --older-than-hours 1
 ```
 
-To wipe **all** Hub device data (including real `EAR-*` / `OUT-*` nodes), see [Local deployment — wipe device data](./local-deployment.md#wipe-hub-device-data-destructive).
+To wipe **all** Hub device data (including real `EAR-*` / `OUT-*` nodes) while keeping DynSec and the firmware catalog, see [Local deployment — wipe device data](./local-deployment.md#wipe-hub-device-data-destructive). Removing the whole Compose project, including the broker and catalog volumes, is [Reset one deployment](./local-deployment.md#reset-one-deployment). `shared/simulator/sim-ear-*.json` stays until you delete those files.
 
 Related: [Local deployment](./local-deployment.md) · [Protocol](./protocol.md)
 

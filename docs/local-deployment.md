@@ -115,7 +115,7 @@ Verified from the Compose file, certificate script, provisioning response, Secur
 - Operations lists containers with its own `com.docker.compose.project` label, or `DBMAP_COMPOSE_PROJECT` when that value is set. It does not select a project named `dbmap` as a fallback.
 - The firmware builder and `firmware-catalog` volume are in the same Compose project as the Hub whose Nginx proxies to `firmware-builder`.
 
-`scripts/hub_observations_db.py` reads `COMPOSE_PROJECT_NAME` from the selected checkout file and passes `--project-name`. An exported shell value does not redirect it.
+`scripts/hub_observations_db.py` and `scripts/maintenance/reset-deployment.sh` read `COMPOSE_PROJECT_NAME` from the selected checkout file and pass `--project-name`. An exported shell value does not redirect either command.
 
 The following block is an example of a second Local Hub that needs another published port. It is not the next installation of this checkout.
 
@@ -251,19 +251,38 @@ Regional weather (Open-Meteo) is Hub-owned and optional for ingest. Defaults use
 
 ## Wipe Hub device data (destructive)
 
-Rare local reset. **`wipe-device-data` is not simulator-only** — it removes **every** registered node (`EAR-*`, `OUT-*`, `SIM-EAR-*`) and related rows from the Hub SQLite DB.
+`wipe-device-data` removes device rows from the selected checkout's Hub database. It is not limited to `SIM-EAR-*`. It removes every registered node (`EAR-*`, `OUT-*`, and `SIM-EAR-*`) and the related rows.
 
 **Deletes:** observations, nodes, node credentials, installation metadata, desired/reported state, bootstrap tokens, registration/deployment rows, device ownership, device monitor/diag samples and events.
 
-**Keeps:** local users/tokens in `.env`, firmware catalog, TLS material, and Mosquitto DynSec (re-provision devices afterward). The device-data wipe does not manage legacy monitoring tables; the Hub schema-upgrade migration removes its allowlisted historical tables. The command uses this checkout's Compose project.
+**Keeps:** `.env`, TLS material, the firmware catalog volume, and Mosquitto DynSec. Devices must be provisioned again before they can connect. Simulator credential files `shared/simulator/sim-ear-*.json` are host files and are not deleted. Remove them when the nodes they name are gone, or the simulator will keep presenting credentials the Hub no longer has.
+
+The command reads this checkout's `COMPOSE_PROJECT_NAME` and passes that project to Compose. A `COMPOSE_PROJECT_NAME` value exported in the shell does not select a different checkout.
 
 ```bash
 uv run python scripts/hub_observations_db.py wipe-device-data --yes
-# If you used the Ear simulator:
 rm -f shared/simulator/sim-ear-*.json
 ```
 
-To clear **observations only** (keep nodes), use `clear` / `prune` — see [Ear simulator](./simulator.md#clear-observations-keep-sim-ears).
+To clear **observations only** (keep nodes and simulator files), use `clear` / `prune` — see [Ear simulator](./simulator.md#clear-observations-keep-sim-ears).
+
+To remove a whole Local or Regional Compose project, including its database, broker state, and firmware volumes, use [Reset one deployment](#reset-one-deployment). That is a different operation from `wipe-device-data`.
+
+## Reset one deployment
+
+`scripts/maintenance/reset-deployment.sh` stops one Compose project and removes its containers, networks, and named volumes. `local` selects this checkout. `regional` selects `regional/`. The project name is `COMPOSE_PROJECT_NAME` in that directory's `.env`, the directory name for Local when the variable is absent, or `regional` for Regional when it is absent. The script unsets a shell `COMPOSE_PROJECT_NAME` before calling Compose and passes `--project-name`.
+
+Local removal includes the `analysis`, `operations`, and `firmware-build` profiles, so `operations-data` and `firmware-artifacts` are removed even when `.env` enables only `analysis`. Regional removal removes `regional-data` and `regional-firmware`.
+
+The script leaves `.env`, certificates, policy, identity files, and `shared/simulator/sim-ear-*.json` in place. After a Local reset, delete the simulator files before creating new `SIM-EAR-*` nodes.
+
+```bash
+scripts/maintenance/reset-deployment.sh local
+scripts/maintenance/reset-deployment.sh local --yes
+scripts/maintenance/reset-deployment.sh regional --yes
+```
+
+Without `--yes` the script prints the project and does not change Docker. Do not set `COMPOSE_PROJECT_NAME` on the current `dbmap` or `regional` checkout until that project's volumes have been removed.
 
 ## Ear simulator
 

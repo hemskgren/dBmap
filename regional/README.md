@@ -310,7 +310,9 @@ independently when their Hub IDs differ. Connection IDs use lowercase
 letters, digits and separating hyphens. The token for each Hub must match that
 Hub's `DBMAP_REGIONAL_TOKEN`. The Compose project defaults to `regional`;
 set `COMPOSE_PROJECT_NAME` before the first start when this checkout should
-use another project name. See [Local deployment](../docs/local-deployment.md#two-local-hubs-on-one-host). The API URL must be HTTPS with a certificate
+use another project name. Remove one project with
+`scripts/maintenance/reset-deployment.sh regional --yes` from the repository
+root. See [Local deployment](../docs/local-deployment.md#two-local-hubs-on-one-host). The API URL must be HTTPS with a certificate
 valid for the configured host. Regional uses its mounted CA by default
 and supports `REGIONAL_LOCAL_API_CA_FILE` and `REGIONAL_LOCAL_API_TIMEOUT_S`.
 An authenticated Regional administrator can verify a single enrolled Hub
