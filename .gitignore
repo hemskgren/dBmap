@@ -3,6 +3,10 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 *.egg-info/
+# Generated output for current and future Python packages under packages/.
+packages/**/build/
+packages/**/dist/
+packages/**/*.egg-info/
 .env
 .env.*
 !.env.example
