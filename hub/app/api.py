@@ -102,7 +102,7 @@ class Principal:
 
 @router.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": "hub-bootstrap"}
+    return {"status": "ok", "service": "hub"}
 
 
 def _authenticate(authorization: str | None) -> Principal:

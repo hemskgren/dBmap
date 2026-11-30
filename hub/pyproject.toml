@@ -1,7 +1,7 @@
 [project]
-name = "dbmap-hub-bootstrap"
+name = "dbmap-local-hub"
 version = "0.1.0"
-description = "dBmap hub-bootstrap: identity, provisioning, desired/reported state"
+description = "dBmap local hub: identity, provisioning, desired/reported state"
 requires-python = ">=3.11"
 dependencies = [
     "sp-security>=0.1,<0.2",
@@ -30,4 +30,4 @@ where = ["."]
 include = ["app*"]
 
 [tool.uv.sources]
-sp-security = { path = "../../packages/sp-security", editable = true }
+sp-security = { path = "../packages/sp-security", editable = true }

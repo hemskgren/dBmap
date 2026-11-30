@@ -27,11 +27,11 @@ Read path:
 
 | Stage | File / symbol | Role |
 | --- | --- | --- |
-| MQTT subscribe / route | `hub/bootstrap/app/mqtt_listener.py` — `_on_message`, `_ingest_observation` | Reject retained; parse topic Ear id; validate JSON |
-| Schema | `hub/bootstrap/app/schemas.py` — `ObservationBody`, `ObservationAcoustic`, nested L0/L1/classification | Strict hierarchical v1 |
-| Ingest / persist | `hub/bootstrap/app/service.py` — `ingest_observation` | Dedup + store full JSON blob |
-| ORM | `hub/bootstrap/app/models.py` — `Observation` | Columns: ids, times, **`payload_json` Text** (no per-feature columns) |
-| HTTP API | `hub/bootstrap/app/api.py` — `GET /api/v1/observations`, `…/count` | Returns `ObservationView` |
+| MQTT subscribe / route | `hub/app/mqtt_listener.py` — `_on_message`, `_ingest_observation` | Reject retained; parse topic Ear id; validate JSON |
+| Schema | `hub/app/schemas.py` — `ObservationBody`, `ObservationAcoustic`, nested L0/L1/classification | Strict hierarchical v1 |
+| Ingest / persist | `hub/app/service.py` — `ingest_observation` | Dedup + store full JSON blob |
+| ORM | `hub/app/models.py` — `Observation` | Columns: ids, times, **`payload_json` Text** (no per-feature columns) |
+| HTTP API | `hub/app/api.py` — `GET /api/v1/observations`, `…/count` | Returns `ObservationView` |
 | OpenAPI | Regenerated via `scripts/export-hub-openapi.py` → `docs/hub-api.openapi.yaml` | Mirrors Pydantic |
 
 ### Where `acoustic.classification` lives today
@@ -136,9 +136,9 @@ Analytics / scripts: any future Hub-side summarizer that reads dynamics must bra
 
 | File | Change |
 | --- | --- |
-| `hub/bootstrap/app/schemas.py` | Add `ObservationL2FeatureStats` (with `valid_count`), `ObservationL2Dynamics`; extend `ObservationAcoustic` with `dynamics: … \| None = None`; overflow/count validators |
-| `hub/bootstrap/tests/test_observation_l0.py` (and/or new `test_observation_l2_dynamics.py`) | Test matrix below |
-| `hub/bootstrap/tests/test_service.py` | Regression ingest round-trip with/without dynamics; classification+dynamics together |
+| `hub/app/schemas.py` | Add `ObservationL2FeatureStats` (with `valid_count`), `ObservationL2Dynamics`; extend `ObservationAcoustic` with `dynamics: … \| None = None`; overflow/count validators |
+| `hub/tests/test_observation_l0.py` (and/or new `test_observation_l2_dynamics.py`) | Test matrix below |
+| `hub/tests/test_service.py` | Regression ingest round-trip with/without dynamics; classification+dynamics together |
 | `docs/hub-api.openapi.yaml` | Regenerate via `scripts/export-hub-openapi.py` |
 | `docs/protocol.md` | Short note that `acoustic.dynamics` may be null/object (editorial; after Hub lands) — optional in same PR |
 

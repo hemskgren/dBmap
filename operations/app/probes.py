@@ -58,7 +58,7 @@ def probe_api() -> tuple[str, str | None]:
         settings.hub_api_host,
         settings.hub_api_port,
         "/health",
-        "hub-bootstrap",
+        "hub",
     )
     return state, reason
 
@@ -331,7 +331,7 @@ def probe_public_api() -> tuple[str, str | None]:
         if (
             isinstance(payload, dict)
             and payload.get("status") == "ok"
-            and payload.get("service") == "hub-bootstrap"
+            and payload.get("service") == "hub"
         ):
             return "ok", None
         return "offline", "Public API did not return Hub health JSON"

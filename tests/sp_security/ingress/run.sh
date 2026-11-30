@@ -24,7 +24,7 @@ for profile in ${SP_SECURITY_TEST_PROFILES:-local regional}; do
   if [ "$profile" = local ]; then
     hub_image=hub-bootstrap
     prior_image=dbmap-hub-bootstrap:latest
-    hub_alias=hub-bootstrap
+    hub_alias=hub
     proxy_image=dbmap-nginx
     template="$PWD/nginx/default.conf.template"
     port_env=(-e DBMAP_HTTPS_PORT=8443 -e DBMAP_PUBLIC_BASE_PATH=)

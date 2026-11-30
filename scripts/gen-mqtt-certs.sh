@@ -24,7 +24,7 @@ if [[ ! "$LAN_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
   exit 1
 fi
 
-SERVICES=(nginx hub-bootstrap mosquitto dbmap-web opa firmware-builder analysis operations)
+SERVICES=(nginx hub mosquitto web opa firmware-builder observations operations)
 
 mkdir -p "$TRUST_DIR" "$CA_DIR"
 for service in "${SERVICES[@]}"; do
@@ -115,6 +115,8 @@ issue_cert() {
     -CAserial "$CA_DIR/ca.srl" -CAcreateserial -out "$out_dir/${name}.crt" -days 825 -copy_extensions copy
   openssl x509 -in "$out_dir/${name}.crt" -noout -ext subjectAltName
   rm -f "$out_dir/${name}.csr"
+  chmod 644 "$out_dir/${name}.crt"
+  chmod 600 "$out_dir/${name}.key"
 }
 
 # External HTTPS. 127.0.0.1 is the in-container health check; hub.local is the mDNS name.
@@ -123,8 +125,8 @@ append_san NGINX_SAN "$PUBLIC_HUB_HOST"
 append_san NGINX_SAN "$LOCAL_MQTT_HOST"
 issue_cert nginx nginx "$NGINX_SAN"
 
-# Internal Hub API. Nginx verifies DNS:hub-bootstrap; the health check uses localhost.
-issue_cert hub-bootstrap hub-bootstrap "DNS:hub-bootstrap,DNS:localhost"
+# Internal Hub API. Nginx verifies DNS:hub; the health check uses localhost.
+issue_cert hub hub "DNS:hub,DNS:localhost"
 
 # Broker. Internal clients use mosquitto; the entrypoint bootstrap uses 127.0.0.1.
 MOSQUITTO_SAN="DNS:mosquitto,IP:127.0.0.1,IP:${LAN_IP}"
@@ -132,11 +134,11 @@ append_san MOSQUITTO_SAN "$LOCAL_MQTT_HOST"
 append_san MOSQUITTO_SAN "$PUBLIC_MQTT_HOST"
 issue_cert mosquitto mosquitto "$MOSQUITTO_SAN"
 
-issue_cert dbmap-web web "DNS:dbmap-web" dbmap-web
+issue_cert web web "DNS:web"
 issue_cert opa opa "DNS:opa"
 issue_cert firmware-builder firmware-builder "DNS:firmware-builder"
-# Internal analysis API. Nginx verifies DNS:analysis; the health check uses localhost.
-issue_cert analysis analysis "DNS:analysis,DNS:localhost"
+# Internal observations service. Nginx verifies DNS:observations; the health check uses localhost.
+issue_cert observations observations "DNS:observations,DNS:localhost"
 issue_cert operations operations "DNS:operations,DNS:localhost"
 
 # Copy public CA into each service certs dir so Compose can use a single read-only
@@ -148,12 +150,13 @@ done
 
 chmod 600 "$CA_DIR/ca.key" \
   "$SHARED/nginx/certs/nginx.key" \
-  "$SHARED/hub-bootstrap/certs/hub-bootstrap.key" \
+  "$SHARED/hub/certs/hub.key" \
   "$SHARED/mosquitto/certs/mosquitto.key" \
-  "$SHARED/dbmap-web/certs/web.key" \
+  "$SHARED/web/certs/web.key" \
   "$SHARED/opa/certs/opa.key" \
   "$SHARED/firmware-builder/certs/firmware-builder.key" \
-  "$SHARED/analysis/certs/analysis.key"
+  "$SHARED/observations/certs/observations.key" \
+  "$SHARED/operations/certs/operations.key"
 chmod 644 "$TRUST_DIR/ca.crt"
 
 echo "Wrote dBmap TLS material under $SHARED"

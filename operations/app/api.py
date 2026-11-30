@@ -305,8 +305,8 @@ def service_details(service: str) -> dict:
             "service": "Hub database",
             "instance": "database",
             "status": status,
-            "source": "hub-bootstrap database diagnostic endpoint",
-            "hub_diagnostics_source": "hub-bootstrap",
+            "source": "hub database diagnostic endpoint",
+            "hub_diagnostics_source": "hub",
         }
         if diagnostics is not None:
             result["hub_diagnostics"] = diagnostics
@@ -375,7 +375,7 @@ def service_details(service: str) -> dict:
     hub_component = hub_components.get(service)
     if hub_component:
         diagnostics, error = probes.hub_component_details(hub_component)
-        result["hub_diagnostics_source"] = "hub-bootstrap"
+        result["hub_diagnostics_source"] = "hub"
         if diagnostics is not None:
             result["hub_diagnostics"] = diagnostics
         else:
@@ -394,7 +394,7 @@ def service_details(service: str) -> dict:
         }
     if service == "hub-api":
         diagnostics, error = probes.hub_component_details("database")
-        result["database_source"] = "hub-bootstrap"
+        result["database_source"] = "hub"
         result["database"] = diagnostics or {
             "service": "Hub database",
             "status": "unavailable",

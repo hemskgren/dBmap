@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-SCRIPT_PATH = Path(__file__).resolve().parents[3] / "scripts" / "hub_firmware.py"
+SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "hub_firmware.py"
 sys.path.insert(0, str(SCRIPT_PATH.parent))
 SCRIPT_SPEC = importlib.util.spec_from_file_location("hub_firmware", SCRIPT_PATH)
 assert SCRIPT_SPEC is not None and SCRIPT_SPEC.loader is not None

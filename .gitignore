@@ -34,7 +34,7 @@ shared/results/ear-tests/**
 !shared/results/ear-tests/.gitkeep
 
 
-hub/bootstrap/data/
+hub/data/
 firmware/**/build/
 firmware/**/.gate-builds/
 firmware/**/sdkconfig

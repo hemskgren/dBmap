@@ -100,14 +100,14 @@ def _compose(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]
 
 
 def _hub_bootstrap_running() -> bool:
-    result = _compose("ps", "-q", "hub-bootstrap", check=False)
+    result = _compose("ps", "-q", "hub", check=False)
     return bool(result.stdout.strip())
 
 
 def _run_python_in_hub(code: str, *, require_stopped: bool = False) -> str:
     if require_stopped and _hub_bootstrap_running():
         raise RuntimeError(
-            "hub-bootstrap is still running; stop it before wipe-device-data"
+            "hub is still running; stop it before wipe-device-data"
         )
     project = [
         "docker",
@@ -118,7 +118,7 @@ def _run_python_in_hub(code: str, *, require_stopped: bool = False) -> str:
         str(REPO_ROOT),
     ]
     if _hub_bootstrap_running():
-        command = [*project, "exec", "-T", "hub-bootstrap", "python", "-c", code]
+        command = [*project, "exec", "-T", "hub", "python", "-c", code]
     else:
         command = [
             *project,
@@ -127,7 +127,7 @@ def _run_python_in_hub(code: str, *, require_stopped: bool = False) -> str:
             "--no-deps",
             "--entrypoint",
             "python",
-            "hub-bootstrap",
+            "hub",
             "-c",
             code,
         ]
@@ -288,11 +288,11 @@ counts = {{table: db.execute(f"SELECT COUNT(*) FROM {{table}}").fetchone()[0] fo
 db.close()
 print(json.dumps(counts))
 """
-    _compose("stop", "hub-bootstrap")
+    _compose("stop", "hub")
     try:
         counts = json.loads(_run_python_in_hub(code, require_stopped=True))
     finally:
-        _compose("up", "-d", "hub-bootstrap")
+        _compose("up", "-d", "hub")
     return counts
 
 

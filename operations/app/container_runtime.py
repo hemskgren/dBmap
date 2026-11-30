@@ -17,8 +17,8 @@ LOG_TAIL_LINES = 30
 MAX_RESPONSE_BYTES = 1_000_000
 _TARGETS = {
     "nginx": ("Nginx", "nginx"),
-    "web": ("Web", "dbmap-web"),
-    "hub-api": ("Hub API", "hub-bootstrap"),
+    "web": ("Web", "web"),
+    "hub-api": ("Hub API", "hub"),
     "opa": ("Policy engine", "opa"),
     "mqtt": ("MQTT broker", "mosquitto"),
     "operations": ("Operations", "operations"),

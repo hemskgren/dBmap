@@ -85,7 +85,7 @@ Reply on the **Q-** items in section 4. These are conflicts, not missing code.
 | Step 4 is a JSON placeholder vs real builder/catalog | S4 §Step 4 vs S6 Step 4 | Catalog + optional builder + browser flash exist; Devices tab still shows a leftover “build handoff preview (not implemented)” |
 | Browser must not send Wi-Fi to Hub vs provision via Hub | S4 Wi-Fi secrets vs S6 Step 6 | Wi-Fi stays in the browser; USB write to NVS; Hub never stores the password — this is the intended split |
 | Deployment success = NVS write vs Hub-verified connection | S5 §7, S6 Step 6 vs current UI copy | UI **skips** Hub online check after NVS (`web/index.html` registration provision step) |
-| Separate hub-ingest / hub-event / hub-rules services | S1 §§23–27 vs README “not in this slice” | Single `hub-bootstrap` process; service *boundaries* are not separate containers |
+| Separate hub-ingest / hub-event / hub-rules services | S1 §§23–27 vs README “not in this slice” | Single `hub` process; service *boundaries* are not separate containers |
 | OPA vs “do not introduce OPA” | S3 §7 vs current `policy/` | OPA is already in the stack; keep it |
 | GitHub OAuth for ordinary users | S2 §5, S3 §§3–5 vs current tokens | Tables exist; no OAuth routes; local admin path works offline |
 
@@ -113,7 +113,7 @@ Should admins send `RELAY_1_ON` / `OFF` from the device-detail page through the 
 
 **Reply:** `Q-02 do` (user note: already present uncommitted in this branch)
 
-**This branch:** **do** (Hub API implemented in working tree via `POST /api/v1/nodes/{node_id}/commands` in `hub/bootstrap/app/api.py`, `service.py`, `schemas.py`, `mqtt_listener.py`; UI integration tracked in P-07).
+**This branch:** **do** (Hub API implemented in working tree via `POST /api/v1/nodes/{node_id}/commands` in `hub/app/api.py`, `service.py`, `schemas.py`, `mqtt_listener.py`; UI integration tracked in P-07).
 
 ---
 
@@ -175,7 +175,7 @@ Output is push-capable; sensor nodes were specified as pull. Mixing those models
 
 **Reply:** `Q-08 do` / `skip` / `later` / `question:`
 
-**This branch:** **skip** (keep one `hub-bootstrap`; clear module boundaries are enough until load requires a split).
+**This branch:** **skip** (keep one `hub`; clear module boundaries are enough until load requires a split).
 
 ---
 
@@ -242,9 +242,9 @@ Documentation that no longer matches the repo is a platform bug: it sends you do
 
 #### P-06 — Admin Hub API to publish Output commands
 
-**Status:** implemented in working tree (uncommitted in `hub/bootstrap/app/`)  
+**Status:** implemented in working tree (uncommitted in `hub/app/`)  
 **Sources:** S1 §21, §28; `docs/protocol.md` L164–204  
-**Code:** Hub MQTT client publish helper (`publish_json`) + `POST /api/v1/nodes/{id}/commands` in `hub/bootstrap/app/api.py`, `service.py`, `schemas.py`, `mqtt_listener.py`  
+**Code:** Hub MQTT client publish helper (`publish_json`) + `POST /api/v1/nodes/{id}/commands` in `hub/app/api.py`, `service.py`, `schemas.py`, `mqtt_listener.py`  
 **Ask:** `POST /api/v1/nodes/{id}/commands` admin-only, Output + `lifecycle=active`, no retain, no secrets in logs.  
 **This branch:** **do** (API code added uncommitted; UI in P-07)  
 **Reply:** `P-06 do` (via Q-02)
@@ -330,7 +330,7 @@ Documentation that no longer matches the repo is a platform bug: it sends you do
 **Status:** implemented — command, ack, and hello carry `protocol_version: 1`  
 **Sources:** `docs/protocol.md` L13–18, L158–166, L169–211  
 **Code:**
-- Web → device command: the device-detail Test Output body in `web/index.html` sends `protocol_version: 1` and `message_type: "output-test"`. Hub `OutputCommandBody` (`hub/bootstrap/app/schemas.py`) accepts only version 1, and `send_output_command` (`hub/bootstrap/app/service.py`) always publishes `protocol_version` on `esp-output/local/<node>/command`. `test_output_node_commands` checks that MQTT payload.
+- Web → device command: the device-detail Test Output body in `web/index.html` sends `protocol_version: 1` and `message_type: "output-test"`. Hub `OutputCommandBody` (`hub/app/schemas.py`) accepts only version 1, and `send_output_command` (`hub/app/service.py`) always publishes `protocol_version` on `esp-output/local/<node>/command`. `test_output_node_commands` checks that MQTT payload.
 - Firmware ack: `firmware/esp-output/main/output_command.c` adds `protocol_version: 1` to every ack and publishes that same JSON on `ack` and `status`. `message_type` is copied when the command included one. A command that omits `protocol_version`, or includes any value other than the number 1, is logged and ignored, with no GPIO change and no ack.
 - Firmware hello/health/keepalive: `dbmap_publish_hello` / `dbmap_publish_health` in `firmware/components/node_common/health.c` include `protocol_version: 1` plus state fields (`node_id`, `firmware_version`, `hardware_revision`, `config_version`, `calibration_version`, `classifier_version`, `uptime_s`, optional `wifi_rssi_dbm`). Health/keepalive may also attach an optional RAM-only `diag` object (D1). The Hub stores reported JSON either way (`apply_reported`).
 

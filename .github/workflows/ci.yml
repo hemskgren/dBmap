@@ -46,7 +46,7 @@ jobs:
               - '.github/workflows/ci.yml'
             contract:
               - 'firmware/**'
-              - 'hub/bootstrap/**'
+              - 'hub/**'
               - '.github/workflows/ci.yml'
 
   firmware-fast-gate:
@@ -114,7 +114,7 @@ jobs:
 
       - name: Exercise the same installed wheel in the two Hub applications
         run: |
-          for profile in hub/bootstrap regional/hub; do
+          for profile in hub regional/hub; do
             profile_env=$(mktemp -d "$RUNNER_TEMP/sp-hub.XXXXXX")
             uv venv --python 3.14 "$profile_env/venv"
             uv pip install --no-sources --python "$profile_env/venv/bin/python" \
@@ -131,7 +131,7 @@ jobs:
           mkdir -p "$artifact_context/sp-security/wheels" "$artifact_context/sp-security-web/src"
           cp "$RUNNER_TEMP"/sp-artifacts/*.whl "$artifact_context/sp-security/wheels/"
           cp "$RUNNER_TEMP/sp-artifacts/security.js" "$artifact_context/sp-security-web/src/"
-          for profile in hub/bootstrap regional/hub web regional/web; do
+          for profile in hub regional/hub web regional/web; do
             tag="sp-security-check:${profile//\//-}"
             docker buildx build --load --tag "$tag" --build-context "sp_packages=$artifact_context" "$profile"
           done

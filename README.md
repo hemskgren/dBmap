@@ -39,9 +39,9 @@ See the [Regional Hub README](regional/README.md) for deployment and scope.
 ## Repository layout
 
 ```text
-hub/bootstrap          Hub API, device management, Observation ingest, Device Monitor
+hub          Hub API, device management, Observation ingest, Device Monitor
 operations/            Optional infrastructure monitoring and diagnostics API
-analysis/              Optional Analysis API and scratch persistence (profile `analysis`)
+observations/         Observations service and analysis scratch persistence
 mqtt                   Broker config and TLS
 nginx/                 HTTPS gateway and API routing
 web/                   Hub UI, including optional Operations views
@@ -55,7 +55,7 @@ AGENTS.md              Canonical AI agent working instructions
 compose.yaml           Local Hub stack
 ```
 
-Observation and Device APIs are part of `hub-bootstrap`; Event/Track findings
+Observation and Device APIs are part of `hub`; Event/Track findings
 are derived by `scripts/hub_event_track.py`, not persisted as Hub entities.
 Analysis and Operations are optional Compose-profile services. Standalone
 Observation and Devices containers are planned extractions and are not present
@@ -90,15 +90,15 @@ uv sync --group dev
 uv run ruff check
 ```
 
-From `hub/bootstrap`:
+From `hub`:
 
 ```bash
 uv sync --extra dev
 uv run ruff check app
-uv run pytest tests ../../tests
+uv run pytest tests ../tests
 ```
 
-From `analysis`:
+From `observations`:
 
 ```bash
 uv sync --extra dev

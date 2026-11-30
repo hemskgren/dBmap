@@ -890,7 +890,7 @@ run_observation_publish_contract() {
   section "Firmware-to-Hub observation publish contract"
   local repo_root hub ear_obs ear_ae ear_ac ear_ce ear_ap ear_se plat_obs plat_audio nc
   repo_root="$(cd "${FIRMWARE_ROOT}/.." && pwd)"
-  hub="${repo_root}/hub/bootstrap"
+  hub="${repo_root}/hub"
   ear_obs="${FIRMWARE_ROOT}/products/dbmap/ear/ear_observation"
   ear_ae="${FIRMWARE_ROOT}/products/dbmap/ear/audio_engine"
   ear_ac="${FIRMWARE_ROOT}/products/dbmap/ear/ear_acoustic"

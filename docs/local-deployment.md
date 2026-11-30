@@ -33,7 +33,7 @@ Hardware in this repo today: ESP32-based Ear and Output firmware (shared `node_c
 
 | Area | Working | To do |
 | --- | --- | --- |
-| Hub stack | Compose: Mosquitto TLS, Nginx HTTPS, Hub API, web UI, OPA, SQLite; optional Operations and Analysis services | Regional Hub, planned maintenance windows |
+| Hub stack | Compose: Mosquitto TLS, Nginx HTTPS, Hub API, web UI, OPA, observations, SQLite; optional Operations | Regional Hub, planned maintenance windows |
 | Security | Per-device MQTT logins, local CA, bearer admin/viewer tokens, optional host fail2ban | Device flash encryption / secure boot, mTLS, automated cert rotation |
 | Ear | Wi-Fi, provision, MQTT hello/health/keepalive, mic path / reported levels, Hub observation ingest | On-device DSP/classification product path, cross-Ear event/track engine |
 | Output | Provision, MQTT, relay on/off timed, HTTPS/file audio play/stop, Hub command API | Hub “rules” that choose Outputs by map area automatically; richer media library UX |
@@ -65,12 +65,11 @@ DBMAP_LOCAL_MQTT_HOST=hub.local
 DBMAP_LOCAL_MQTT_PORT=8883
 DBMAP_PUBLIC_HUB_URL=
 DBMAP_PUBLIC_HUB_HOST=
-COMPOSE_PROFILES=analysis
 ```
 
-Generate each secret with `openssl rand -hex 32`. Keep admin and viewer tokens different. `chmod 600 .env`. For a minimal Hub, omit `COMPOSE_PROFILES` or leave it empty. Profiles are comma-separated — for example `analysis,firmware-build` when you also want the on-Hub ESP-IDF builder.
+Generate each secret with `openssl rand -hex 32`. Keep admin and viewer tokens different. `chmod 600 .env`. Observations starts with the default Compose project. `COMPOSE_PROFILES` is only for the optional services, comma-separated — for example `firmware-build` when you also want the on-Hub ESP-IDF builder. An existing `.env` that still sets `COMPOSE_PROFILES=analysis` or `COMPOSE_PROFILES=observations` does not control this service; clear that value, or leave only `operations` and `firmware-build`.
 
-`DBMAP_HUB_ID` is the Hub id shown in the UI (default `local-01`). Change it in `.env` and recreate `hub-bootstrap` if you run several Hubs later.
+`DBMAP_HUB_ID` is the Hub id shown in the UI (default `local-01`). Change it in `.env` and recreate `hub` if you run several Hubs later.
 
 ### If `.env` does not exist
 
@@ -88,13 +87,13 @@ set +a
 docker compose up --build -d
 ```
 
-Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key only on the host). Each Compose service gets its own leaf under `shared/<service>/certs/`. Nginx publishes HTTPS on `DBMAP_HTTPS_PORT` (default `8443`); Mosquitto publishes `DBMAP_MQTT_PUBLISH_PORT` (default `8883`) on `DBMAP_LAN_IP` and keeps listening on `8883` inside the project network. Hub API, web, and OPA stay on the Compose network.
+Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key only on the host). Each Compose service gets its own leaf under `shared/<service>/certs/`. The directory name is the Compose service name: `hub`, `web`, `observations`, `nginx`, `mosquitto`, `opa`, `operations`, and `firmware-builder`. Nginx publishes HTTPS on `DBMAP_HTTPS_PORT` (default `8443`); Mosquitto publishes `DBMAP_MQTT_PUBLISH_PORT` (default `8883`) on `DBMAP_LAN_IP` and keeps listening on `8883` inside the project network. Hub API, web, and OPA stay on the Compose network.
 
 - Optional path prefix: `DBMAP_PUBLIC_BASE_PATH=/dbmap` (or empty for `/`).
 - OPA is HTTPS-only on a private network; policy lives in `policy/` and reloads on change. Policy unit tests: `sh scripts/test-policy.sh`.
-- Optional Analysis service: Compose profile `analysis`, enabled for normal development by `COMPOSE_PROFILES=analysis` in `.env`. Own SQLite volume and `/api/v1/analysis/*` routes via Nginx. Omit the profile for a minimal Hub; EAR ingest and Hub Observation APIs are unaffected. When the profile is off, analysis routes return JSON `503`.
-- Optional Operations service: Compose profile `operations`; it is the sole active owner of infrastructure monitoring and Docker runtime diagnostics. Start with `docker compose --profile operations up -d --build hub-bootstrap nginx opa operations dbmap-web mosquitto`. Operations requires OPA for authorization. If viewer requests receive `access denied by policy`, verify the mounted `policy/authz.rego` includes the `operations.*.read` actions and restart OPA with `docker compose restart opa`. Hub-bootstrap does not depend on Operations and does not mount the Docker socket.
-- Optional firmware builder: Compose profile `firmware-build` (not required for normal Hub use; heavy ESP-IDF image). Enable with `COMPOSE_PROFILES=analysis,firmware-build` or `docker compose --profile firmware-build up -d firmware-builder nginx`.
+- Observations service: part of the default Compose project. Own SQLite volume `observations-data` and the existing `/api/v1/analysis/*` routes via Nginx. EAR ingest and Hub Observation APIs stay on `hub`.
+- Optional Operations service: Compose profile `operations`; it is the sole active owner of infrastructure monitoring and Docker runtime diagnostics. Start with `docker compose --profile operations up -d --build hub nginx opa operations web mosquitto`. Operations requires OPA for authorization. If viewer requests receive `access denied by policy`, verify the mounted `policy/authz.rego` includes the `operations.*.read` actions and restart OPA with `docker compose restart opa`. Hub does not depend on Operations and does not mount the Docker socket.
+- Optional firmware builder: Compose profile `firmware-build` (not required for normal Hub use; heavy ESP-IDF image). Enable with `COMPOSE_PROFILES=firmware-build` or `docker compose --profile firmware-build up -d firmware-builder nginx`.
 - Trust `shared/trust/ca.crt` in browsers/OS clients that talk to the Hub; CLI tools use `--cacert shared/trust/ca.crt`.
 - Optional mDNS: `./scripts/publish-hub-mdns.sh "$DBMAP_LAN_IP"`.
 
@@ -102,13 +101,13 @@ Local vs external device call-home pairs come from `.env` (`DBMAP_LOCAL_*` / `DB
 
 ### Two Local Hubs on one host
 
-Each installation is its own Git checkout, `.env`, `shared/` certificates, and Compose project. Compose prefixes containers, networks, and volumes with the project name. Service DNS names stay `nginx`, `hub-bootstrap`, `mosquitto`, `dbmap-web`, `opa`, `analysis`, `operations`, and `firmware-builder`. `hub-bootstrap` keeps listening on container port `8443`. Mosquitto keeps listening on container port `8883`. Nginx listens on `DBMAP_HTTPS_PORT` both inside the project and on `DBMAP_LAN_IP`.
+Each installation is its own Git checkout, `.env`, `shared/` certificates, and Compose project. Compose prefixes containers, networks, and volumes with the project name. Service DNS names stay `nginx`, `hub`, `mosquitto`, `web`, `opa`, `observations`, `operations`, and `firmware-builder`. `hub` keeps listening on container port `8443`. Mosquitto keeps listening on container port `8883`. Nginx listens on `DBMAP_HTTPS_PORT` both inside the project and on `DBMAP_LAN_IP`.
 
 Verified from the Compose file, certificate script, provisioning response, Security config loader, and Operations container lookup:
 
 - `COMPOSE_PROJECT_NAME` in that checkout's `.env` selects the project. When it is absent, Local uses the directory name (`dBmap` becomes `dbmap`) and Regional uses `regional`.
 - `DBMAP_MQTT_PUBLISH_PORT` is the host port mapped to container port `8883`. Device provisioning does not read that variable. `POST /api/v1/provision` returns `DBMAP_LOCAL_MQTT_HOST` and `DBMAP_LOCAL_MQTT_PORT` for `mqtt_profile=local`, otherwise `DBMAP_PUBLIC_MQTT_HOST` and `DBMAP_PUBLIC_MQTT_PORT`. Those advertised ports have to be the published host port.
-- `scripts/gen-mqtt-certs.sh` always puts `DNS:hub.local`, `DNS:localhost`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the Nginx certificate, and `DNS:mosquitto`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the broker certificate. It adds `DBMAP_PUBLIC_HUB_HOST`, `DBMAP_LOCAL_MQTT_HOST`, and `DBMAP_PUBLIC_MQTT_HOST` only when those variables are set at generation time. A hostname that was not present then is not accepted by TLS. Operations probes Nginx as `hub.local` unless `DBMAP_NGINX_PROBE_NAME` is changed, and the generated certificate includes `hub.local`.
+- `scripts/gen-mqtt-certs.sh` always puts `DNS:hub.local`, `DNS:localhost`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the Nginx certificate, and `DNS:mosquitto`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the broker certificate. It adds `DBMAP_PUBLIC_HUB_HOST`, `DBMAP_LOCAL_MQTT_HOST`, and `DBMAP_PUBLIC_MQTT_HOST` only when those variables are set at generation time. A hostname that was not present then is not accepted by TLS. Operations probes Nginx as `hub.local` unless `DBMAP_NGINX_PROBE_NAME` is changed, and the generated certificate includes `hub.local`. Leaf certificates are `shared/web/certs/web.crt` (`DNS:web`), `shared/hub/certs/hub.crt` (`DNS:hub` and `DNS:localhost`), and `shared/observations/certs/observations.crt` (`DNS:observations` and `DNS:localhost`). Nginx verifies those names with `proxy_ssl_name`. The Web image name remains `dbmap-web:local`. The broker account remains `hub-bootstrap`. A second run reuses `shared/trust/ca.crt` and `shared/ca/ca.key` and reissues the leaf certificates. It does not create `shared/hub-bootstrap`, `shared/dbmap-web`, `shared/analysis`, or `shared/observation`.
 - The device call-home URL is `https://DBMAP_LOCAL_MQTT_HOST:DBMAP_HTTPS_PORT`. It is not taken from the browser address.
 - SP Security `domain` is only the `domain` field in the mounted JSON file. It is not copied from `DBMAP_HUB_ID`. `SP_SECURITY_SERVICE_ID` must match a participant `service` (`hub` or `regional`). A domain is stored in that service's own database.
 - Regional enrollment is `POST /api/v1/local-hubs` and rejects a repeated Hub ID. A later Regional call to that Local Hub reads `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN`, with the Hub ID uppercased and hyphens turned into underscores. The Hub ID must match `[a-z0-9]+(?:-[a-z0-9]+)*`. The token must be that Local Hub's `DBMAP_REGIONAL_TOKEN`. This is separate from the credential returned by enrollment. Regional verifies the Local certificate with the CA mounted at `/certs/ca.crt`.
@@ -153,6 +152,47 @@ These values are the intended configuration after the current `dbmap` and `regio
 | `REGIONAL_HTTP_PORT`, `REGIONAL_HTTPS_PORT` | Keep `80` and `443` |
 
 `se-sth-01` is already a valid Hub ID and Security domain. Changing `DBMAP_LOCAL_MQTT_HOST` or `DBMAP_PUBLIC_MQTT_HOST` to a new DNS name requires a new certificate. The current names `hub.local` and `dbmap.ddns.net` are already on the existing certificate and can stay with the retained ports. Regional callback variables for this Hub ID are `SE_STH_01_API_URL` and `SE_STH_01_API_TOKEN`.
+
+### Prepare the existing shared directories
+
+The current checkout still has leaf certificates in the previous directories. This repository change does not move or delete them, and it does not regenerate them.
+
+Compose now mounts:
+
+| Service | Host directory | Files loaded in the container |
+| --- | --- | --- |
+| `hub` | `shared/hub/certs` | `/certs/hub.crt`, `/certs/hub.key`, `/certs/ca.crt` |
+| `web` | `shared/web/certs` | `/certs/web.crt`, `/certs/web.key`, `/certs/ca.crt` |
+| `observations` | `shared/observations/certs` | `/certs/observations.crt`, `/certs/observations.key`, `/certs/ca.crt` |
+| `nginx` | `shared/nginx/certs` | `/certs/nginx.crt`, `/certs/nginx.key` |
+| `mosquitto` | `shared/mosquitto/certs` | broker certificate and CA |
+| `opa` | `shared/opa/certs` | `/certs/opa.crt`, `/certs/opa.key`, `/certs/ca.crt` |
+| `operations` | `shared/operations/certs` | `/certs/operations.crt`, `/certs/operations.key`, `/certs/ca.crt` |
+| `firmware-builder` | `shared/firmware-builder/certs` | builder certificate and CA |
+
+Before the next start:
+
+1. Leave `shared/trust/ca.crt`, `shared/ca/ca.key`, and `shared/ca/ca.srl` in place. Do not pass `--rotate-ca`.
+2. Record the CA fingerprint with `openssl x509 -in shared/trust/ca.crt -noout -fingerprint -sha256`.
+3. Load the existing environment and run the generator once:
+
+```bash
+set -a
+. ./.env
+set +a
+./scripts/gen-mqtt-certs.sh
+```
+
+4. Confirm the CA fingerprint is unchanged. The command reissues every service leaf, including Nginx and Mosquitto, and writes the new Hub, Web, and observations leaves into the directories in the table. It leaves the previous directories on disk.
+5. Start the stack only after those new files exist. Nginx checks `DNS:hub`, `DNS:web`, and `DNS:observations`.
+
+After that generation and a successful TLS check, these directories are unused and can be removed:
+
+- `shared/hub-bootstrap/`
+- `shared/dbmap-web/`
+- `shared/analysis/`
+
+They hold the previous leaf certificates and private keys. Removing them does not remove the CA. Leave them in place until the new leaves are verified.
 
 ### Security & Access
 
@@ -229,7 +269,7 @@ All `scripts/hub_*.py` tools read Hub address and `DBMAP_ADMIN_TOKEN` from `.env
 uv run python scripts/hub_summary.py list          # Hub overview / component snapshot (not Operations history)
 uv run python scripts/hub_admin.py list            # Nodes (summary table)
 uv run python scripts/hub_admin.py list --detail   # Summary + reported state + Hub installation
-uv run python scripts/map_demo_helicopter.py upload  # Temporary Helicopter map layers (Analysis scratch; needs COMPOSE_PROFILES=analysis)
+uv run python scripts/map_demo_helicopter.py upload  # Temporary Helicopter map layers (analysis scratch on the observations service)
 uv run python scripts/map_demo_helicopter.py clear   # Remove map-demo scratch objects
 uv run python scripts/hub_map_analysis.py analyze  # Compact complete-snapshot analysis (see docs/hub-map-analysis.md)
 uv run python scripts/hub_map_analysis.py analyze --detailed  # Full diagnostics
@@ -273,7 +313,7 @@ To remove a whole Local or Regional Compose project, including its database, bro
 
 `scripts/maintenance/reset-deployment.sh` stops one Compose project and removes its containers, networks, and named volumes. `local` selects this checkout. `regional` selects `regional/`. The project name is `COMPOSE_PROJECT_NAME` in that directory's `.env`, the directory name for Local when the variable is absent, or `regional` for Regional when it is absent. The script unsets a shell `COMPOSE_PROJECT_NAME` before calling Compose and passes `--project-name`.
 
-Local removal includes the `analysis`, `operations`, and `firmware-build` profiles, so `operations-data` and `firmware-artifacts` are removed even when `.env` enables only `analysis`. Regional removal removes `regional-data` and `regional-firmware`.
+Local removal includes the default project, so `observations-data` is removed with it, and the `operations` and `firmware-build` profiles, so `operations-data` and `firmware-artifacts` are removed even when `.env` does not enable them. Regional removal removes `regional-data` and `regional-firmware`.
 
 The script leaves `.env`, certificates, policy, identity files, and `shared/simulator/sim-ear-*.json` in place. After a Local reset, delete the simulator files before creating new `SIM-EAR-*` nodes.
 
@@ -297,9 +337,9 @@ Start with Ear A:
 ## Layout and tests
 
 ```text
-hub/bootstrap          Hub API, device management, Observation ingest, Device Monitor
+hub          Hub API, device management, Observation ingest, Device Monitor
 operations/            Optional infrastructure monitoring / diagnostics API
-analysis/              Optional Analysis API and scratch storage (profile `analysis`)
+observations/         Observations service and analysis scratch storage
 mqtt                   Mosquitto + Dynamic Security
 nginx/                 HTTPS gateway and API routing
 web                    Hub UI (+ /map and optional Operations views)
@@ -312,7 +352,7 @@ docs/                  This guide and related docs
 compose.yaml           Local Hub stack
 ```
 
-Observation ingest/persistence remains in Hub-bootstrap. Event/Track analysis
+Observation ingest/persistence remains in Hub. Event/Track analysis
 is derived by `hub_event_track.py`; it is not a standalone service or Hub-owned
 Event/Track database. Analysis and Operations are optional profiles.
 Standalone Observation and Devices containers are planned extractions, not
@@ -323,10 +363,10 @@ implemented services.
 uv sync --group dev
 uv run ruff check
 
-cd hub/bootstrap
+cd hub
 uv sync --extra dev
 uv run ruff check app
-uv run pytest tests ../../tests
+uv run pytest tests ../tests
 
 cd ../analysis
 uv sync --extra dev

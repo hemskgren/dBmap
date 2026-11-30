@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     nginx_probe_host: str = "nginx"
     nginx_probe_port: int = 8443
     nginx_probe_name: str = "hub.local"
-    web_probe_host: str = "dbmap-web"
+    web_probe_host: str = "web"
     web_probe_port: int = 443
     firmware_probe_host: str = "firmware-builder"
     firmware_probe_port: int = 8443

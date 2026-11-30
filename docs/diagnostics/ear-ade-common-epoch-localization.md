@@ -10,9 +10,9 @@ truth is used **only** for post-hoc error reporting.
 ## Reproduce
 
 ```bash
-uv run --project hub/bootstrap python scripts/lib/localization_epoch_diagnostic.py
+uv run --project hub python scripts/lib/localization_epoch_diagnostic.py
 
-uv run --project hub/bootstrap pytest tests/scripts/test_localization_epoch_diagnostic.py -q
+uv run --project hub pytest tests/scripts/test_localization_epoch_diagnostic.py -q
 ```
 
 Offline ADE assembly uses `helicopter_ade_overlap.json` bearings as emitted by

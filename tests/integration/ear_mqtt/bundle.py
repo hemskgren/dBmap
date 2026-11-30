@@ -12,7 +12,7 @@ HUB_MODULES = (
 )
 
 FILES = (
-    *(f"hub/bootstrap/app/{name}.py" for name in HUB_MODULES),
+    *(f"hub/app/{name}.py" for name in HUB_MODULES),
     "scripts/lib/hub_cli.py",
     "simulator/ear/ear_profile.py",
     "simulator/ear/l0_measurements.py",

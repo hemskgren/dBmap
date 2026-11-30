@@ -281,7 +281,7 @@ print(json.dumps(out))
 
 def _compose_ps_hub() -> bool:
     result = subprocess.run(
-        ["docker", "compose", "ps", "-q", "hub-bootstrap"],
+        ["docker", "compose", "ps", "-q", "hub"],
         cwd=REPO_ROOT,
         check=False,
         text=True,
@@ -297,7 +297,7 @@ def _run_python_in_hub(code: str) -> str:
             "compose",
             "exec",
             "-T",
-            "hub-bootstrap",
+            "hub",
             "python",
             "-c",
             code,
@@ -311,7 +311,7 @@ def _run_python_in_hub(code: str) -> str:
             "--no-deps",
             "--entrypoint",
             "python",
-            "hub-bootstrap",
+            "hub",
             "-c",
             code,
         ]
