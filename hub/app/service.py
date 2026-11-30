@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app import device_diag, device_monitor, firmware_catalog, observation_stats
 from app.config import settings
 from app.db import lock_device_writes
+from app.device_route import resolve_external_device_route
 from app.pagination import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -282,8 +283,11 @@ def rotate_pending_bootstrap_token(db: Session, node_id: str) -> str:
 
 
 def provision(db: Session, body: ProvisionRequest) -> ProvisionResponse:
-    if body.mqtt_profile == "external" and not settings.public_hub_url.strip():
-        raise ValueError("external call-home route is not configured")
+    external_route = None
+    if body.mqtt_profile == "external":
+        external_route = resolve_external_device_route(settings)
+        if external_route is None:
+            raise ValueError("external call-home route is not configured")
     lock_device_writes(db)
     row = db.get(BootstrapToken, token_hash(body.bootstrap_token))
     if row is None or row.consumed_at is not None:
@@ -340,12 +344,20 @@ def provision(db: Session, body: ProvisionRequest) -> ProvisionResponse:
             host=(
                 settings.local_mqtt_host
                 if body.mqtt_profile == "local"
-                else settings.public_mqtt_host
+                else (
+                    external_route["mqtt_host"]
+                    if body.mqtt_profile == "external"
+                    else settings.public_mqtt_host
+                )
             ),
             port=(
                 settings.local_mqtt_port
                 if body.mqtt_profile == "local"
-                else settings.public_mqtt_port
+                else (
+                    external_route["mqtt_port"]
+                    if body.mqtt_profile == "external"
+                    else settings.public_mqtt_port
+                )
             ),
             use_tls=(
                 settings.public_mqtt_use_tls if body.mqtt_profile is None else True

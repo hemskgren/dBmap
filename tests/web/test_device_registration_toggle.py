@@ -73,3 +73,10 @@ def test_registration_panel_starts_collapsed_and_contains_form() -> None:
     assert parser.panel_open is False
     assert parser.has_direct_summary
     assert parser.form_controls_in_panel == FORM_CONTROL_IDS
+
+
+def test_local_web_registration_copy_is_unchanged() -> None:
+    text = HUB_INDEX.read_text(encoding="utf-8")
+    assert "Register device and continue" in text
+    assert "Device registration unavailable. Hub" not in text
+    assert "not currently configured to accept external devices" not in text

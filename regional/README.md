@@ -77,16 +77,23 @@ They are not implemented in `hub`.
 4. Validate configuration and start:
 
    ```sh
-   docker compose --env-file .env config
-   docker compose --env-file .env up --build -d
+   ./scripts/dbmap-compose.sh regional check
+   ./scripts/dbmap-compose.sh regional up --build -d
    ```
 
-   Browse to `https://REGIONAL_HOSTNAME:REGIONAL_HTTPS_PORT/`. Install the
-   existing CA certificate on test clients to verify TLS. The HTTP listener
-   redirects to HTTPS; choosing host port 443 requires no URL port suffix.
-   Stop without deleting persistent records using
-   `docker compose --env-file .env down`. Do not add `-v` unless intentionally
-   deleting Regional data.
+   Run these from any directory. The script selects `regional/compose.yaml`
+   and `regional/.env`. Browse to
+   `https://REGIONAL_HOSTNAME:REGIONAL_HTTPS_PORT/`. Install the existing CA
+   certificate on test clients to verify TLS. The HTTP listener redirects to
+   HTTPS; choosing host port 443 requires no URL port suffix. Stop without
+   deleting persistent records using `./scripts/dbmap-compose.sh regional down`.
+   Volume deletion is rejected there. Use
+   `scripts/maintenance/reset-deployment.sh regional --yes` only when the
+   Regional data should be removed. See [Deployment](../docs/deployment.md).
+
+   Public device call-home is not entered here. Regional reads
+   `external_device_route` from the Local Hub integration response. The
+   Hub-to-Hub API URL in `<HUB_ID>_API_URL` is a separate setting.
 
    A new installation and a from-scratch rebuild use empty `regional-data` and
    `regional-firmware` volumes. Compose mounts `deploy/regional/sp-security.json`
@@ -321,9 +328,10 @@ uses `LOCAL_01_API_URL` and `LOCAL_01_API_TOKEN`, and `se-sth-01` uses
 `SE_STH_01_API_URL` and `SE_STH_01_API_TOKEN`. Two Local Hubs enroll
 independently when their Hub IDs differ. Connection IDs use lowercase
 letters, digits and separating hyphens. The token for each Hub must match that
-Hub's `DBMAP_REGIONAL_TOKEN`. The Compose project defaults to `regional`;
-set `COMPOSE_PROJECT_NAME` before the first start when this checkout should
-use another project name. Remove one project with
+Hub's `DBMAP_REGIONAL_TOKEN`. Set `COMPOSE_PROJECT_NAME` in `regional/.env` before the first start. The
+supported project is `dbmap-regional`. Deploy with
+[the deployment wrapper](../docs/deployment.md), not an exported shell
+variable. Remove one project with
 `scripts/maintenance/reset-deployment.sh regional --yes` from the repository
 root. See [Local deployment](../docs/local-deployment.md#two-local-hubs-on-one-host). The API URL must be HTTPS with a certificate
 valid for the configured host. Regional uses its mounted CA by default
@@ -346,5 +354,12 @@ uv run ruff check
 uv run --project regional/hub --extra dev pytest regional/hub/tests -q
 docker run --rm -v "$PWD/regional/opa/policies:/policies:ro" \
   openpolicyagent/opa:1.21.1 test /policies -v
-(cd regional && docker compose --env-file .env.example config --quiet)
+# Schema check of the example file. This does not start services.
+# The deployment wrapper rejects `config` because a normal config print
+# includes environment values. `env -i` keeps these variables out of the parent shell.
+env -i PATH="$PATH" \
+  DBMAP_DEPLOYMENT_PROJECT=dbmap-regional \
+  docker compose --project-name dbmap-regional \
+    --env-file regional/.env.example \
+    --file regional/compose.yaml config --quiet
 ```

@@ -125,14 +125,7 @@ def _create_hub(client: TestClient, token: str) -> tuple[dict, str]:
     result = client.post(
         "/api/v1/local-hubs",
         headers=_auth(token),
-        json={
-            "hub_id": "hub-test",
-            "name": "Test Local Hub",
-            "https_url": "https://hub.example.test",
-            "mqtt_host": "mqtt.example.test",
-            "mqtt_port": 8883,
-            "mqtt_use_tls": True,
-        },
+        json={"hub_id": "hub-test", "name": "Test Local Hub"},
     )
     assert result.status_code == 201
     return result.json(), result.json()["api_credential"]

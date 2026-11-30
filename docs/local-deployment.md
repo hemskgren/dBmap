@@ -79,12 +79,16 @@ Generate each secret with `openssl rand -hex 32`. Keep admin and viewer tokens d
 
 ## Certificates and Compose
 
+Deployment commands are in [Deployment](./deployment.md). Generate certificates in a subshell so `.env` is not exported into the shell that later runs Compose:
+
 ```bash
-set -a
-. ./.env
-set +a
-./scripts/gen-mqtt-certs.sh
-docker compose up --build -d
+(
+  set -a
+  . ./.env
+  set +a
+  ./scripts/gen-mqtt-certs.sh
+)
+./scripts/dbmap-compose.sh local-01 up --build -d
 ```
 
 Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key only on the host). Each Compose service gets its own leaf under `shared/<service>/certs/`. The directory name is the Compose service name: `hub`, `web`, `observations`, `nginx`, `mosquitto`, `opa`, `operations`, and `firmware-builder`. Nginx publishes HTTPS on `DBMAP_HTTPS_PORT` (default `8443`); Mosquitto publishes `DBMAP_MQTT_PUBLISH_PORT` (default `8883`) on `DBMAP_LAN_IP` and keeps listening on `8883` inside the project network. Hub API, web, and OPA stay on the Compose network.
@@ -92,20 +96,20 @@ Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key on
 - Optional path prefix: `DBMAP_PUBLIC_BASE_PATH=/dbmap` (or empty for `/`).
 - OPA is HTTPS-only on a private network; policy lives in `policy/` and reloads on change. Policy unit tests: `sh scripts/test-policy.sh`.
 - Observations service: part of the default Compose project. Own SQLite volume `observations-data` and the existing `/api/v1/analysis/*` routes via Nginx. EAR ingest and Hub Observation APIs stay on `hub`.
-- Optional Operations service: Compose profile `operations`; it is the sole active owner of infrastructure monitoring and Docker runtime diagnostics. Start with `docker compose --profile operations up -d --build hub nginx opa operations web mosquitto`. Operations requires OPA for authorization. If viewer requests receive `access denied by policy`, verify the mounted `policy/authz.rego` includes the `operations.*.read` actions and restart OPA with `docker compose restart opa`. Hub does not depend on Operations and does not mount the Docker socket.
-- Optional firmware builder: Compose profile `firmware-build` (not required for normal Hub use; heavy ESP-IDF image). Enable with `COMPOSE_PROFILES=firmware-build` or `docker compose --profile firmware-build up -d firmware-builder nginx`.
+- Optional Operations service: Compose profile `operations`; it is the sole active owner of infrastructure monitoring and Docker runtime diagnostics. Put `operations` in `COMPOSE_PROFILES` in `.env`, then `./scripts/dbmap-compose.sh local-01 up -d --build hub nginx opa operations web mosquitto`. Operations requires OPA for authorization. If viewer requests receive `access denied by policy`, verify the mounted `policy/authz.rego` includes the `operations.*.read` actions and restart OPA with `./scripts/dbmap-compose.sh local-01 restart opa`. Hub does not depend on Operations and does not mount the Docker socket.
+- Optional firmware builder: Compose profile `firmware-build` (not required for normal Hub use; heavy ESP-IDF image). Enable with `COMPOSE_PROFILES=firmware-build` in `.env`, then `./scripts/dbmap-compose.sh local-01 up -d firmware-builder nginx`.
 - Trust `shared/trust/ca.crt` in browsers/OS clients that talk to the Hub; CLI tools use `--cacert shared/trust/ca.crt`.
 - Optional mDNS: `./scripts/publish-hub-mdns.sh "$DBMAP_LAN_IP"`.
 
-Local vs external device call-home pairs come from `.env` (`DBMAP_LOCAL_*` / `DBMAP_PUBLIC_*`), not the browser URL. After changing hosts or certs: re-run `gen-mqtt-certs.sh`, rebuild firmware that embeds the CA, then `docker compose up -d`.
+Local vs external device call-home pairs come from `.env` (`DBMAP_LOCAL_*` / `DBMAP_PUBLIC_*`), not the browser URL. After changing hosts or certs: re-run `gen-mqtt-certs.sh` in a subshell, rebuild firmware that embeds the CA, then `./scripts/dbmap-compose.sh local-01 up -d`.
 
 ### Two Local Hubs on one host
 
-Each installation is its own Git checkout, `.env`, `shared/` certificates, and Compose project. Compose prefixes containers, networks, and volumes with the project name. Service DNS names stay `nginx`, `hub`, `mosquitto`, `web`, `opa`, `observations`, `operations`, and `firmware-builder`. `hub` keeps listening on container port `8443`. Mosquitto keeps listening on container port `8883`. Nginx listens on `DBMAP_HTTPS_PORT` both inside the project and on `DBMAP_LAN_IP`.
+Common commands, profiles, volumes, and the limits of a second Local Hub are in [Deployment](./deployment.md). Each installation is its own environment file, `shared/` certificates, and Compose project. Compose prefixes containers, networks, and volumes with the project name. Service DNS names stay `nginx`, `hub`, `mosquitto`, `web`, `opa`, `observations`, `operations`, and `firmware-builder`. `hub` keeps listening on container port `8443`. Mosquitto keeps listening on container port `8883`. Nginx listens on `DBMAP_HTTPS_PORT` both inside the project and on `DBMAP_LAN_IP`.
 
 Verified from the Compose file, certificate script, provisioning response, Security config loader, and Operations container lookup:
 
-- `COMPOSE_PROJECT_NAME` in that checkout's `.env` selects the project. When it is absent, Local uses the directory name (`dBmap` becomes `dbmap`) and Regional uses `regional`.
+- `COMPOSE_PROJECT_NAME` in that target's environment file selects the project. `scripts/dbmap-compose.sh` reads it from the file and passes `--project-name`. An exported shell value does not select a project. A missing project name stops the deployment. See [Deployment](./deployment.md).
 - `DBMAP_MQTT_PUBLISH_PORT` is the host port mapped to container port `8883`. Device provisioning does not read that variable. `POST /api/v1/provision` returns `DBMAP_LOCAL_MQTT_HOST` and `DBMAP_LOCAL_MQTT_PORT` for `mqtt_profile=local`, otherwise `DBMAP_PUBLIC_MQTT_HOST` and `DBMAP_PUBLIC_MQTT_PORT`. Those advertised ports have to be the published host port.
 - `scripts/gen-mqtt-certs.sh` always puts `DNS:hub.local`, `DNS:localhost`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the Nginx certificate, and `DNS:mosquitto`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the broker certificate. It adds `DBMAP_PUBLIC_HUB_HOST`, `DBMAP_LOCAL_MQTT_HOST`, and `DBMAP_PUBLIC_MQTT_HOST` only when those variables are set at generation time. A hostname that was not present then is not accepted by TLS. Operations probes Nginx as `hub.local` unless `DBMAP_NGINX_PROBE_NAME` is changed, and the generated certificate includes `hub.local`. Leaf certificates are `shared/web/certs/web.crt` (`DNS:web`), `shared/hub/certs/hub.crt` (`DNS:hub` and `DNS:localhost`), and `shared/observations/certs/observations.crt` (`DNS:observations` and `DNS:localhost`). Nginx verifies those names with `proxy_ssl_name`. The Web image name remains `dbmap-web:local`. The broker account remains `hub-bootstrap`. A second run reuses `shared/trust/ca.crt` and `shared/ca/ca.key` and reissues the leaf certificates. It does not create `shared/hub-bootstrap`, `shared/dbmap-web`, `shared/analysis`, or `shared/observation`.
 - The device call-home URL is `https://DBMAP_LOCAL_MQTT_HOST:DBMAP_HTTPS_PORT`. It is not taken from the browser address.
@@ -177,10 +181,12 @@ Before the next start:
 3. Load the existing environment and run the generator once:
 
 ```bash
-set -a
-. ./.env
-set +a
-./scripts/gen-mqtt-certs.sh
+(
+  set -a
+  . ./.env
+  set +a
+  ./scripts/gen-mqtt-certs.sh
+)
 ```
 
 4. Confirm the CA fingerprint is unchanged. The command reissues every service leaf, including Nginx and Mosquitto, and writes the new Hub, Web, and observations leaves into the directories in the table. It leaves the previous directories on disk.
@@ -311,7 +317,7 @@ To remove a whole Local or Regional Compose project, including its database, bro
 
 ## Reset one deployment
 
-`scripts/maintenance/reset-deployment.sh` stops one Compose project and removes its containers, networks, and named volumes. `local` selects this checkout. `regional` selects `regional/`. The project name is `COMPOSE_PROJECT_NAME` in that directory's `.env`, the directory name for Local when the variable is absent, or `regional` for Regional when it is absent. The script unsets a shell `COMPOSE_PROJECT_NAME` before calling Compose and passes `--project-name`.
+`scripts/maintenance/reset-deployment.sh` stops one Compose project and removes its containers, networks, and named volumes. `local` selects this checkout. `regional` selects `regional/`. The project name is `COMPOSE_PROJECT_NAME` in that directory's `.env`. The script runs Compose in a clean environment and passes `--project-name`. `scripts/dbmap-compose.sh` rejects `down -v`; this maintenance script is the volume-deletion path.
 
 Local removal includes the default project, so `observations-data` is removed with it, and the `operations` and `firmware-build` profiles, so `operations-data` and `firmware-artifacts` are removed even when `.env` does not enable them. Regional removal removes `regional-data` and `regional-firmware`.
 

@@ -784,34 +784,44 @@ def test_hub_credentials_and_opa_failure_deny(client, monkeypatch):
     assert client.get("/api/v1/local-hubs", headers=_auth(admin_token)).status_code == 503
 
 
-def test_local_hub_enrollment_requires_https(client):
+def test_local_hub_enrollment_starts_without_a_device_route(client):
     token, _ = _login(client, "test-admin", "secure-test-admin-password")
-    result = client.post(
+    member, _ = _login(client, "member-one", "secure-test-member-one-password")
+    rejected = client.post(
         "/api/v1/local-hubs",
         headers=_auth(token),
         json={
-            "hub_id": "cleartext-hub",
-            "name": "Cleartext",
-            "https_url": "http://hub.example.test",
-            "mqtt_host": "mqtt.example.test",
-            "mqtt_port": 8883,
-        },
-    )
-    assert result.status_code == 422
-
-    http_mqtt = client.post(
-        "/api/v1/local-hubs",
-        headers=_auth(token),
-        json={
-            "hub_id": "cleartext-mqtt-hub",
-            "name": "Cleartext MQTT",
+            "hub_id": "manual-route",
+            "name": "Manual",
             "https_url": "https://hub.example.test",
             "mqtt_host": "mqtt.example.test",
-            "mqtt_port": 1883,
-            "mqtt_use_tls": False,
+            "mqtt_port": 8883,
+            "mqtt_use_tls": True,
         },
     )
-    assert http_mqtt.status_code == 422
+    assert rejected.status_code == 422
+
+    created = client.post(
+        "/api/v1/local-hubs",
+        headers=_auth(token),
+        json={"hub_id": "empty-route", "name": "Empty route"},
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["https_url"] is None
+    assert body["mqtt_host"] is None
+    assert body["mqtt_port"] is None
+    assert body["mqtt_endpoint"] is None
+    assert body["mqtt_use_tls"] is None
+    assert body["mqtt_profile"] == "external"
+    assert body["configuration_source"] == "Local Hub"
+    assert body["route_state"] == "not_configured"
+    assert body["route_verified_at"] is None
+    assert body["last_sync_at"] is None
+    assert "hub.local" not in created.text
+    assert client.post(
+        "/api/v1/local-hubs/empty-route/device-route/refresh", headers=_auth(member),
+    ).status_code == 403
 
 
 def test_device_pages_apply_visibility_filters_and_snapshot_before_counting(client):
@@ -982,11 +992,7 @@ def test_publisher_reads_only_its_revision_state_and_preserves_names(client):
     other_hub = client.post(
         "/api/v1/local-hubs",
         headers=_auth(admin),
-        json={
-            "hub_id": "other-hub", "name": "Other Local Hub",
-            "https_url": "https://other.example.test", "mqtt_host": "other.example.test",
-            "mqtt_port": 8883, "mqtt_use_tls": True,
-        },
+        json={"hub_id": "other-hub", "name": "Other Local Hub"},
     ).json()
     path = f"/api/v1/local-hubs/{hub['hub_id']}/sync"
     other_path = "/api/v1/local-hubs/other-hub/sync"
@@ -1095,6 +1101,14 @@ def test_usb_registration_recovers_local_id_and_reconciles_published_device(clie
         def verify(self):
             return {"verified": True}
 
+        def external_device_route(self):
+            return {
+                "https_url": "https://hub.example.test",
+                "mqtt_host": "mqtt.example.test",
+                "mqtt_port": 8883,
+                "mqtt_use_tls": True,
+            }
+
         def request(self, path, *, method="GET", body=None, idempotency_key=None):
             calls.append((path, method, body, idempotency_key))
             if path.startswith("/api/v1/nodes/by-chip-mac/"):
@@ -1164,7 +1178,18 @@ def test_usb_registration_recovers_local_id_and_reconciles_published_device(clie
     assert registration["device_id"] == published["device_id"]
     assert registration["local_device_id"] == registration["display_name"] == "EAR-001"
     assert registration["bootstrap_token"] == "fixture-bootstrap"
-    assert registration["provisioning"]["hub_url"] == hub["https_url"]
+    assert registration["provisioning"] == {
+        "hub_id": hub["hub_id"],
+        "hub_url": "https://hub.example.test",
+        "mqtt_profile": "external",
+        "mqtt_host": "mqtt.example.test",
+        "mqtt_port": 8883,
+    }
+    cached = next(item for item in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
+                  if item["hub_id"] == hub["hub_id"])
+    assert cached["route_state"] == "verified"
+    assert cached["https_url"] == "https://hub.example.test"
+    assert cached["last_sync_at"]
     assert len(local_records) == 1
     assert client.post(url, headers=_auth(other), json={**fields, "owner_id": other_user["user_id"]}).status_code == 409
     assert client.post(sync_path, headers=_auth(hub_credential), json={
@@ -1212,8 +1237,7 @@ def test_usb_registration_checks_deleted_identity_and_cross_hub_conflicts(client
     admin, _ = _login(client, "test-admin", "secure-test-admin-password")
     member, user = _login(client, "member-one", "secure-test-member-one-password")
     hub_result = client.post("/api/v1/local-hubs", headers=_auth(admin), json={
-        "hub_id": "local-01", "name": "sth-hub-01", "https_url": "https://local-01.example.test",
-        "mqtt_host": "mqtt.example.test", "mqtt_port": 8883, "mqtt_use_tls": True,
+        "hub_id": "local-01", "name": "sth-hub-01",
     })
     assert hub_result.status_code == 201
     hub, _ = _create_hub(client, admin)
@@ -1234,6 +1258,14 @@ def test_usb_registration_checks_deleted_identity_and_cross_hub_conflicts(client
             calls.append((self.hub_id, "verify", ""))
             if self.hub_id in errors:
                 raise errors[self.hub_id]
+
+        def external_device_route(self):
+            return {
+                "https_url": f"https://{self.hub_id}.example.test",
+                "mqtt_host": f"{self.hub_id}.example.test",
+                "mqtt_port": 8883,
+                "mqtt_use_tls": True,
+            }
 
         def request(self, path, *, method="GET", body=None, idempotency_key=None):
             calls.append((self.hub_id, method, path))
@@ -1274,7 +1306,7 @@ def test_usb_registration_checks_deleted_identity_and_cross_hub_conflicts(client
     known["local-01"].clear()
 
     unknown = client.get(cross_lookup, headers=_auth(member), params={**reported, "reported_hub_id": "unknown"})
-    assert unknown.status_code == 422 and "unknown Hub" in unknown.json()["detail"]
+    assert unknown.json() == {"mode": "unknown", "reported_hub_id": "unknown"}
     for error, message in (
         (LocalHubConnectionError("unreachable"), "Try again"),
         (LocalHubConnectionError("TLS verification failed for local-01"), "secure connection"),
@@ -1324,8 +1356,7 @@ def test_hub_ownership_inventory_exports_history_and_detects_in_place_edits(clie
     hub, credential = _create_hub(client, admin)
     prefix = f"/api/v1/local-hubs/{hub['hub_id']}"
     second = client.post("/api/v1/local-hubs", headers=_auth(admin), json={
-        "hub_id": "local-02", "name": "Second Local Hub", "https_url": "https://second.example.test",
-        "mqtt_host": "mqtt.example.test", "mqtt_port": 8883, "mqtt_use_tls": True,
+        "hub_id": "local-02", "name": "Second Local Hub",
     }).json()
     created_group = client.post("/api/v1/groups", headers=_auth(admin), json={
         "name": "member-1g", "owner_user_id": administrator["user_id"],
@@ -1384,3 +1415,404 @@ def test_hub_ownership_inventory_exports_history_and_detects_in_place_edits(clie
     assert "password_hash" not in history["items"][0]
     assert history["ownership_snapshot"] != after["ownership_snapshot"]
     assert client.get(prefix + "/ownership", headers=_auth(credential)).json()["ownership_snapshot"] == history["ownership_snapshot"]
+
+
+def test_local_hubs_keep_distinct_public_routes_and_external_provisioning(client, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.local_hub_client import LocalHubConnectionError
+
+    admin, _ = _login(client, "test-admin", "secure-test-admin-password")
+    member, user = _login(client, "member-one", "secure-test-member-one-password")
+    specs = {
+        "se-sth-01": {
+            "name": "Stockholm 01",
+            "https_url": "https://dbmap.ddns.net:8443",
+            "mqtt_host": "dbmap.ddns.net",
+            "mqtt_port": 8883,
+        },
+        "se-sth-02": {
+            "name": "Stockholm 02",
+            "https_url": "https://dbmap.ddns.net:8444",
+            "mqtt_host": "dbmap.ddns.net",
+            "mqtt_port": 8884,
+        },
+        "se-gbg-01": {
+            "name": "Gothenburg",
+            "https_url": "https://gbg.example.test:8443",
+            "mqtt_host": "gbg.example.test",
+            "mqtt_port": 8885,
+        },
+    }
+    credentials = {}
+    for hub_id, spec in specs.items():
+        created = client.post("/api/v1/local-hubs", headers=_auth(admin), json={
+            "hub_id": hub_id, "name": spec["name"],
+        })
+        assert created.status_code == 201, created.text
+        credentials[hub_id] = created.json()["api_credential"]
+        assert created.json()["route_state"] == "not_configured"
+        assert created.json()["https_url"] is None
+        assert created.json()["mqtt_host"] is None
+        assert created.json()["mqtt_port"] is None
+        assert created.json()["mqtt_profile"] == "external"
+
+    duplicated = client.post("/api/v1/local-hubs", headers=_auth(admin), json={
+        "hub_id": "se-sth-01", "name": "Again",
+        "https_url": "https://dbmap.ddns.net:8443", "mqtt_host": "dbmap.ddns.net", "mqtt_port": 8883,
+    })
+    assert duplicated.status_code == 422
+    assert client.put("/api/v1/local-hubs/se-sth-01", headers=_auth(member), json={
+        "name": "Stockholm 01",
+    }).status_code == 403
+    assert client.post(
+        "/api/v1/local-hubs/se-sth-01/device-route/refresh", headers=_auth(member),
+    ).status_code == 403
+    assert client.delete("/api/v1/local-hubs/se-sth-01", headers=_auth(member)).status_code == 403
+
+    synced = client.post(
+        "/api/v1/local-hubs/se-sth-01/sync", headers=_auth(credentials["se-sth-01"]),
+        json={"batch_id": str(uuid4())},
+    )
+    assert synced.status_code == 200, synced.text
+    before = next(hub for hub in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
+                  if hub["hub_id"] == "se-sth-01")
+    edited = client.put("/api/v1/local-hubs/se-sth-02", headers=_auth(admin), json={
+        "name": "Stockholm 02 edited",
+    })
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["name"] == "Stockholm 02 edited"
+    assert edited.json()["hub_id"] == "se-sth-02"
+    assert edited.json()["route_state"] == "not_configured"
+    specs["se-sth-02"]["name"] = "Stockholm 02 edited"
+    listed = {hub["hub_id"]: hub for hub in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()}
+    assert listed["se-sth-01"]["last_sync_at"] == before["last_sync_at"]
+    assert listed["se-sth-01"]["https_url"] is None
+    assert listed["se-sth-02"]["name"] == "Stockholm 02 edited"
+    assert client.put("/api/v1/local-hubs/se-sth-02", headers=_auth(admin), json={
+        "name": "Stockholm 02 edited", "mqtt_host": "sth-02.example.net", "mqtt_port": 8886,
+    }).status_code == 422
+
+    class Local:
+        def __init__(self, hub_id):
+            assert hub_id in specs
+            self.hub_id = hub_id
+
+        def verify(self):
+            return {"hub_id": self.hub_id, "verified": True}
+
+        def external_device_route(self):
+            spec = specs[self.hub_id]
+            return {
+                "https_url": spec["https_url"],
+                "mqtt_host": spec["mqtt_host"],
+                "mqtt_port": spec["mqtt_port"],
+                "mqtt_use_tls": True,
+            }
+
+        def request(self, path, *, method="GET", body=None, idempotency_key=None):
+            if method == "GET":
+                raise LocalHubConnectionError("unknown chip MAC", 404)
+            if path == "/api/v1/identity-sync/owners":
+                return {}
+            assert path == "/api/v1/nodes" and method == "POST" and idempotency_key
+            return {
+                "node_id": f"EAR-{self.hub_id}",
+                "bootstrap_token": f"token-{self.hub_id}",
+                "provisioning_state": "pending",
+            }
+
+    monkeypatch.setattr(api, "LocalHubClient", Local)
+    monkeypatch.setattr(api.firmware_catalog, "get_entry", lambda *args, **kwargs: object())
+    monkeypatch.setattr(api.firmware_catalog, "public_entry", lambda *args: {
+        "platform": "esp32s3", "node_type": "ear", "firmware_version": "1.0", "hardware_revision": "generic",
+    })
+
+    def register(hub_id, chip, **extra):
+        return client.post("/api/v1/devices/usb-registration", headers=_auth(member), json={
+            "attempt_id": str(uuid4()), "hub_id": hub_id, "node_type": "ear",
+            "owner_type": "user", "owner_id": user["user_id"], "chip_mac": chip,
+            "chip_variant": "ESP32-S3", "chip_family": "esp32s3", "firmware_id": "ear-fixture",
+            **extra,
+        })
+
+    chips = {"se-sth-01": "001122aabb01", "se-sth-02": "001122aabb02", "se-gbg-01": "001122aabb03"}
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = dict(zip(chips, pool.map(lambda item: register(*item), chips.items()), strict=True))
+    routes = {}
+    for hub_id, result in results.items():
+        assert result.status_code == 201, result.text
+        routes[hub_id] = result.json()["provisioning"]
+        spec = specs[hub_id]
+        assert routes[hub_id] == {
+            "hub_id": hub_id,
+            "hub_url": spec["https_url"],
+            "mqtt_profile": "external",
+            "mqtt_host": spec["mqtt_host"],
+            "mqtt_port": spec["mqtt_port"],
+        }
+        cached = next(hub for hub in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
+                      if hub["hub_id"] == hub_id)
+        assert cached["route_state"] == "verified"
+        assert cached["https_url"] == spec["https_url"]
+        assert cached["mqtt_endpoint"] == f"{spec['mqtt_host']}:{spec['mqtt_port']}"
+        assert cached["name"] == spec["name"]
+    assert listed["se-sth-01"]["last_sync_at"] == next(
+        hub["last_sync_at"] for hub in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
+        if hub["hub_id"] == "se-sth-01"
+    )
+    assert routes["se-sth-01"] != routes["se-sth-02"]
+    assert routes["se-sth-01"]["mqtt_host"] != routes["se-gbg-01"]["mqtt_host"]
+    assert all(route["mqtt_profile"] == "external" and "hub.local" not in route["mqtt_host"] for route in routes.values())
+
+    unknown_chip = "001122aabb04"
+    lookup = f"/api/v1/local-hubs/se-sth-02/usb-identity/{unknown_chip}"
+    reported = {"reported_node_id": "EAR-OLD", "reported_hub_id": "not-registered"}
+    assert client.get(lookup, headers=_auth(member), params=reported).json() == {
+        "mode": "unknown", "reported_hub_id": "not-registered",
+    }
+    refused = register("se-sth-02", unknown_chip, **reported)
+    assert refused.status_code == 409 and "not registered here" in refused.json()["detail"]
+    assert client.get("/api/v1/devices/", headers=_auth(admin)).json()["pagination"]["total_count"] == 3
+    accepted = register("se-sth-02", unknown_chip, confirm_unknown_hub=True, **reported)
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["provisioning"] == routes["se-sth-02"]
+
+    for hub_id in specs:
+        blocked = client.delete(f"/api/v1/local-hubs/{hub_id}", headers=_auth(admin))
+        assert blocked.status_code == 409 and "device registration" in blocked.json()["detail"]
+    assert {item["hub_id"] for item in client.get("/api/v1/devices/", headers=_auth(admin)).json()["items"]} >= set(specs)
+    spare = client.post("/api/v1/local-hubs", headers=_auth(admin), json={
+        "hub_id": "spare-hub", "name": "Spare",
+    })
+    assert spare.status_code == 201, spare.text
+    assert client.post(
+        "/api/v1/local-hubs/spare-hub/sync", headers=_auth(spare.json()["api_credential"]),
+        json={"batch_id": str(uuid4())},
+    ).status_code == 200
+    assert client.delete("/api/v1/local-hubs/spare-hub", headers=_auth(admin)).status_code == 204
+    remaining = {hub["hub_id"] for hub in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()}
+    assert "spare-hub" not in remaining
+    assert set(specs) <= remaining
+
+
+def test_route_refresh_keeps_the_last_verified_cache_until_the_next_success(client, monkeypatch):
+    from app.local_hub_client import LocalHubConnectionError
+    from app.models import LocalHub
+
+    admin, _ = _login(client, "test-admin", "secure-test-admin-password")
+    member, user = _login(client, "member-one", "secure-test-member-one-password")
+    hub, credential = _create_hub(client, admin)
+    hub_id = hub["hub_id"]
+    good = {
+        "https_url": "https://dbmap.ddns.net:8443",
+        "mqtt_host": "dbmap.ddns.net",
+        "mqtt_port": 8883,
+        "mqtt_use_tls": True,
+    }
+    state = {"route": good, "mutations": []}
+
+    class Local:
+        def __init__(self, requested_hub_id):
+            assert requested_hub_id == hub_id
+
+        def verify(self):
+            return {"verified": True}
+
+        def external_device_route(self):
+            route = state["route"]
+            if isinstance(route, Exception):
+                raise route
+            return route
+
+        def request(self, path, *, method="GET", body=None, idempotency_key=None):
+            state["mutations"].append((method, path))
+            if method == "GET":
+                raise LocalHubConnectionError("unknown chip MAC", 404)
+            if path == "/api/v1/identity-sync/owners":
+                return {}
+            return {
+                "node_id": state.get("node_id", "EAR-ROUTE"),
+                "bootstrap_token": "fixture-bootstrap",
+                "provisioning_state": "pending",
+            }
+
+    monkeypatch.setattr(api, "LocalHubClient", Local)
+    monkeypatch.setattr(api.firmware_catalog, "get_entry", lambda *args, **kwargs: object())
+    monkeypatch.setattr(api.firmware_catalog, "public_entry", lambda *args: {
+        "platform": "esp32s3", "node_type": "ear", "firmware_version": "1.0", "hardware_revision": "generic",
+    })
+    with SessionLocal() as db:
+        row = db.get(LocalHub, hub_id)
+        row.https_url = "https://manual.example"
+        row.mqtt_host = "manual.example"
+        row.mqtt_port = 8883
+        row.mqtt_use_tls = 1
+        row.name = "Unverified"
+        db.commit()
+        credential_hash = row.api_token_hash
+
+    registered = client.post("/api/v1/devices/usb-registration", headers=_auth(member), json={
+        "attempt_id": str(uuid4()), "hub_id": hub_id, "node_type": "ear",
+        "owner_type": "user", "owner_id": user["user_id"], "chip_mac": "001122aabbcc",
+        "chip_variant": "ESP32-S3", "chip_family": "esp32s3", "firmware_id": "ear-fixture",
+    })
+    assert registered.status_code == 201, registered.text
+    assert registered.json()["provisioning"]["mqtt_host"] == good["mqtt_host"]
+    assert registered.json()["provisioning"]["hub_url"] == good["https_url"]
+    assert "manual.example" not in registered.text
+    assert any(method == "POST" and path == "/api/v1/nodes" for method, path in state["mutations"])
+    verified = next(item for item in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
+                    if item["hub_id"] == hub_id)
+    assert verified["route_state"] == "verified"
+    assert verified["https_url"] == good["https_url"]
+    assert verified["mqtt_host"] == good["mqtt_host"]
+    assert verified["mqtt_port"] == good["mqtt_port"]
+    assert verified["mqtt_use_tls"] is True
+    assert verified["route_last_error"] is None
+    assert verified["route_verified_at"]
+    assert verified["name"] == "Unverified"
+    assert verified["last_sync_at"] is None
+
+    synced = client.post(f"/api/v1/local-hubs/{hub_id}/sync", headers=_auth(credential), json={
+        "batch_id": str(uuid4()),
+    })
+    assert synced.status_code == 200, synced.text
+    last_sync = next(item["last_sync_at"] for item in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
+                     if item["hub_id"] == hub_id)
+    assert last_sync
+
+    state["route"] = {"https_url": "https://dbmap.ddns.net:8443", "mqtt_host": "hub.local", "mqtt_port": 8883, "mqtt_use_tls": True}
+    failed = client.post(f"/api/v1/local-hubs/{hub_id}/device-route/refresh", headers=_auth(admin))
+    assert failed.status_code == 422, failed.text
+    assert "hub.local" in failed.json()["detail"]
+    stale = next(item for item in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
+                 if item["hub_id"] == hub_id)
+    assert stale["route_state"] == "stale"
+    assert stale["https_url"] == good["https_url"]
+    assert stale["mqtt_host"] == good["mqtt_host"]
+    assert stale["mqtt_port"] == good["mqtt_port"]
+    assert stale["mqtt_use_tls"] is True
+    assert stale["route_verified_at"] == verified["route_verified_at"]
+    assert stale["route_last_error"]
+    assert "Bearer" not in stale["route_last_error"]
+    assert stale["last_sync_at"] == last_sync
+    assert stale["name"] == "Unverified"
+    with SessionLocal() as db:
+        assert db.get(LocalHub, hub_id).api_token_hash == credential_hash
+
+    state["mutations"].clear()
+    state["route"] = {
+        "https_url": "http://dbmap.ddns.net:8443",
+        "mqtt_host": "dbmap.ddns.net:8883",
+        "mqtt_port": 0,
+        "mqtt_use_tls": False,
+    }
+    blocked = client.post("/api/v1/devices/usb-registration", headers=_auth(member), json={
+        "attempt_id": str(uuid4()), "hub_id": hub_id, "node_type": "ear",
+        "owner_type": "user", "owner_id": user["user_id"], "chip_mac": "001122aabbcc",
+        "chip_variant": "ESP32-S3", "chip_family": "esp32s3", "firmware_id": "ear-fixture",
+    })
+    assert blocked.status_code == 422, blocked.text
+    assert state["mutations"] == []
+    devices = client.get("/api/v1/devices/", headers=_auth(admin)).json()["items"]
+    assert [item["local_device_id"] for item in devices] == ["EAR-ROUTE"]
+    still_stale = next(item for item in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
+                       if item["hub_id"] == hub_id)
+    assert still_stale["https_url"] == good["https_url"]
+    assert still_stale["route_state"] == "stale"
+
+    state["route"] = good
+    recovered = client.post(f"/api/v1/local-hubs/{hub_id}/device-route/refresh", headers=_auth(admin))
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["route_state"] == "verified"
+    assert recovered.json()["route_last_error"] is None
+    assert recovered.json()["https_url"] == good["https_url"]
+    assert recovered.json()["last_sync_at"] == last_sync
+
+    state["mutations"].clear()
+    state["node_id"] = "EAR-ROUTE-2"
+    state["route"] = {
+        "https_url": "https://dbmap.ddns.net:9443",
+        "mqtt_host": "live.example",
+        "mqtt_port": 8884,
+        "mqtt_use_tls": True,
+    }
+    from_stale = client.post("/api/v1/devices/usb-registration", headers=_auth(member), json={
+        "attempt_id": str(uuid4()), "hub_id": hub_id, "node_type": "ear",
+        "owner_type": "user", "owner_id": user["user_id"], "chip_mac": "001122aabbcd",
+        "chip_variant": "ESP32-S3", "chip_family": "esp32s3", "firmware_id": "ear-fixture",
+    })
+    assert from_stale.status_code == 201, from_stale.text
+    assert from_stale.json()["provisioning"]["hub_url"] == "https://dbmap.ddns.net:9443"
+    assert from_stale.json()["provisioning"]["mqtt_host"] == "live.example"
+    assert from_stale.json()["provisioning"]["mqtt_port"] == 8884
+    assert any(method == "POST" and path == "/api/v1/nodes" for method, path in state["mutations"])
+
+
+def test_failed_live_discovery_blocks_registration_with_audience_specific_errors(client, monkeypatch):
+    from app.local_hub_client import LocalHubConnectionError
+    from app.models import LocalHub
+
+    admin, _ = _login(client, "test-admin", "secure-test-admin-password")
+    member, user = _login(client, "member-one", "secure-test-member-one-password")
+    hub, _credential = _create_hub(client, admin)
+    hub_id = hub["hub_id"]
+    state = {"code": "not_configured", "calls": 0, "mutations": []}
+
+    class Local:
+        def __init__(self, requested_hub_id):
+            assert requested_hub_id == hub_id
+            state["calls"] += 1
+
+        def external_device_route(self):
+            raise LocalHubConnectionError("public device route is not configured", code=state["code"])
+
+        def request(self, path, *, method="GET", body=None, idempotency_key=None):
+            state["mutations"].append((method, path))
+            raise AssertionError("registration must not continue after route discovery fails")
+
+    monkeypatch.setattr(api, "LocalHubClient", Local)
+    monkeypatch.setattr(api.firmware_catalog, "get_entry", lambda *args, **kwargs: object())
+    monkeypatch.setattr(api.firmware_catalog, "public_entry", lambda *args: {
+        "platform": "esp32s3", "node_type": "ear", "firmware_version": "1.0", "hardware_revision": "generic",
+    })
+
+    def register():
+        return client.post("/api/v1/devices/usb-registration", headers=_auth(member), json={
+            "attempt_id": str(uuid4()), "hub_id": hub_id, "node_type": "ear",
+            "owner_type": "user", "owner_id": user["user_id"], "chip_mac": "001122aabbee",
+            "chip_variant": "ESP32-S3", "chip_family": "esp32s3", "firmware_id": "ear-fixture",
+        })
+
+    missing = register()
+    assert missing.status_code == 422, missing.text
+    assert missing.json()["detail"] == (
+        f"Device registration unavailable. Hub {hub_id} is not currently configured to "
+        "accept external devices. Please contact the Hub administrator and try again later."
+    )
+    assert "Local Hub" not in missing.json()["detail"]
+    assert "MQTT" not in missing.json()["detail"]
+    assert "HTTPS" not in missing.json()["detail"]
+    assert state["mutations"] == []
+    assert client.get("/api/v1/devices/", headers=_auth(admin)).json()["pagination"]["total_count"] == 0
+    cached = next(item for item in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
+                  if item["hub_id"] == hub_id)
+    assert cached["route_state"] == "not_configured"
+    assert "public HTTPS URL" in cached["route_last_error"]
+    admin_refresh = client.post(f"/api/v1/local-hubs/{hub_id}/device-route/refresh", headers=_auth(admin))
+    assert admin_refresh.status_code == 422, admin_refresh.text
+    assert "public HTTPS URL" in admin_refresh.json()["detail"]
+    assert "MQTT" in admin_refresh.json()["detail"]
+
+    state["code"] = "unreachable"
+    unavailable = register()
+    assert unavailable.status_code == 502, unavailable.text
+    assert unavailable.json()["detail"] == (
+        f"Hub {hub_id} is temporarily unavailable. Please try again later."
+    )
+    assert state["mutations"] == []
+    with SessionLocal() as db:
+        row = db.get(LocalHub, hub_id)
+        assert row.https_url is None
+        assert "could not be reached" in (row.route_last_error or "")

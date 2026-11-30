@@ -137,3 +137,116 @@ def test_device_catalog_upgrade_adds_pagination_and_chip_indexes(tmp_path, monke
             "WHERE device_id = 'legacy-device'"
         ).one()
     assert tuple(row) == ('["home"]', None, None, 'regional', db.settings.hub_id)
+
+
+def test_local_hub_mqtt_hostname_and_port_are_split_without_touching_devices(tmp_path, monkeypatch):
+    from app import db
+    from app.models import Base
+
+    database_engine = create_engine(f"sqlite:///{tmp_path / 'legacy-mqtt.db'}")
+    Base.metadata.create_all(bind=database_engine)
+    with database_engine.begin() as connection:
+        connection.exec_driver_sql(
+            "INSERT INTO local_hubs "
+            "(hub_id, name, https_url, mqtt_host, mqtt_port, mqtt_use_tls, api_token_hash, "
+            "status, enrolled_at, last_sync_at) VALUES "
+            "('se-sth-01', 'Stockholm', 'https://dbmap.ddns.net:8443', 'dbmap.ddns.net:8883', 8883, 1, "
+            "'unused', 'active', '2026-01-01', '2026-02-01'), "
+            "('typed-port', 'Typed', 'https://dbmap.ddns.net:8444', 'dbmap.ddns.net:8884', 8883, 1, "
+            "'unused', 'active', '2026-01-01', NULL), "
+            "('explicit', 'Explicit', 'https://other.example:8445', 'other.example:8884', 8885, 1, "
+            "'unused', 'active', '2026-01-01', '2026-03-01')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO devices (device_id, hub_id, node_type, registration_state, "
+            "regional_labels_json, source_revision, local_status, health, availability, "
+            "lifecycle_state, provisioning_state, created_at, updated_at) VALUES "
+            "('kept-device', 'se-sth-01', 'ear', 'registered', '[]', 0, "
+            "'unknown', 'unknown', 'unobserved', 'active', 'pending', "
+            "'2026-01-01', '2026-01-01')"
+        )
+
+    monkeypatch.setattr(db, "engine", database_engine)
+    db.init_db()
+    with database_engine.connect() as connection:
+        rows = {
+            row[0]: (row[1], row[2], row[3], row[4])
+            for row in connection.exec_driver_sql(
+                "SELECT hub_id, mqtt_host, mqtt_port, last_sync_at, route_verified_at FROM local_hubs"
+            )
+        }
+        device = connection.exec_driver_sql(
+            "SELECT device_id FROM devices WHERE hub_id = 'se-sth-01'"
+        ).scalar_one()
+    assert rows["se-sth-01"] == ("dbmap.ddns.net", 8883, "2026-02-01", None)
+    assert rows["typed-port"] == ("dbmap.ddns.net", 8884, None, None)
+    assert rows["explicit"] == ("other.example:8884", 8885, "2026-03-01", None)
+    assert device == "kept-device"
+
+
+def test_manual_local_hub_routes_migrate_as_unverified_and_nullable(tmp_path, monkeypatch):
+    from app import db
+    from app.models import Base
+
+    database_engine = create_engine(f"sqlite:///{tmp_path / 'legacy-route.db'}")
+    Base.metadata.create_all(bind=database_engine)
+    with database_engine.begin() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.exec_driver_sql("DROP TABLE local_hubs")
+        connection.exec_driver_sql(
+            "CREATE TABLE local_hubs ("
+            "hub_id VARCHAR(64) PRIMARY KEY, name VARCHAR(128) NOT NULL, "
+            "https_url VARCHAR(512) NOT NULL, mqtt_host VARCHAR(253) NOT NULL, "
+            "mqtt_port INTEGER NOT NULL, mqtt_use_tls INTEGER NOT NULL, "
+            "api_token_hash VARCHAR(64) NOT NULL, status VARCHAR(16), "
+            "enrolled_at DATETIME, last_sync_at DATETIME)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO local_hubs "
+            "(hub_id, name, https_url, mqtt_host, mqtt_port, mqtt_use_tls, api_token_hash, "
+            "status, enrolled_at, last_sync_at) VALUES "
+            "('manual', 'Manual Hub', 'https://dbmap.ddns.net:8443', 'dbmap.ddns.net:8883', 8883, 1, "
+            "'credential', 'active', '2026-01-01', '2026-04-01')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO devices (device_id, hub_id, node_type, registration_state, "
+            "regional_labels_json, source_revision, local_status, health, availability, "
+            "lifecycle_state, provisioning_state, created_at, updated_at) VALUES "
+            "('kept-device', 'manual', 'ear', 'registered', '[]', 0, "
+            "'unknown', 'unknown', 'unobserved', 'active', 'pending', "
+            "'2026-01-01', '2026-01-01')"
+        )
+
+    monkeypatch.setattr(db, "engine", database_engine)
+    db.init_db()
+    with database_engine.begin() as connection:
+        row = connection.exec_driver_sql(
+            "SELECT https_url, mqtt_host, mqtt_port, mqtt_use_tls, last_sync_at, "
+            "route_verified_at, route_last_checked_at, route_last_error, api_token_hash "
+            "FROM local_hubs WHERE hub_id = 'manual'"
+        ).one()
+        device = connection.exec_driver_sql(
+            "SELECT device_id FROM devices WHERE hub_id = 'manual'"
+        ).scalar_one()
+        nullable = {
+            info[1]: info[3]
+            for info in connection.exec_driver_sql("PRAGMA table_info(local_hubs)")
+        }
+        connection.exec_driver_sql(
+            "INSERT INTO local_hubs (hub_id, name, api_token_hash, status, enrolled_at) "
+            "VALUES ('empty', 'Empty', 'credential', 'active', '2026-01-01')"
+        )
+        empty = connection.exec_driver_sql(
+            "SELECT https_url, mqtt_host, mqtt_port, mqtt_use_tls, route_verified_at "
+            "FROM local_hubs WHERE hub_id = 'empty'"
+        ).one()
+    assert tuple(row) == (
+        "https://dbmap.ddns.net:8443", "dbmap.ddns.net", 8883, 1, "2026-04-01",
+        None, None, None, "credential",
+    )
+    assert device == "kept-device"
+    assert nullable["https_url"] == 0
+    assert nullable["mqtt_host"] == 0
+    assert nullable["mqtt_port"] == 0
+    assert nullable["mqtt_use_tls"] == 0
+    assert tuple(empty) == (None, None, None, None, None)

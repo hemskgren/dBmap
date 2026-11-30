@@ -32,7 +32,7 @@ the tool cannot infer whether a configured Hub is production or disposable.
 
 ## Do this first (Ear A)
 
-Hub must be running. From the repo root:
+Hub must be running through [Deployment](./deployment.md). The simulator reads `.env` itself and does not export it for Compose. From the repo root:
 
 **1. Add Ear A and publish one observation**
 

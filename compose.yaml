@@ -1,3 +1,5 @@
+name: ${DBMAP_DEPLOYMENT_PROJECT:?Set DBMAP_DEPLOYMENT_PROJECT with scripts/dbmap-compose.sh}
+
 x-logging: &default-logging
   driver: json-file
   options:
@@ -346,7 +348,6 @@ volumes:
   firmware-catalog:
   firmware-artifacts:
   observations-data:
-
 networks:
   default:
   firmware-private:

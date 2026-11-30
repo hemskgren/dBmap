@@ -19,7 +19,7 @@ Hub-persisted Event/Track services, richer map/rules, and regional Hub pieces ar
 
 ## What to do next
 
-1. Stand up the local Hub — start with [Local deployment](docs/local-deployment.md).
+1. Stand up the local Hub — start with [Local deployment](docs/local-deployment.md) and [Deployment](docs/deployment.md).
 2. Flash and register a device — wiring in [Device wiring and pinout](docs/device-wiring-and-pinout.md); registration and USB configure in the Hub UI.
 3. Without Ear hardware, use the [Ear simulator](docs/simulator.md).
 4. When you need ports, topics, or API shapes, use [Connectivity](docs/connectivity.md), [Protocol](docs/protocol.md), and [Hub API](docs/hub-api.openapi.yaml).
