@@ -115,7 +115,7 @@ services:
 
   hub:
     build:
-      context: ./hub/bootstrap
+      context: ./hub
       additional_contexts:
         sp_packages: ./packages
     platform: linux/amd64

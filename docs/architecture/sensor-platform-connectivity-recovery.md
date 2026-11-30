@@ -848,6 +848,6 @@ Regression already in tree to keep green: `firmware/platform/node_common/test_ho
 | Indefinite boot wait | `firmware/platform/node_common/serial_config.c` — `sp_boot_wait_wifi_ip_or_usb` |
 | Product loops | `firmware/esp-ear/main/app_main.c`, `firmware/esp-output/main/app_main.c` |
 | Ear publish gate | `firmware/products/dbmap/ear/ear_observation/ear_observation.c` (`sp_mqtt_is_connected`) |
-| Hub window and event | `hub/bootstrap/app/device_monitor.py` — `_emit_transition`, `_record_event`, `sample_devices` |
-| Hub last-seen | `hub/bootstrap/app/service.py` — `apply_reported`; `hub/bootstrap/app/mqtt_listener.py` — `_on_message` |
-| Window defaults | `hub/bootstrap/app/config.py` — `device_online_window_s`, `device_monitor_interval_s` |
+| Hub window and event | `hub/app/device_monitor.py` — `_emit_transition`, `_record_event`, `sample_devices` |
+| Hub last-seen | `hub/app/service.py` — `apply_reported`; `hub/app/mqtt_listener.py` — `_on_message` |
+| Window defaults | `hub/app/config.py` — `device_online_window_s`, `device_monitor_interval_s` |

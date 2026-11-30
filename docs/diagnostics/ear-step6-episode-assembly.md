@@ -6,7 +6,7 @@
 
 ## Architecture
 
-Episodes are a **deterministic, side-effect-free read model** over [`observations`](../../hub/bootstrap/app/models.py). Original rows and `payload_json` are never modified.
+Episodes are a **deterministic, side-effect-free read model** over [`observations`](../../hub/app/models.py). Original rows and `payload_json` are never modified.
 
 ```text
 observations (source of truth)
@@ -27,7 +27,7 @@ GET /api/v1/episodes/{observation_id}?node_id=…
 | Status filter | SQL episode-level `complete` / `incomplete` **before** `LIMIT/OFFSET` |
 | Policy | Reuses `observations.read` |
 
-Code: [`hub/bootstrap/app/episode_service.py`](../../hub/bootstrap/app/episode_service.py), schemas in [`schemas.py`](../../hub/bootstrap/app/schemas.py), routes in [`api.py`](../../hub/bootstrap/app/api.py).
+Code: [`hub/app/episode_service.py`](../../hub/app/episode_service.py), schemas in [`schemas.py`](../../hub/app/schemas.py), routes in [`api.py`](../../hub/app/api.py).
 
 ## Database design
 
@@ -131,7 +131,7 @@ Full `EpisodeView` with ordered `intervals[]`. Optional `snapshot_id` excludes l
 
 ## Tests
 
-[`hub/bootstrap/tests/test_episode_assembly.py`](../../hub/bootstrap/tests/test_episode_assembly.py) covers START→PERIODIC→END, START→END, missing start/end, suspected sequence gaps, duplicate emissions, out-of-order arrival, mono discontinuity, multi-episode / multi-EAR isolation, null L1/L2 not incomplete, corrupt payload, snapshot freeze (including late END excluded), API list/detail, and observations API smoke.
+[`hub/tests/test_episode_assembly.py`](../../hub/tests/test_episode_assembly.py) covers START→PERIODIC→END, START→END, missing start/end, suspected sequence gaps, duplicate emissions, out-of-order arrival, mono discontinuity, multi-episode / multi-EAR isolation, null L1/L2 not incomplete, corrupt payload, snapshot freeze (including late END excluded), API list/detail, and observations API smoke.
 
 ## Known limitations / future work
 

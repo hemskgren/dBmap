@@ -22,9 +22,9 @@ Illustrative (not thresholds): 100 associated EARs / Observations, 5 with useful
 - `scripts/hub_event_track.py` (`list` / `watch`, fetch, `report`, `observation_diff`)
 - `scripts/lib/cross_ear_event_correlation.py` (assembly, join, promotion freeze — B2.5)
 - `scripts/lib/cross_ear_localization.py` (contributor / outlier subset)
-- `hub/bootstrap/app/models.py` (`Observation` table)
-- `hub/bootstrap/app/service.py` (`ingest_observation`, `list_observations_page`)
-- `hub/bootstrap/app/schemas.py` (`ObservationContext`, `ObservationView`)
+- `hub/app/models.py` (`Observation` table)
+- `hub/app/service.py` (`ingest_observation`, `list_observations_page`)
+- `hub/app/schemas.py` (`ObservationContext`, `ObservationView`)
 - B2.1–B2.5 diagnostics and tests
 
 ### Changed

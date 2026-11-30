@@ -19,13 +19,13 @@ START/PERIODIC/END reports inside each Ear’s range-gate episode. With
 From the repository root, using the Hub bootstrap venv:
 
 ```bash
-hub/bootstrap/.venv/bin/python scripts/helicopter_offline_b2_golden_path.py
+hub/.venv/bin/python scripts/helicopter_offline_b2_golden_path.py
 ```
 
 Focused tests:
 
 ```bash
-hub/bootstrap/.venv/bin/pytest tests/scripts/test_helicopter_offline_b2_golden_path.py -q
+hub/.venv/bin/pytest tests/scripts/test_helicopter_offline_b2_golden_path.py -q
 ```
 
 ## Deterministic parameters

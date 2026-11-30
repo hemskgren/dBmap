@@ -39,7 +39,7 @@ See the [Regional Hub README](regional/README.md) for deployment and scope.
 ## Repository layout
 
 ```text
-hub/bootstrap          Hub API, device management, Observation ingest, Device Monitor
+hub          Hub API, device management, Observation ingest, Device Monitor
 operations/            Optional infrastructure monitoring and diagnostics API
 observation/          Optional observation service and analysis scratch persistence (profile `observation`)
 mqtt                   Broker config and TLS
@@ -90,12 +90,12 @@ uv sync --group dev
 uv run ruff check
 ```
 
-From `hub/bootstrap`:
+From `hub`:
 
 ```bash
 uv sync --extra dev
 uv run ruff check app
-uv run pytest tests ../../tests
+uv run pytest tests ../tests
 ```
 
 From `observation`:

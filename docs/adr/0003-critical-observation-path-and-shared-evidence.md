@@ -15,7 +15,7 @@ EAR already has (source-verified):
 - AE signatures built and published **after** a completed Platform window job (`ae_runtime/ae_device.c`: `sp_mic_take_window_job` → `ae_signature_build` → `ae_publish_signature`), with global history (`AE_HISTORY_CAPACITY` = 32).
 - Platform per-channel snapshots (`sp_mic_get_channel` / coherent `sp_mic_take_window_job`) with per-mic RMS/peak/quality and shared `window_seq` / `measured_at_us` for a stereo measure window.
 - Default analysis window **1000 ms** (`CONFIG_SP_MIC_WINDOW_MS`).
-- Hub Observation ingest with hierarchical v1 schema and `extra="forbid"` on envelope models (`hub/bootstrap/app/schemas.py`).
+- Hub Observation ingest with hierarchical v1 schema and `extra="forbid"` on envelope models (`hub/app/schemas.py`).
 - Hub already accepts optional `context.origin = "critical_path"` on Observation ingest; EAR Critical lifecycle and `origin` emission are this ADR’s product slice. Still no DoA/TDOA, Analysis Scheduler / Resource Manager, or PAUSE/RESUME in protocol.
 
 **Normal-path END (P1):** Observation Manager owns Observation END. An activity

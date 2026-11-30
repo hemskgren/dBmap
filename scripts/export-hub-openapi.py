@@ -4,7 +4,7 @@
 The file is OpenAPI 3.0.3 so Swagger, Postman, Insomnia, Azure API Management,
 and AWS API Gateway can import it. Run from the repository:
 
-    cd hub/bootstrap && uv run --extra dev python ../../scripts/export-hub-openapi.py
+    cd hub && uv run --extra dev python ../scripts/export-hub-openapi.py
 """
 
 from __future__ import annotations

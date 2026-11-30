@@ -60,12 +60,12 @@ Track work may consume this kind of series; Phase 5A only observes it.
 
 ```bash
 # Live Hub list (opt-in; default list output unchanged)
-uv run --project hub/bootstrap python scripts/hub_event_track.py list \
+uv run --project hub python scripts/hub_event_track.py list \
   --allow-long-range-sim-ears \
   --temporal-localization
 
 # Offline unit coverage (ABDE time-varying + edge cases)
-uv run --project hub/bootstrap pytest \
+uv run --project hub pytest \
   tests/scripts/test_temporal_localization_diagnostic.py -q
 ```
 

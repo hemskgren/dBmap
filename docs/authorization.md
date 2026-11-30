@@ -84,4 +84,4 @@ Run the Rego tests from the repository root:
 sh scripts/test-policy.sh
 ```
 
-Run the API and Python tests from `hub/bootstrap` as documented in the README. Those tests stub the OPA decision to focus on API enforcement; `scripts/test-policy.sh` runs the actual Rego rules in OPA.
+Run the API and Python tests from `hub` as documented in the README. Those tests stub the OPA decision to focus on API enforcement; `scripts/test-policy.sh` runs the actual Rego rules in OPA.

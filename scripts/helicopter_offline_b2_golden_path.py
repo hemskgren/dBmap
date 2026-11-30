@@ -5,7 +5,7 @@ No MQTT, Hub API, Analysis container, or map integration.
 
 Example (from repository root, Hub bootstrap venv):
 
-  hub/bootstrap/.venv/bin/python scripts/helicopter_offline_b2_golden_path.py
+  hub/.venv/bin/python scripts/helicopter_offline_b2_golden_path.py
 """
 
 from __future__ import annotations

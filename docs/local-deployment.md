@@ -337,7 +337,7 @@ Start with Ear A:
 ## Layout and tests
 
 ```text
-hub/bootstrap          Hub API, device management, Observation ingest, Device Monitor
+hub          Hub API, device management, Observation ingest, Device Monitor
 operations/            Optional infrastructure monitoring / diagnostics API
 observation/          Optional observation service and analysis scratch storage (profile `observation`)
 mqtt                   Mosquitto + Dynamic Security
@@ -363,10 +363,10 @@ implemented services.
 uv sync --group dev
 uv run ruff check
 
-cd hub/bootstrap
+cd hub
 uv sync --extra dev
 uv run ruff check app
-uv run pytest tests ../../tests
+uv run pytest tests ../tests
 
 cd ../analysis
 uv sync --extra dev

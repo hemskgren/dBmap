@@ -447,7 +447,7 @@ def test_simulator_hierarchical_payloads() -> None:
     import sys
     from pathlib import Path
 
-    root = Path(__file__).resolve().parents[3]
+    root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "simulator" / "ear"))
     from l0_measurements import SCENARIO_IDS
     from simulate_observation import make_observation
@@ -517,7 +517,7 @@ def test_scenario_ear_lifecycle_observations_ingest() -> None:
     from importlib.util import module_from_spec, spec_from_file_location
     from pathlib import Path
 
-    root = Path(__file__).resolve().parents[3]
+    root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "simulator" / "ear"))
     spec = spec_from_file_location(
         "dbmap_ear_scenario_simulator_hub_test",

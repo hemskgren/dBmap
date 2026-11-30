@@ -96,7 +96,7 @@ if ! docker run --pull never --rm --network "$name" --user "$uid:$gid" \
   --mount "type=bind,src=$broker_files/ca.crt,dst=/test-ca.crt,readonly" \
   --mount "type=bind,src=$broker_files/credentials.json,dst=/test-credentials.json,readonly" \
   --env DBMAP_DATABASE_URL=sqlite:////data/bootstrap.db --env PYTHONDONTWRITEBYTECODE=1 \
-  --env PYTHONPATH=/repo/hub/bootstrap:/repo/simulator/ear \
+  --env PYTHONPATH=/repo/hub:/repo/simulator/ear \
   --env "CHECKOUT_CANARY=${canary##*/}" \
   --workdir /repo "$hub_image" python tests/integration/ear_mqtt/round_trip.py; then
   docker logs "$broker" >&2

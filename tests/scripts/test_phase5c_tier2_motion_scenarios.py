@@ -511,7 +511,7 @@ def write_artifacts(bundle: dict[str, Any] | None = None) -> Path:
         "",
         "```bash",
         (
-            "uv run --project hub/bootstrap python "
+            "uv run --project hub python "
             "tests/scripts/test_phase5c_tier2_motion_scenarios.py"
         ),
         "```",
@@ -531,7 +531,7 @@ cmd = [
     "uv",
     "run",
     "--project",
-    "hub/bootstrap",
+    "hub",
     "python",
     str(_ROOT / "tests/scripts/test_phase5c_tier2_motion_scenarios.py"),
 ]

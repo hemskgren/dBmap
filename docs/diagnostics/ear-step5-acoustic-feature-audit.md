@@ -8,7 +8,7 @@
 **Primary sources:**  
 `firmware/ear_components/ear_mic/{acoustic_l0,l1,l2}.c`, headers;  
 `firmware/ear_components/ear_observation/{activity_detector,ear_observation,observation_payload,episode_registry}.c`;  
-`hub/bootstrap/app/{schemas,service,models}.py`;  
+`hub/app/{schemas,service,models}.py`;  
 contracts under `docs/ear-l0-measurement-contract.md`, `docs/ear-l1-signature-contract.md`, `docs/diagnostics/ear-l2-acoustic-dynamics-contract.md`.
 
 ---
