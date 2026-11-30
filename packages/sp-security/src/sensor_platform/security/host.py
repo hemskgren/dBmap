@@ -11,10 +11,12 @@ from sqlalchemy import text
 
 from .api import security_router
 from .audit import AuditStore
+from .binding import BindingStore
+from .config import CONTRACT_VERSION, load_security_config
 from .domain import DomainCollector
-from .instrumentation import TrackUsage
+from .instrumentation import TrackUsage, authorize_current
 from .source import canonical_address
-from .usage import UsageCollector, UsageStore
+from .usage import PolicyGap, UsageCollector, UsageStore, Use, source_summary
 
 
 class SecurityHost:
@@ -26,12 +28,17 @@ class SecurityHost:
             self.collector = DomainCollector(store, audit=self.audit)
         else:
             self.collector = UsageCollector(store, audit=self.audit)
+        self.bindings = BindingStore(engine)
+        self.loaded = load_security_config()
+        self.binding_states: dict[str, str] = {}
         self._key = None
 
     @contextmanager
     def run(self):
+        self.refresh()
         self.collector.store.migrate()
         self.audit.migrate()
+        self.bindings.migrate()
         with self.engine.begin() as db:
             db.execute(text("""
                 CREATE TABLE IF NOT EXISTS sp_security_key (
@@ -42,6 +49,12 @@ class SecurityHost:
                 INSERT INTO sp_security_key VALUES (1, :value) ON CONFLICT(id) DO NOTHING
             """), {"value": token_bytes(32)})
             self._key = db.scalar(text("SELECT value FROM sp_security_key WHERE id = 1"))
+        if self.loaded.status == "ready" and self.loaded.config is not None and self._key is not None:
+            self.binding_states = self.bindings.states_for(
+                self._key, self.loaded.config.domain, self.loaded.config,
+            )
+        else:
+            self.binding_states = {}
         if isinstance(self.collector, DomainCollector):
             self.collector.relay_key = hmac.digest(self._key, b"sp-security/relay", "sha256")
         self.collector.start()
@@ -49,6 +62,107 @@ class SecurityHost:
             yield
         finally:
             self.collector.stop()
+
+    def refresh(self) -> None:
+        self.loaded = load_security_config()
+
+    def resolve(self, principal_id: str, secret: str):
+        """Return (credential or None, handled). Handled withholds the legacy MAC id."""
+        if self.loaded.status != "ready" or self.loaded.config is None or not secret:
+            return None, False
+        matched = []
+        for row in self.loaded.config.credentials:
+            if row.principal_id != principal_id:
+                continue
+            value = os.environ.get(row.secret_env, "")
+            if value and hmac.compare_digest(value.encode(), secret.encode()):
+                matched.append(row)
+        if not matched:
+            return None, False
+        if len(matched) != 1:
+            return None, True
+        return matched[0], True
+
+    def attribute_reference(self, principal_id: str, secret: str) -> bool:
+        """Attach request usage only when this service's binding matches."""
+        credential, handled = self.resolve(principal_id, secret)
+        if not handled or credential is None:
+            return handled
+        if self.binding_states.get(credential.id) in {"established", "initialized"}:
+            authorize_current(credential.id, credential.generation, credential.epoch)
+        return True
+
+    def submit_use(self, principal_id: str, secret: str, address: str | None = None) -> bool:
+        """Record use outside a request when configuration names this secret."""
+        credential, handled = self.resolve(principal_id, secret)
+        if not handled or credential is None:
+            return handled
+        if self.binding_states.get(credential.id) in {"established", "initialized"}:
+            self.collector.submit(Use(credential.id, address, credential.generation, credential.epoch))
+        return True
+
+    def note_policy_unavailable(self) -> None:
+        self.collector.submit(PolicyGap())
+
+    def bootstrap_principal_ids(self) -> dict[str, str]:
+        self.refresh()
+        if self.loaded.status != "ready" or self.loaded.config is None:
+            return {}
+        mapped = {}
+        for row in self.loaded.config.bootstrap_principals:
+            username = os.environ.get(row.username_env, "")
+            if username:
+                mapped[username] = row.id
+        return mapped
+
+    def public_identity(self) -> dict:
+        config = self.loaded.config if self.loaded.status == "ready" else None
+        service_id = os.getenv("SP_SECURITY_SERVICE_ID", "") if config is not None else ""
+        participant = config.participant(service_id) if config is not None else None
+        return {
+            "contract_version": CONTRACT_VERSION,
+            "configuration_status": "legacy" if self.loaded.status == "absent" else self.loaded.status,
+            "configuration_detail": self.loaded.detail or None,
+            "domain": config.domain if config is not None else None,
+            "service_id": participant.service if participant is not None else None,
+            "participants": [
+                {"service": row.service, "base_path": row.base_path}
+                for row in (config.participants if config is not None else ())
+            ],
+            "correlation": "unverified",
+        }
+
+    def telemetry_rows(self):
+        identity = self.public_identity()
+        service_id = identity["service_id"]
+        for row in self.collector.store.iter_recorded():
+            state = "unavailable"
+            if row["identity"] == "configured" and row["generation"] is not None and row["epoch"] is not None:
+                state = self.binding_states.get(row["credential_id"], "unavailable")
+                usage = self.collector.store.get_generation(
+                    row["credential_id"], row["generation"], row["epoch"],
+                )
+            else:
+                usage = self.collector.store.get(row["credential_id"])
+            yield {
+                "service_id": service_id,
+                "credential_id": row["credential_id"],
+                "generation": row["generation"],
+                "epoch": row["epoch"],
+                "last_success": row["last_success"],
+                "binding_state": state,
+                "correlation": "unverified",
+                "identity": row["identity"],
+                **source_summary(usage),
+            }
+
+    def api_prefix(self) -> str:
+        if self.loaded.status != "ready" or self.loaded.config is None:
+            return "/api/v1/security"
+        participant = self.loaded.config.participant(os.getenv("SP_SECURITY_SERVICE_ID", ""))
+        if participant is None:
+            return "/api/v1/security"
+        return participant.base_path
 
     def handle(self, source: str, reference: str) -> str | None:
         if self._key is None:
@@ -60,10 +174,14 @@ class SecurityHost:
         return str(UUID(bytes=hmac.digest(self._key, message, "sha256")[:16], version=4))
 
     def mount(self, app, inventory, authorize):
+        self.refresh()
         peers = frozenset(
             canonical_address(value.strip())
             for value in os.getenv("SP_SECURITY_TRUSTED_PROXY_IPS", "").split(",")
             if canonical_address(value.strip()) is not None
         )
         app.add_middleware(TrackUsage, collector=self.collector, trusted_peers=peers)
-        app.include_router(security_router(inventory, authorize, self.collector, self.audit))
+        app.include_router(security_router(
+            inventory, authorize, self.collector, self.audit,
+            identity=self.public_identity, telemetry=self.telemetry_rows, prefix=self.api_prefix(),
+        ))

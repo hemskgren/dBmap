@@ -1,3 +1,21 @@
+def test_bootstrap_principal_id_is_applied_only_when_the_user_is_created(tmp_path):
+    from app.models import Base, User
+    from app.security import bootstrap_accounts
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'bootstrap.db'}")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    bootstrap_accounts(db, {"test-admin": "regional.bootstrap.admin"})
+    admin = db.query(User).filter_by(username="test-admin").one()
+    assert admin.user_id == "regional.bootstrap.admin"
+    bootstrap_accounts(db, {"test-admin": "regional.bootstrap.other"})
+    db.refresh(admin)
+    assert admin.user_id == "regional.bootstrap.admin"
+    db.close()
+
+
 def test_security_requires_administrator_and_uses_existing_sessions(client):
     path = "/api/v1/security/credentials"
     assert client.get(path).status_code == 401

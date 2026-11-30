@@ -6,22 +6,28 @@ from dataclasses import dataclass
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .source import trusted_source
+from .source import configured_proxy_peers, trusted_source
 from .usage import Failure, UsageCollector, Use
 
 
 @dataclass(slots=True)
 class Attribution:
     credential_id: str | None = None
+    generation: int | None = None
+    epoch: str | None = None
 
 
 _active: ContextVar[Attribution | None] = ContextVar("sp_security_attribution", default=None)
 
 
-def authorize_current(credential_id: str | None) -> None:
+def authorize_current(
+    credential_id: str | None, generation: int | None = None, epoch: str | None = None,
+) -> None:
     attribution = _active.get()
     if attribution is not None and credential_id is not None:
         attribution.credential_id = credential_id
+        attribution.generation = generation
+        attribution.epoch = epoch
 
 
 def authorize_credential(request: Request, credential_id: str) -> None:
@@ -49,7 +55,9 @@ class TrackUsage:
                 value.decode("latin1") for name, value in scope["headers"]
                 if name == b"x-forwarded-for"
             ]
-            address = trusted_source(original_peer, headers, self.trusted_peers)
+            address = trusted_source(
+                original_peer, headers, configured_proxy_peers(self.trusted_peers),
+            )
         status = 0
         counted = False
 
@@ -65,7 +73,9 @@ class TrackUsage:
                 and attribution.credential_id
                 and (200 <= status < 300 or status == 304)
             ):
-                self.collector.submit(Use(attribution.credential_id, address))
+                self.collector.submit(Use(
+                    attribution.credential_id, address, attribution.generation, attribution.epoch,
+                ))
                 counted = True
             elif (
                 message["type"] == "http.response.body"

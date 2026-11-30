@@ -68,7 +68,7 @@ from app.security import (
     revoke_session,
     token_digest,
 )
-from app.sp_security import record_peer_generation, track
+from app.sp_security import record_peer_generation, security, track
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -354,9 +354,11 @@ def _policy_decision(
             body = json.load(response)
     except (urllib.error.URLError, TimeoutError, OSError, UnicodeError, ValueError) as exc:
         log.error("Regional OPA decision unavailable", exc_info=exc)
+        security.note_policy_unavailable()
         raise HTTPException(status_code=503, detail="Regional authorization unavailable") from exc
     decision = body.get("result") if isinstance(body, dict) else None
     if not isinstance(decision, bool):
+        security.note_policy_unavailable()
         raise HTTPException(status_code=503, detail="Regional OPA returned no decision")
     return decision
 

@@ -9,7 +9,10 @@ from sqlalchemy import Engine, text
 
 class AuditEvent(BaseModel):
     occurred_at: datetime
-    kind: Literal["authentication", "authorization", "credential", "credential_created", "credential_rotated", "inventory"]
+    kind: Literal[
+        "authentication", "authorization", "credential", "credential_created",
+        "credential_rotated", "inventory", "policy",
+    ]
     outcome: Literal["success", "denied", "unavailable"]
     credential_id: str | None = None
     principal_id: str | None = None

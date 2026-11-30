@@ -22,7 +22,7 @@ async def lifespan(_app: FastAPI):
     init_db()
     db = SessionLocal()
     try:
-        bootstrap_accounts(db)
+        bootstrap_accounts(db, security.bootstrap_principal_ids())
     finally:
         db.close()
     with security.run():

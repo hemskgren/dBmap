@@ -86,7 +86,7 @@ from app.schemas import (
     UserStatusBody,
     UserView,
 )
-from app.sp_security import record_rotation, track, track_configured
+from app.sp_security import record_rotation, security, track, track_configured
 
 router = APIRouter()
 FIRMWARE_CATALOG_DIR = Path(settings.firmware_catalog_dir)
@@ -151,6 +151,7 @@ def require_policy(action: str, resource_type: str):
         try:
             allowed = policy.evaluate(decision_input)
         except PolicyUnavailable as exc:
+            security.note_policy_unavailable()
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         if not allowed:
             raise HTTPException(status_code=403, detail="access denied by policy")

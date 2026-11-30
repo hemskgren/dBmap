@@ -12,7 +12,7 @@ The [ingress runner](ingress/run.sh) starts disposable Local and Regional networ
 
 The workload includes TLS and uses a test policy shim. It provides no telemetry-disabled baseline and does not measure production OPA latency, multi-process collector ownership or long-term stability. No ports are published. Do not aim the runner at existing deployment databases.
 
-Deployments must set their own exact Nginx socket-peer addresses in `SP_SECURITY_TRUSTED_PROXY_IPS` for IP attribution. With the setting empty, successful use can still be recorded and forwarded addresses are ignored. An address in this setting must identify only trusted ingress and must be updated if that ingress address changes.
+Compose trusts the Nginx service name in `SP_SECURITY_TRUSTED_PROXY_HOSTS` (default `nginx`) by resolving it per request. `SP_SECURITY_TRUSTED_PROXY_IPS` adds exact peers. With both empty, successful use can still be recorded and forwarded addresses are ignored. Neither setting accepts a subnet or a client address.
 
 The Local sync CLI can report outbound success through a Unix datagram socket. For that optional path, make the same private runtime directory available to the CLI and Hub, configure `SP_SECURITY_OUTBOUND_SOCKET` in both processes, and install the SP wheel in the CLI environment. Both sides must use the same configured Regional credential and share permission to access the socket. The bridge reports success without forwarding a token or a source IP. Local reports this coverage as unavailable when the bridge is unconfigured.
 
@@ -22,7 +22,7 @@ The deployment's file-backed SQLite database identifies the collection domain. W
 
 Each worker and the owner have bounded queues. The writer retains one failed batch for up to 30 seconds between attempts. Usage and audit writes use separate idempotency markers, so an audit failure after a successful usage commit can be retried without duplicating usage. The API reports database unavailability, observed local drops and, after an unclean owner handoff, a continuity gap. The exact number of unpersisted events lost during process termination cannot be established. Worker drop counters apply to the serving worker.
 
-Run `pytest tests/sp_security/test_domain.py tests/sp_security/test_usage.py` against the installed wheel with local Unix sockets available. The domain test starts three independent processes, forwards events through the elected worker, terminates it, verifies replacement and retention ownership, and checks orderly shutdown and takeover. The tests use disposable SQLite files.
+Run `pytest tests/sp_security/test_domain.py tests/sp_security/test_usage.py tests/sp_security/test_foundation.py` against the installed wheel with local Unix sockets available. The foundation test uses two processes and disposable SQLite files. It checks configured identity, binding mismatch, rotation, rollback, and separate collector ownership. It does not start Compose or touch a deployment database. The domain test starts three independent processes, forwards events through the elected worker, terminates it, verifies replacement and retention ownership, and checks orderly shutdown and takeover. The tests use disposable SQLite files.
 
 ## Acceptance runs and rollback
 

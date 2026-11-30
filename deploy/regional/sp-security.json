@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "domain": "regional",
+  "participants": [
+    {"service": "regional", "base_path": "/api/v1/security"}
+  ],
+  "credentials": [
+    {
+      "id": "regional.bootstrap.admin",
+      "principal_id": "regional.bootstrap.admin",
+      "generation": 1,
+      "epoch": "regional-admin-1",
+      "secret_env": "REGIONAL_BOOTSTRAP_ADMIN_PASSWORD",
+      "purpose": "administration",
+      "method": "password",
+      "direction": "inbound"
+    }
+  ],
+  "bootstrap_principals": [
+    {
+      "username_env": "REGIONAL_BOOTSTRAP_ADMIN_USERNAME",
+      "id": "regional.bootstrap.admin"
+    }
+  ]
+}

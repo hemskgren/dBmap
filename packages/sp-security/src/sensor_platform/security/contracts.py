@@ -36,6 +36,10 @@ class Credential(BaseModel):
     expires_at: datetime | None = None
     rotation_due_at: datetime | None = None
     tracking: Literal["available", "unavailable"] = "unavailable"
+    generation: int | None = None
+    epoch: str | None = None
+    binding_state: Literal["established", "initialized", "mismatch", "unavailable"] | None = None
+    correlation: Literal["unverified"] | None = None
 
     @field_validator("created_at", "rotated_at", "expires_at", "rotation_due_at")
     @classmethod

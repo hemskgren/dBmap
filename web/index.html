@@ -1206,7 +1206,9 @@
         const response = await fetch(`${publicBasePath}${path}`, { ...options, headers, cache: 'no-store' });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw new Error(formatApiDetail(body.detail) || `Request failed (${response.status}).`);
+          const error = new Error(formatApiDetail(body.detail) || `Request failed (${response.status}).`);
+          error.status = response.status;
+          throw error;
         }
         return body;
       }

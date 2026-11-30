@@ -25,11 +25,14 @@ services:
     environment:
       SP_SECURITY_CAPTURE_SOCKET_PEER: "1"
       SP_SECURITY_TRUSTED_PROXY_IPS: ${SP_SECURITY_TRUSTED_PROXY_IPS:-}
+      SP_SECURITY_TRUSTED_PROXY_HOSTS: ${SP_SECURITY_TRUSTED_PROXY_HOSTS:-nginx}
       REGIONAL_HUB_ID: ${REGIONAL_HUB_ID:-regional}
       REGIONAL_DATABASE_URL: sqlite:////data/regional.db
       REGIONAL_OPA_DECISION_URL: https://opa:8181/v1/data/regional/authz/allow
       REGIONAL_OPA_CA_FILE: /certs/ca.crt
       REGIONAL_FIRMWARE_CATALOG_DIR: /firmware
+      SP_SECURITY_CONFIG: /sp-security.json
+      SP_SECURITY_SERVICE_ID: regional
       REGIONAL_BOOTSTRAP_ADMIN_USERNAME: ${REGIONAL_BOOTSTRAP_ADMIN_USERNAME:?set admin username}
       REGIONAL_BOOTSTRAP_ADMIN_PASSWORD: ${REGIONAL_BOOTSTRAP_ADMIN_PASSWORD:?set admin password}
       REGIONAL_BOOTSTRAP_ADMIN_DISPLAY_NAME: ${REGIONAL_BOOTSTRAP_ADMIN_DISPLAY_NAME:-Community Admin}
@@ -44,6 +47,7 @@ services:
     volumes:
       - regional-data:/data
       - regional-firmware:/firmware
+      - ../deploy/regional/sp-security.json:/sp-security.json:ro
       - ${REGIONAL_CA_CERT_PATH:-./shared/trust/ca.crt}:/certs/ca.crt:ro
       - ${REGIONAL_HUB_CERT_PATH:-./shared/hub/certs/hub.crt}:/certs/hub.crt:ro
       - ${REGIONAL_HUB_KEY_PATH:-./shared/hub/certs/hub.key}:/certs/hub.key:ro
