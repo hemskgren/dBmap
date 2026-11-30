@@ -62,6 +62,14 @@ def local_outbound():
 
 
 def configured_credentials():
+    rows = security.configured_credentials()
+    if rows is not None:
+        for row in rows:
+            secret = security._secret(row)
+            if not secret:
+                continue
+            yield row.principal_id, row.purpose, secret, not security.optional_disabled(row)
+        return
     for principal, purpose, secret, active in (
         ("local-admin", "administration", settings.admin_token, True),
         ("local-viewer", "read access", settings.viewer_token, True),
@@ -94,6 +102,16 @@ def record_rotation(source: str, reference: str) -> None:
 
 
 def principals():
+    rows = security.configured_credentials()
+    if rows is not None:
+        for row in rows:
+            view = security.configured_view(row)
+            kind = "hub" if row.direction == "outbound" or row.principal_id == "regional-service" else "human"
+            yield Principal(id=row.principal_id, kind=kind, label=row.purpose, status=view.status)
+        with SessionLocal() as db:
+            for node in db.scalars(select(Node)):
+                yield Principal(id=node.node_id, kind="device", label=node.node_id, status=node.lifecycle_state)
+        return
     for principal, purpose, _secret, active in configured_credentials():
         yield Principal(
             id=principal, kind="hub" if principal == "regional-service" else "human",
@@ -125,32 +143,38 @@ def _configured_credential(principal: str, secret: str, **fields) -> Credential 
 
 def credentials():
     generations = security.audit.generations()
-    for principal, purpose, secret, active in configured_credentials():
-        configured = _configured_credential(
-            principal, secret, status="active" if active else "disabled",
-        )
-        if configured is not None:
-            yield configured
-            continue
-        yield Credential(
-            id=security.handle(principal, secret), principal_id=principal, purpose=purpose,
-            method="bearer", direction="inbound", status="active" if active else "disabled",
-            tracking="available",
-        )
-    if settings.regional_hub_token:
-        configured = _configured_credential(
-            "outbound-regional", settings.regional_hub_token, status="configured",
-            connected=outbound_available,
-        )
-        if configured is not None:
-            yield configured
-        else:
-            yield Credential(
-                id=security.handle("outbound-regional", settings.regional_hub_token),
-                principal_id="outbound-regional", purpose="peer synchronization",
-                method="bearer", direction="outbound", status="configured",
-                tracking="available" if outbound_available else "unavailable",
+    rows = security.configured_credentials()
+    if rows is not None:
+        for row in rows:
+            connected = outbound_available if row.direction == "outbound" else True
+            yield security.configured_view(row, connected=connected)
+    else:
+        for principal, purpose, secret, active in configured_credentials():
+            configured = _configured_credential(
+                principal, secret, status="active" if active else "disabled",
             )
+            if configured is not None:
+                yield configured
+                continue
+            yield Credential(
+                id=security.handle(principal, secret), principal_id=principal, purpose=purpose,
+                method="bearer", direction="inbound", status="active" if active else "disabled",
+                tracking="available",
+            )
+        if settings.regional_hub_token:
+            configured = _configured_credential(
+                "outbound-regional", settings.regional_hub_token, status="configured",
+                connected=outbound_available,
+            )
+            if configured is not None:
+                yield configured
+            else:
+                yield Credential(
+                    id=security.handle("outbound-regional", settings.regional_hub_token),
+                    principal_id="outbound-regional", purpose="peer synchronization",
+                    method="bearer", direction="outbound", status="configured",
+                    tracking="available" if outbound_available else "unavailable",
+                )
     with SessionLocal() as db:
         for row in db.scalars(select(BootstrapToken)):
             credential_id = security.handle("bootstrap", row.token_hash)
@@ -225,6 +249,16 @@ def policies():
 
 
 def bindings():
+    rows = security.configured_credentials()
+    if rows is not None:
+        for row in rows:
+            if row.direction != "inbound":
+                continue
+            view = security.configured_view(row)
+            if view.status in {"absent", "disabled"}:
+                continue
+            yield {"principal_id": row.principal_id, "role_id": row.principal_id.removeprefix("local-")}
+        return
     for subject, _purpose, _secret, _active in configured_credentials():
         yield {"principal_id": subject, "role_id": subject.removeprefix("local-")}
 

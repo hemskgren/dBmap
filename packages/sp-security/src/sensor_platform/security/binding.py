@@ -20,6 +20,7 @@ class BindingStore:
     def __init__(self, engine: Engine):
         self.engine = engine
         self.created: set[tuple[str, int, str]] = set()
+        self.warnings: list[str] = []
 
     def migrate(self) -> None:
         with self.engine.begin() as db:
@@ -73,8 +74,9 @@ class BindingStore:
             return "mismatch"
 
     def states_for(self, key: bytes, domain: str, config: SecurityConfig) -> dict[str, str]:
-        """Bind every configured credential. Identical secrets are left unavailable."""
+        """Bind configured credentials. Absent optional credentials are not bound."""
         self.created.clear()
+        self.warnings = []
         values: dict[str, list] = {}
         for credential in config.credentials:
             secret = os.environ.get(credential.secret_env, "")
@@ -85,10 +87,34 @@ class BindingStore:
             for credential in config.credentials
         }
         states = {}
+        reported: set[frozenset[str]] = set()
         for credential in config.credentials:
             secret = os.environ.get(credential.secret_env, "")
-            if not secret or len(values.get(secret, [])) != 1:
+            if not secret:
+                if not credential.optional:
+                    states[credential.id] = "unavailable"
+                continue
+            sharers = values.get(secret, [])
+            if len(sharers) != 1:
+                names = frozenset(item.secret_env for item in sharers)
+                required = [item for item in sharers if not item.optional]
+                if credential.optional and required:
+                    if names not in reported:
+                        others = ", ".join(sorted(item.secret_env for item in required))
+                        self.warnings.append(
+                            f"{credential.secret_env} is disabled because it matches {others}"
+                        )
+                        reported.add(names)
+                    continue
+                if required and len(required) == 1 and not credential.optional:
+                    states[credential.id] = self.evaluate(key, domain, credential, secret, active)
+                    continue
                 states[credential.id] = "unavailable"
+                if names not in reported:
+                    self.warnings.append(
+                        f"{', '.join(sorted(names))} resolve to the same secret"
+                    )
+                    reported.add(names)
                 continue
             states[credential.id] = self.evaluate(key, domain, credential, secret, active)
         return states

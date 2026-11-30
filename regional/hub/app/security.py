@@ -175,3 +175,10 @@ def revoke_session(db: Session, token: str) -> None:
 def issue_hub_credential() -> tuple[str, str]:
     token = secrets.token_urlsafe(32)
     return token, hashlib.sha256(token.encode()).hexdigest()
+
+
+def enrollment_identity(hub_id: str, generation: int) -> tuple[str, int, str]:
+    """Stable Regional identity for one issued Local Hub credential generation."""
+    if generation < 1:
+        raise ValueError("enrollment generation must be positive")
+    return f"regional.inbound.{hub_id}", generation, f"{hub_id}-{generation}"

@@ -70,7 +70,11 @@ def security_router(
                 usage = usage_for(record)
                 coverage = collector.coverage()
                 collection_status = coverage["collection_status"]
-                if usage["last_success"] is not None:
+                if record.status == "absent":
+                    state = "absent"
+                elif record.status == "disabled":
+                    state = "disabled"
+                elif usage["last_success"] is not None:
                     state = "recorded"
                 elif record.tracking == "unavailable" or collection_status in {
                     "collector relay unavailable", "storage unavailable",
