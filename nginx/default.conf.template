@@ -159,7 +159,7 @@ server {
         return 503 '{"detail":"Optional firmware builder is not running. Start it with docker compose --profile firmware-build up -d firmware-builder nginx."}';
     }
 
-    # Analysis scratch API, served by the optional observations service. Must stay above the Hub /api catch-all.
+    # Analysis scratch API, served by the observations service. Must stay above the Hub /api catch-all.
     location ~ ^(?<analysis_request_base>/[^/]+(?:/[^/]+)*)?(?<analysis_api_uri>/api/v1/analysis(?:/.*)?)$ {
         if ($analysis_request_base != $dbmap_public_base_path) { return 404; }
         error_page 502 503 504 = @analysis_unavailable;
@@ -177,7 +177,7 @@ server {
     location @analysis_unavailable {
         default_type application/json;
         add_header Cache-Control "no-store" always;
-        return 503 '{"detail":"Optional observations service is not running. Enable COMPOSE_PROFILES=observations (or pass --profile observations) and run docker compose up -d observations nginx."}';
+        return 503 '{"detail":"Observations service is unavailable. Run docker compose up -d observations nginx."}';
     }
 
     # Optional Operations monitoring API. It starts in a separate profile and

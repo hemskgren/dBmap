@@ -9,7 +9,7 @@ Scratch data is **temporary** (TTL-bound). It is not durable Event history.
 ## Prerequisites
 
 - Hub reachable over HTTPS with project `.env` (`DBMAP_LAN_IP`, `DBMAP_ADMIN_TOKEN`, CA).
-- Observations Compose profile enabled (`COMPOSE_PROFILES=observations`) for `publish`.
+- Observations service running (it starts with the default Compose project) for `publish`.
 - Ears (or SIM-EAR) must have already ingested Observation reports into Hub.
 
 ## Read-only analysis

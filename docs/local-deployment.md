@@ -33,7 +33,7 @@ Hardware in this repo today: ESP32-based Ear and Output firmware (shared `node_c
 
 | Area | Working | To do |
 | --- | --- | --- |
-| Hub stack | Compose: Mosquitto TLS, Nginx HTTPS, Hub API, web UI, OPA, SQLite; optional Operations and observations services | Regional Hub, planned maintenance windows |
+| Hub stack | Compose: Mosquitto TLS, Nginx HTTPS, Hub API, web UI, OPA, observations, SQLite; optional Operations | Regional Hub, planned maintenance windows |
 | Security | Per-device MQTT logins, local CA, bearer admin/viewer tokens, optional host fail2ban | Device flash encryption / secure boot, mTLS, automated cert rotation |
 | Ear | Wi-Fi, provision, MQTT hello/health/keepalive, mic path / reported levels, Hub observation ingest | On-device DSP/classification product path, cross-Ear event/track engine |
 | Output | Provision, MQTT, relay on/off timed, HTTPS/file audio play/stop, Hub command API | Hub “rules” that choose Outputs by map area automatically; richer media library UX |
@@ -65,10 +65,9 @@ DBMAP_LOCAL_MQTT_HOST=hub.local
 DBMAP_LOCAL_MQTT_PORT=8883
 DBMAP_PUBLIC_HUB_URL=
 DBMAP_PUBLIC_HUB_HOST=
-COMPOSE_PROFILES=observations
 ```
 
-Generate each secret with `openssl rand -hex 32`. Keep admin and viewer tokens different. `chmod 600 .env`. For a minimal Hub, omit `COMPOSE_PROFILES` or leave it empty. Profiles are comma-separated — for example `observations,firmware-build` when you also want the on-Hub ESP-IDF builder. An existing `.env` that still sets `COMPOSE_PROFILES=analysis` does not start the observations service; change that value before the next installation.
+Generate each secret with `openssl rand -hex 32`. Keep admin and viewer tokens different. `chmod 600 .env`. Observations starts with the default Compose project. `COMPOSE_PROFILES` is only for the optional services, comma-separated — for example `firmware-build` when you also want the on-Hub ESP-IDF builder. An existing `.env` that still sets `COMPOSE_PROFILES=analysis` or `COMPOSE_PROFILES=observations` does not control this service; clear that value, or leave only `operations` and `firmware-build`.
 
 `DBMAP_HUB_ID` is the Hub id shown in the UI (default `local-01`). Change it in `.env` and recreate `hub` if you run several Hubs later.
 
@@ -92,9 +91,9 @@ Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key on
 
 - Optional path prefix: `DBMAP_PUBLIC_BASE_PATH=/dbmap` (or empty for `/`).
 - OPA is HTTPS-only on a private network; policy lives in `policy/` and reloads on change. Policy unit tests: `sh scripts/test-policy.sh`.
-- Optional observations service: Compose profile `observations`, enabled for normal development by `COMPOSE_PROFILES=observations` in `.env`. Own SQLite volume `observations-data` and the existing `/api/v1/analysis/*` routes via Nginx. Omit the profile for a minimal Hub; EAR ingest and Hub Observation APIs are unaffected. When the profile is off, those routes return JSON `503`.
+- Observations service: part of the default Compose project. Own SQLite volume `observations-data` and the existing `/api/v1/analysis/*` routes via Nginx. EAR ingest and Hub Observation APIs stay on `hub`.
 - Optional Operations service: Compose profile `operations`; it is the sole active owner of infrastructure monitoring and Docker runtime diagnostics. Start with `docker compose --profile operations up -d --build hub nginx opa operations web mosquitto`. Operations requires OPA for authorization. If viewer requests receive `access denied by policy`, verify the mounted `policy/authz.rego` includes the `operations.*.read` actions and restart OPA with `docker compose restart opa`. Hub does not depend on Operations and does not mount the Docker socket.
-- Optional firmware builder: Compose profile `firmware-build` (not required for normal Hub use; heavy ESP-IDF image). Enable with `COMPOSE_PROFILES=observations,firmware-build` or `docker compose --profile firmware-build up -d firmware-builder nginx`.
+- Optional firmware builder: Compose profile `firmware-build` (not required for normal Hub use; heavy ESP-IDF image). Enable with `COMPOSE_PROFILES=firmware-build` or `docker compose --profile firmware-build up -d firmware-builder nginx`.
 - Trust `shared/trust/ca.crt` in browsers/OS clients that talk to the Hub; CLI tools use `--cacert shared/trust/ca.crt`.
 - Optional mDNS: `./scripts/publish-hub-mdns.sh "$DBMAP_LAN_IP"`.
 
@@ -269,7 +268,7 @@ All `scripts/hub_*.py` tools read Hub address and `DBMAP_ADMIN_TOKEN` from `.env
 uv run python scripts/hub_summary.py list          # Hub overview / component snapshot (not Operations history)
 uv run python scripts/hub_admin.py list            # Nodes (summary table)
 uv run python scripts/hub_admin.py list --detail   # Summary + reported state + Hub installation
-uv run python scripts/map_demo_helicopter.py upload  # Temporary Helicopter map layers (analysis scratch; needs COMPOSE_PROFILES=observations)
+uv run python scripts/map_demo_helicopter.py upload  # Temporary Helicopter map layers (analysis scratch on the observations service)
 uv run python scripts/map_demo_helicopter.py clear   # Remove map-demo scratch objects
 uv run python scripts/hub_map_analysis.py analyze  # Compact complete-snapshot analysis (see docs/hub-map-analysis.md)
 uv run python scripts/hub_map_analysis.py analyze --detailed  # Full diagnostics
@@ -313,7 +312,7 @@ To remove a whole Local or Regional Compose project, including its database, bro
 
 `scripts/maintenance/reset-deployment.sh` stops one Compose project and removes its containers, networks, and named volumes. `local` selects this checkout. `regional` selects `regional/`. The project name is `COMPOSE_PROJECT_NAME` in that directory's `.env`, the directory name for Local when the variable is absent, or `regional` for Regional when it is absent. The script unsets a shell `COMPOSE_PROJECT_NAME` before calling Compose and passes `--project-name`.
 
-Local removal includes the `observations`, `operations`, and `firmware-build` profiles, so `observations-data`, `operations-data`, and `firmware-artifacts` are removed even when `.env` enables only `observations`. Regional removal removes `regional-data` and `regional-firmware`.
+Local removal includes the default project, so `observations-data` is removed with it, and the `operations` and `firmware-build` profiles, so `operations-data` and `firmware-artifacts` are removed even when `.env` does not enable them. Regional removal removes `regional-data` and `regional-firmware`.
 
 The script leaves `.env`, certificates, policy, identity files, and `shared/simulator/sim-ear-*.json` in place. After a Local reset, delete the simulator files before creating new `SIM-EAR-*` nodes.
 
@@ -339,7 +338,7 @@ Start with Ear A:
 ```text
 hub          Hub API, device management, Observation ingest, Device Monitor
 operations/            Optional infrastructure monitoring / diagnostics API
-observations/         Optional observations service and analysis scratch storage (profile `observations`)
+observations/         Observations service and analysis scratch storage
 mqtt                   Mosquitto + Dynamic Security
 nginx/                 HTTPS gateway and API routing
 web                    Hub UI (+ /map and optional Operations views)

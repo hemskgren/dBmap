@@ -295,8 +295,6 @@ services:
       start_period: 10s
 
   observations:
-    profiles:
-      - observations
     build:
       context: ./observations
     platform: linux/amd64

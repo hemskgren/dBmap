@@ -18,7 +18,7 @@ Message fields are in the [protocol reference](./protocol.md). Authorization act
 | `opa` | `hub`, `observations`, and optional `operations` on `opa-private` | HTTPS | `8181` | No host port. Decision URL `POST /v1/data/dbmap/authz/allow`. |
 | `mosquitto` | Devices, simulator, `hub`, and the LAN | MQTT 3.1.1 over TLS | `${DBMAP_LAN_IP}:8883` | Username and password. Server certificate only; clients do not present a certificate. |
 | `firmware-builder` | `nginx` on `firmware-private` | HTTPS | `8443` | Optional `firmware-build` profile. No host port. |
-| `observations` | `nginx` on the Compose network | HTTPS | `8443` | Optional `observations` profile (`COMPOSE_PROFILES=observations` in normal/dev). No host port. Serves `/api/v1/analysis/*`. Own SQLite. |
+| `observations` | `nginx` on the Compose network | HTTPS | `8443` | Default Compose service. No host port. Serves `/api/v1/analysis/*`. Own SQLite. |
 | `operations` | `nginx` on the Compose network; OPA on `opa-private` | HTTPS | `8443` | Optional `operations` profile. No host port. Own SQLite. |
 | SQLite | The `hub` process | File | none | `sqlite:////data/bootstrap.db` |
 | Observations SQLite | The `observations` process | File | none | `sqlite:////data/analysis.db` on `observations-data` |
@@ -26,7 +26,7 @@ Message fields are in the [protocol reference](./protocol.md). Authorization act
 | Board USB serial | The laptop browser | Web Serial | 115200 baud | Identity, flash, and NVS provisioning. The Hub is not on this path. |
 | NTP server | The Output board | SNTP, UDP | `123` | `NTP_SERVER` (platform builder env), default `se.pool.ntp.org` if unset. Set at firmware build time into `CONFIG_DBMAP_NTP_SERVER`. |
 
-`opa-private` and `firmware-private` are internal Compose networks. OPA shares a network with `hub` and the optional `observations` service. The firmware builder shares `firmware-private` with Nginx and with `hub`, which uses it only for the builder health check. The observations service does not join `firmware-private` and does not mount Hub SQLite.
+`opa-private` and `firmware-private` are internal Compose networks. OPA shares a network with `hub` and the `observations` service. The firmware builder shares `firmware-private` with Nginx and with `hub`, which uses it only for the builder health check. The observations service does not join `firmware-private` and does not mount Hub SQLite.
 
 ## Laptop opens one device
 

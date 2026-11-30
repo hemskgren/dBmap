@@ -41,7 +41,7 @@ See the [Regional Hub README](regional/README.md) for deployment and scope.
 ```text
 hub          Hub API, device management, Observation ingest, Device Monitor
 operations/            Optional infrastructure monitoring and diagnostics API
-observations/         Optional observations service and analysis scratch persistence (profile `observations`)
+observations/         Observations service and analysis scratch persistence
 mqtt                   Broker config and TLS
 nginx/                 HTTPS gateway and API routing
 web/                   Hub UI, including optional Operations views
