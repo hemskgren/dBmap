@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .source import trusted_source
+from .source import configured_proxy_peers, trusted_source
 from .usage import Failure, UsageCollector, Use
 
 
@@ -55,7 +55,9 @@ class TrackUsage:
                 value.decode("latin1") for name, value in scope["headers"]
                 if name == b"x-forwarded-for"
             ]
-            address = trusted_source(original_peer, headers, self.trusted_peers)
+            address = trusted_source(
+                original_peer, headers, configured_proxy_peers(self.trusted_peers),
+            )
         status = 0
         counted = False
 

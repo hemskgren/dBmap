@@ -7,7 +7,7 @@ const TIME_FIELDS = new Set([
 const TONE_FIELDS = new Set([
   'status', 'tracking', 'enforcement', 'outcome', 'collection_status',
   'usage_state', 'policy_description_status', 'binding_state', 'correlation',
-  'participant_state', 'configuration_status',
+  'participant_state', 'configuration_status', 'source_attribution',
 ]);
 const LABELS = {
   collection_status: 'Collection status',
@@ -35,6 +35,9 @@ const LABELS = {
   rotation_due_at: 'Rotation due',
   last_success: 'Last success',
   usage_state: 'Usage state',
+  source_attribution: 'Source attribution',
+  last_observed_source_ip: 'Last observed source IP',
+  last_observed_source_ip_at: 'Last observed from that address',
   first_seen: 'First seen',
   last_used: 'Last used',
   request_count: 'Request count',
@@ -93,7 +96,10 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
   const sections = [
     ['Overview', 'overview', ['collection_status', 'last_flush', 'principal_count', 'credential_count']],
     ['Principals', 'principals', ['label', 'kind', 'status']],
-    ['Credentials', 'credentials', ['purpose', 'method', 'direction', 'status', 'tracking']],
+    ['Credentials', 'credentials', [
+      'purpose', 'method', 'direction', 'status', 'tracking',
+      'source_attribution', 'last_observed_source_ip',
+    ]],
     ['Roles', 'roles', ['id', 'description']],
     ['Role bindings', 'role-bindings', ['principal_id', 'role_id']],
     ['Access conditions', 'access-conditions', ['action', 'predicate', 'enforcement']],
@@ -179,6 +185,16 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
     return String(value);
   }
 
+  function presentField(record, field) {
+    const value = record[field];
+    const missing = value === null || value === undefined || value === '';
+    if (missing && (field === 'last_observed_source_ip' || field === 'last_observed_source_ip_at')) {
+      if (record.source_attribution === 'unavailable') return 'Unavailable';
+      if (record.source_attribution === 'not_observed') return 'None recorded';
+    }
+    return presentValue(field, value);
+  }
+
   function labelFor(field) {
     if (LABELS[field]) return LABELS[field];
     return field.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
@@ -206,7 +222,7 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
     const list = add(parent, 'dl', undefined, 'sp-security-meta');
     for (const field of fields) {
       add(list, 'dt', labelFor(field));
-      const dd = add(list, 'dd', presentValue(field, record[field]));
+      const dd = add(list, 'dd', presentField(record, field));
       paint(dd, field, record[field]);
     }
   }
@@ -231,7 +247,7 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
     for (const record of records) {
       const row = add(body, 'tr');
       for (const field of fields) {
-        const text = presentValue(field, record[field]);
+        const text = presentField(record, field);
         const cell = add(row, 'td');
         const clip = add(cell, 'span', text, 'sp-security-clip');
         clip.title = text;
@@ -278,7 +294,8 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
         ['Credential', ['purpose', 'method', 'direction', 'status']],
         ['Lifecycle', ['created_at', 'created_by', 'rotated_at', 'expires_at', 'rotation_due_at']],
         ['Usage', [
-          'last_success', 'tracking', 'usage_state',
+          'last_success', 'tracking', 'usage_state', 'source_attribution',
+          'last_observed_source_ip', 'last_observed_source_ip_at',
           ...['generation', 'epoch', 'binding_state', 'correlation'].filter((field) => (
             record[field] !== null && record[field] !== undefined && record[field] !== ''
           )),
@@ -290,8 +307,13 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
       }
       add(content, 'h4', 'Recent source IP addresses');
       const addresses = Array.isArray(record.recent_source_ips) ? record.recent_source_ips : [];
-      if (!addresses.length) add(content, 'p', 'No trusted source addresses recorded.', 'sp-security-empty');
-      else renderTable(content, addresses, ['address', 'first_seen', 'last_used', 'request_count']);
+      if (addresses.length) {
+        renderTable(content, addresses, ['address', 'first_seen', 'last_used', 'request_count']);
+      } else if (record.last_success) {
+        add(content, 'p', 'Source attribution is unavailable. Successful use was recorded without a trusted source address.', 'sp-security-empty');
+      } else {
+        add(content, 'p', 'No usage recorded for this credential.', 'sp-security-empty');
+      }
     });
   }
 
@@ -400,7 +422,10 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
         const telemetry = await request(telemetryPath);
         const items = Array.isArray(telemetry.items) ? telemetry.items : [];
         if (!items.length) add(content, 'p', 'No usage recorded for this service.', 'sp-security-empty');
-        else renderTable(content, items, ['credential_id', 'generation', 'epoch', 'binding_state', 'correlation', 'last_success']);
+        else renderTable(content, items, [
+          'credential_id', 'generation', 'epoch', 'binding_state', 'correlation',
+          'last_success', 'source_attribution', 'last_observed_source_ip',
+        ]);
       } catch (error) {
         add(content, 'p', `Usage ${participantState(error)}.`, 'sp-security-warn');
       }

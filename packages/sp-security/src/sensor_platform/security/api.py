@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from .audit import AuditStore
 from .contracts import Inventory
 from .pagination import Snapshots
-from .usage import UsageCollector
+from .usage import UsageCollector, source_summary
 
 
 def security_router(
@@ -58,17 +58,16 @@ def security_router(
                 }
         raise HTTPException(404, "principal not found")
 
+    def usage_for(record):
+        if record.generation is not None and record.epoch is not None:
+            return collector.store.get_generation(record.id, record.generation, record.epoch)
+        return collector.store.get(record.id)
+
     @router.get("/credentials/{credential_id}")
     def credential(credential_id: str):
         for record in inventory.credentials():
             if record.id == credential_id:
-                if record.generation is not None and record.epoch is not None:
-                    usage = collector.store.get_generation(
-                        record.id, record.generation, record.epoch,
-                    )
-                else:
-                    usage = collector.store.get(record.id)
-                latest = next(iter(usage["recent_source_ips"]), {})
+                usage = usage_for(record)
                 coverage = collector.coverage()
                 collection_status = coverage["collection_status"]
                 if usage["last_success"] is not None:
@@ -83,10 +82,14 @@ def security_router(
                     state = "not_observed"
                 return {
                     **record.model_dump(), **usage, "usage_state": state,
-                    "last_observed_source_ip": latest.get("address"),
-                    "last_observed_source_ip_at": latest.get("last_used"),
+                    **source_summary(usage),
                 }
         raise HTTPException(404, "credential not found")
+
+    def credential_rows():
+        for record in inventory.credentials():
+            usage = usage_for(record)
+            yield {**record.model_dump(), **source_summary(usage)}
 
     snapshots = Snapshots()
 
@@ -102,7 +105,7 @@ def security_router(
 
     for name, rows in (
         ("principals", inventory.principals),
-        ("credentials", inventory.credentials),
+        ("credentials", credential_rows),
         ("roles", inventory.roles),
         ("role-bindings", inventory.bindings),
         ("policies", inventory.policies),

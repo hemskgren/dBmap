@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
-from sensor_platform.security.source import trusted_source
-from sensor_platform.security.usage import UsageStore, Use
+from sensor_platform.security.source import configured_proxy_peers, trusted_source
+from sensor_platform.security.usage import UsageStore, Use, source_summary
 from sqlalchemy import create_engine
 
 
@@ -13,6 +13,35 @@ def test_source_requires_known_original_peer():
     assert trusted_source("10.0.0.1", ["::ffff:203.0.113.4"], proxies) == "203.0.113.4"
     assert trusted_source("10.0.0.1", ["2001:0db8::0001"], proxies) == "2001:db8::1"
     assert trusted_source("10.0.0.1", ["fe80::1%eth0"], proxies) is None
+
+
+def test_named_proxy_is_trusted_only_at_its_resolved_address(monkeypatch):
+    monkeypatch.setenv("SP_SECURITY_TRUSTED_PROXY_HOSTS", "nginx, *, 10.0.0.0/24")
+    monkeypatch.delenv("SP_SECURITY_TRUSTED_PROXY_IPS", raising=False)
+
+    def lookup(host, *_args, **_kwargs):
+        assert host == "nginx"
+        return [(None, None, None, None, ("172.20.0.3", 0))]
+
+    monkeypatch.setattr("sensor_platform.security.source.socket.getaddrinfo", lookup)
+    peers = configured_proxy_peers()
+    assert peers == frozenset({"172.20.0.3"})
+    assert trusted_source("172.20.0.3", ["203.0.113.9"], peers) == "203.0.113.9"
+    assert trusted_source("203.0.113.9", ["203.0.113.9"], peers) is None
+    assert trusted_source("172.20.0.3", ["203.0.113.9, 198.51.100.2"], peers) is None
+
+
+def test_source_summary_distinguishes_missing_attribution_from_no_use():
+    assert source_summary({"last_success": None, "recent_source_ips": []})["source_attribution"] == "not_observed"
+    assert source_summary({
+        "last_success": "2026-11-30T06:00:00+00:00", "recent_source_ips": [],
+    })["source_attribution"] == "unavailable"
+    summary = source_summary({
+        "last_success": "2026-11-30T06:00:00+00:00",
+        "recent_source_ips": [{"address": "203.0.113.9", "last_used": "2026-11-30T06:00:00+00:00"}],
+    })
+    assert summary["source_attribution"] == "recorded"
+    assert summary["last_observed_source_ip"] == "203.0.113.9"
 
 
 def test_usage_retry_eviction_restart_and_expiration(tmp_path):

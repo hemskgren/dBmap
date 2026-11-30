@@ -254,6 +254,23 @@ class UsageStore:
                 yield {**dict(row), "identity": "configured"}
 
 
+def source_summary(usage: dict) -> dict:
+    """Separate a missing trusted address from a credential that has no recorded use."""
+    recent = usage["recent_source_ips"]
+    latest = recent[0] if recent else {}
+    if recent:
+        attribution = "recorded"
+    elif usage["last_success"] is not None:
+        attribution = "unavailable"
+    else:
+        attribution = "not_observed"
+    return {
+        "source_attribution": attribution,
+        "last_observed_source_ip": latest.get("address"),
+        "last_observed_source_ip_at": latest.get("last_used"),
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class Failure:
     status: int

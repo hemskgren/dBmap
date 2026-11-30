@@ -12,7 +12,7 @@ The [ingress runner](ingress/run.sh) starts disposable Local and Regional networ
 
 The workload includes TLS and uses a test policy shim. It provides no telemetry-disabled baseline and does not measure production OPA latency, multi-process collector ownership or long-term stability. No ports are published. Do not aim the runner at existing deployment databases.
 
-Deployments must set their own exact Nginx socket-peer addresses in `SP_SECURITY_TRUSTED_PROXY_IPS` for IP attribution. With the setting empty, successful use can still be recorded and forwarded addresses are ignored. An address in this setting must identify only trusted ingress and must be updated if that ingress address changes.
+Compose trusts the Nginx service name in `SP_SECURITY_TRUSTED_PROXY_HOSTS` (default `nginx`) by resolving it per request. `SP_SECURITY_TRUSTED_PROXY_IPS` adds exact peers. With both empty, successful use can still be recorded and forwarded addresses are ignored. Neither setting accepts a subnet or a client address.
 
 The Local sync CLI can report outbound success through a Unix datagram socket. For that optional path, make the same private runtime directory available to the CLI and Hub, configure `SP_SECURITY_OUTBOUND_SOCKET` in both processes, and install the SP wheel in the CLI environment. Both sides must use the same configured Regional credential and share permission to access the socket. The bridge reports success without forwarding a token or a source IP. Local reports this coverage as unavailable when the bridge is unconfigured.
 

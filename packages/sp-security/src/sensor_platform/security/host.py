@@ -16,7 +16,7 @@ from .config import CONTRACT_VERSION, load_security_config
 from .domain import DomainCollector
 from .instrumentation import TrackUsage, authorize_current
 from .source import canonical_address
-from .usage import PolicyGap, UsageCollector, UsageStore, Use
+from .usage import PolicyGap, UsageCollector, UsageStore, Use, source_summary
 
 
 class SecurityHost:
@@ -137,8 +137,13 @@ class SecurityHost:
         service_id = identity["service_id"]
         for row in self.collector.store.iter_recorded():
             state = "unavailable"
-            if row["identity"] == "configured":
+            if row["identity"] == "configured" and row["generation"] is not None and row["epoch"] is not None:
                 state = self.binding_states.get(row["credential_id"], "unavailable")
+                usage = self.collector.store.get_generation(
+                    row["credential_id"], row["generation"], row["epoch"],
+                )
+            else:
+                usage = self.collector.store.get(row["credential_id"])
             yield {
                 "service_id": service_id,
                 "credential_id": row["credential_id"],
@@ -148,6 +153,7 @@ class SecurityHost:
                 "binding_state": state,
                 "correlation": "unverified",
                 "identity": row["identity"],
+                **source_summary(usage),
             }
 
     def api_prefix(self) -> str:
