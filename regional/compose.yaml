@@ -1,4 +1,4 @@
-name: regional
+name: ${COMPOSE_PROJECT_NAME:-regional}
 
 services:
   hub:

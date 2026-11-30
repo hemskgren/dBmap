@@ -103,7 +103,7 @@ initialization, after preserving Device Monitor checkpoint continuity.
 | `DBMAP_HUB_API_HOST` | `hub-bootstrap` | Hub-owned diagnostics host |
 | `DBMAP_HUB_API_PORT` | `8443` | Hub-bootstrap HTTPS port |
 | `DBMAP_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine Unix socket path |
-| `DBMAP_COMPOSE_PROJECT` | Auto-detected | Compose project filter for runtime access |
+| `DBMAP_COMPOSE_PROJECT` | This container's Compose project | Limits runtime access to that project. An empty value uses the container label and does not select another installation. |
 | `DBMAP_PUBLIC_BASE_PATH` | Empty | Public URL prefix used for Nginx health probes |
 | `DBMAP_CORE_MONITOR_ENABLED` | `true` | Enable the Core worker |
 | `DBMAP_CORE_MONITOR_INTERVAL_S` | `60` | Core polling interval |

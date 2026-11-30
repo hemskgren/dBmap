@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -20,6 +21,44 @@ from lib.hub_cli import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OLDER_THAN_HOURS = 4.0
+_PROJECT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
+
+
+def _checkout_env_value(key: str) -> str:
+    """Read one value from this checkout's .env, ignoring the process environment."""
+    env_file = REPO_ROOT / ".env"
+    found = ""
+    try:
+        lines = env_file.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return ""
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        name, value = stripped.split("=", 1)
+        if name.strip() != key:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        found = value.strip()
+    return found
+
+
+def _normalize_project_name(value: str) -> str:
+    normalized = re.sub(r"[^a-z0-9_-]", "", value.strip().lower())
+    if _PROJECT_NAME.fullmatch(normalized) is None:
+        raise RuntimeError(f"Compose project name {value!r} is not usable")
+    return normalized
+
+
+def _compose_project_name() -> str:
+    """Project selected by this checkout, not by an inherited shell variable."""
+    configured = _checkout_env_value("COMPOSE_PROJECT_NAME")
+    raw = configured or REPO_ROOT.name
+    return _normalize_project_name(raw)
+
 
 DEVICE_WIPE_TABLES = (
     "observations",
@@ -44,7 +83,15 @@ DEVICE_WIPE_TABLES = (
 
 def _compose(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["docker", "compose", *args],
+        [
+            "docker",
+            "compose",
+            "--project-name",
+            _compose_project_name(),
+            "--project-directory",
+            str(REPO_ROOT),
+            *args,
+        ],
         cwd=REPO_ROOT,
         check=check,
         text=True,
@@ -62,21 +109,19 @@ def _run_python_in_hub(code: str, *, require_stopped: bool = False) -> str:
         raise RuntimeError(
             "hub-bootstrap is still running; stop it before wipe-device-data"
         )
+    project = [
+        "docker",
+        "compose",
+        "--project-name",
+        _compose_project_name(),
+        "--project-directory",
+        str(REPO_ROOT),
+    ]
     if _hub_bootstrap_running():
-        command = [
-            "docker",
-            "compose",
-            "exec",
-            "-T",
-            "hub-bootstrap",
-            "python",
-            "-c",
-            code,
-        ]
+        command = [*project, "exec", "-T", "hub-bootstrap", "python", "-c", code]
     else:
         command = [
-            "docker",
-            "compose",
+            *project,
             "run",
             "--rm",
             "--no-deps",
@@ -305,6 +350,7 @@ def main() -> int:
     if print_help_without_arguments(parser):
         return 0
     args = parser.parse_args()
+    print(f"Compose project: {_compose_project_name()}")
     try:
         if args.command == "clear":
             result = clear_all_observations()

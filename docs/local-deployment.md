@@ -88,7 +88,7 @@ set +a
 docker compose up --build -d
 ```
 
-Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key only on the host). Each Compose service gets its own leaf under `shared/<service>/certs/`. Nginx publishes HTTPS on `DBMAP_HTTPS_PORT` (default `8443`); Mosquitto publishes `8883` on `DBMAP_LAN_IP`. Hub API, web, and OPA stay on the Compose network.
+Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key only on the host). Each Compose service gets its own leaf under `shared/<service>/certs/`. Nginx publishes HTTPS on `DBMAP_HTTPS_PORT` (default `8443`); Mosquitto publishes `DBMAP_MQTT_PUBLISH_PORT` (default `8883`) on `DBMAP_LAN_IP` and keeps listening on `8883` inside the project network. Hub API, web, and OPA stay on the Compose network.
 
 - Optional path prefix: `DBMAP_PUBLIC_BASE_PATH=/dbmap` (or empty for `/`).
 - OPA is HTTPS-only on a private network; policy lives in `policy/` and reloads on change. Policy unit tests: `sh scripts/test-policy.sh`.
@@ -99,6 +99,59 @@ Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key on
 - Optional mDNS: `./scripts/publish-hub-mdns.sh "$DBMAP_LAN_IP"`.
 
 Local vs external device call-home pairs come from `.env` (`DBMAP_LOCAL_*` / `DBMAP_PUBLIC_*`), not the browser URL. After changing hosts or certs: re-run `gen-mqtt-certs.sh`, rebuild firmware that embeds the CA, then `docker compose up -d`.
+
+### Two Local Hubs on one host
+
+Each installation is its own Git checkout, `.env`, `shared/` certificates, and Compose project. Compose prefixes containers, networks, and volumes with the project name. Service DNS names stay `nginx`, `hub-bootstrap`, `mosquitto`, `dbmap-web`, `opa`, `analysis`, `operations`, and `firmware-builder`. `hub-bootstrap` keeps listening on container port `8443`. Mosquitto keeps listening on container port `8883`. Nginx listens on `DBMAP_HTTPS_PORT` both inside the project and on `DBMAP_LAN_IP`.
+
+Verified from the Compose file, certificate script, provisioning response, Security config loader, and Operations container lookup:
+
+- `COMPOSE_PROJECT_NAME` in that checkout's `.env` selects the project. When it is absent, Local uses the directory name (`dBmap` becomes `dbmap`) and Regional uses `regional`.
+- `DBMAP_MQTT_PUBLISH_PORT` is the host port mapped to container port `8883`. Device provisioning does not read that variable. `POST /api/v1/provision` returns `DBMAP_LOCAL_MQTT_HOST` and `DBMAP_LOCAL_MQTT_PORT` for `mqtt_profile=local`, otherwise `DBMAP_PUBLIC_MQTT_HOST` and `DBMAP_PUBLIC_MQTT_PORT`. Those advertised ports have to be the published host port.
+- `scripts/gen-mqtt-certs.sh` always puts `DNS:hub.local`, `DNS:localhost`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the Nginx certificate, and `DNS:mosquitto`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the broker certificate. It adds `DBMAP_PUBLIC_HUB_HOST`, `DBMAP_LOCAL_MQTT_HOST`, and `DBMAP_PUBLIC_MQTT_HOST` only when those variables are set at generation time. A hostname that was not present then is not accepted by TLS. Operations probes Nginx as `hub.local` unless `DBMAP_NGINX_PROBE_NAME` is changed, and the generated certificate includes `hub.local`.
+- The device call-home URL is `https://DBMAP_LOCAL_MQTT_HOST:DBMAP_HTTPS_PORT`. It is not taken from the browser address.
+- SP Security `domain` is only the `domain` field in the mounted JSON file. It is not copied from `DBMAP_HUB_ID`. `SP_SECURITY_SERVICE_ID` must match a participant `service` (`hub` or `regional`). A domain is stored in that service's own database.
+- Regional enrollment is `POST /api/v1/local-hubs` and rejects a repeated Hub ID. A later Regional call to that Local Hub reads `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN`, with the Hub ID uppercased and hyphens turned into underscores. The Hub ID must match `[a-z0-9]+(?:-[a-z0-9]+)*`. The token must be that Local Hub's `DBMAP_REGIONAL_TOKEN`. This is separate from the credential returned by enrollment. Regional verifies the Local certificate with the CA mounted at `/certs/ca.crt`.
+- Operations lists containers with its own `com.docker.compose.project` label, or `DBMAP_COMPOSE_PROJECT` when that value is set. It does not select a project named `dbmap` as a fallback.
+- The firmware builder and `firmware-catalog` volume are in the same Compose project as the Hub whose Nginx proxies to `firmware-builder`.
+
+`scripts/hub_observations_db.py` reads `COMPOSE_PROJECT_NAME` from the selected checkout file and passes `--project-name`. An exported shell value does not redirect it.
+
+The following block is an example of a second Local Hub that needs another published port. It is not the next installation of this checkout.
+
+```dotenv
+# Example only: ~/hubs/se-sth-02/.env
+COMPOSE_PROJECT_NAME=dbmap-local-02
+DBMAP_HUB_ID=se-sth-02
+DBMAP_LAN_IP=192.0.2.10
+DBMAP_HTTPS_PORT=8444
+DBMAP_MQTT_PUBLISH_PORT=8884
+DBMAP_LOCAL_MQTT_HOST=se-sth-02.local
+DBMAP_LOCAL_MQTT_PORT=8884
+DBMAP_PUBLIC_MQTT_HOST=se-sth-02.local
+DBMAP_PUBLIC_MQTT_PORT=8884
+```
+
+Generate that checkout's certificates after those host variables are set, and give it distinct admin, viewer, MQTT, DynSec, and `DBMAP_REGIONAL_TOKEN` values. In Regional, the matching callback variables are `SE_STH_02_API_URL` and `SE_STH_02_API_TOKEN`.
+
+### Next installation of this checkout
+
+These values are the intended configuration after the current `dbmap` and `regional` volumes have been removed. They are not applied by the reset. Set them manually before the next start. Do not start that installation from the reset procedure.
+
+| Field | Intended value |
+| --- | --- |
+| Local `COMPOSE_PROJECT_NAME` | `dbmap-local-01` |
+| `DBMAP_HUB_ID` | `se-sth-01` |
+| `deploy/local/sp-security.json` `domain` | `se-sth-01` |
+| Regional `COMPOSE_PROJECT_NAME` | `dbmap-regional` |
+| `REGIONAL_HUB_ID` and `DBMAP_REGIONAL_HUB_ID` | Keep the current UUID `68ad9767-08bf-45b6-b491-a3b40477a058` |
+| `DBMAP_LAN_IP` | Keep `192.168.96.198` |
+| `DBMAP_HTTPS_PORT` | Keep `8443` |
+| `DBMAP_MQTT_PUBLISH_PORT`, `DBMAP_LOCAL_MQTT_PORT`, `DBMAP_PUBLIC_MQTT_PORT` | Keep `8883` |
+| `REGIONAL_BIND_IP` | Keep `192.168.96.198` |
+| `REGIONAL_HTTP_PORT`, `REGIONAL_HTTPS_PORT` | Keep `80` and `443` |
+
+`se-sth-01` is already a valid Hub ID and Security domain. Changing `DBMAP_LOCAL_MQTT_HOST` or `DBMAP_PUBLIC_MQTT_HOST` to a new DNS name requires a new certificate. The current names `hub.local` and `dbmap.ddns.net` are already on the existing certificate and can stay with the retained ports. Regional callback variables for this Hub ID are `SE_STH_01_API_URL` and `SE_STH_01_API_TOKEN`.
 
 ### Security & Access
 
@@ -202,7 +255,7 @@ Rare local reset. **`wipe-device-data` is not simulator-only** — it removes **
 
 **Deletes:** observations, nodes, node credentials, installation metadata, desired/reported state, bootstrap tokens, registration/deployment rows, device ownership, device monitor/diag samples and events.
 
-**Keeps:** local users/tokens in `.env`, firmware catalog, TLS material, and Mosquitto DynSec (re-provision devices afterward). The device-data wipe does not manage legacy monitoring tables; the Hub schema-upgrade migration removes its allowlisted historical tables.
+**Keeps:** local users/tokens in `.env`, firmware catalog, TLS material, and Mosquitto DynSec (re-provision devices afterward). The device-data wipe does not manage legacy monitoring tables; the Hub schema-upgrade migration removes its allowlisted historical tables. The command uses this checkout's Compose project.
 
 ```bash
 uv run python scripts/hub_observations_db.py wipe-device-data --yes

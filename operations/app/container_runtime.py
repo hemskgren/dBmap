@@ -118,7 +118,10 @@ def _project_name() -> str:
             project = ""
         if isinstance(project, str) and project:
             return project
-    return "dbmap"
+    raise ContainerRuntimeUnavailable(
+        "Container runtime diagnostics are unavailable because this Operations "
+        "service has no Compose project identity."
+    )
 
 
 def _resolve_container(service: str) -> tuple[str, str, str]:

@@ -11,7 +11,7 @@ services:
     restart: unless-stopped
     logging: *default-logging
     ports:
-      - "${DBMAP_LAN_IP:?Set DBMAP_LAN_IP in .env}:8883:8883"
+      - "${DBMAP_LAN_IP:?Set DBMAP_LAN_IP in .env}:${DBMAP_MQTT_PUBLISH_PORT:-8883}:8883"
     environment:
       MOSQUITTO_DYNSEC_PASSWORD: ${DBMAP_DYNSEC_ADMIN_PASSWORD:?Set DBMAP_DYNSEC_ADMIN_PASSWORD in .env}
     volumes:
