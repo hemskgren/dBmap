@@ -44,6 +44,8 @@ Hardware in this repo today: ESP32-based Ear and Output firmware (shared `node_c
 
 On the Hub host, pick a stable LAN IPv4 (DHCP reservation recommended). `hub.local` is the usual name (mDNS); Docker still binds published ports to `DBMAP_LAN_IP`, and that IP is in the TLS certificate for IP clients.
 
+A completely new installation and a from-scratch development rebuild start with empty Compose volumes and load `deploy/local/sp-security.json` on the first Hub start. Replacing only the Hub database, or upgrading an existing database, is a different procedure. Follow [SP Security operations](./security-operations.md#installation-kinds). Do not use `down -v` on a deployment whose volumes you intend to keep.
+
 ### If `.env` already exists
 
 Do **not** run `init-local-secrets.sh` (it will not overwrite). Ensure `.env` has at least:

@@ -52,35 +52,70 @@ The **Active policy source** view compares a fingerprint computed from the relev
 
 The [acceptance notes](../tests/sp_security/README.md) record the isolated migration, rollback and workload checks. Longer-running results describe the tested fixtures only.
 
-## Optional multi-service configuration
+## Installation kinds
 
-Leave `SP_SECURITY_CONFIG` unset to keep the current per-database credential ids. Authentication, OPA decisions, and existing telemetry rows stay as they are. Setting the variable is an explicit visibility cutover: configured env credentials are then shown under the ids in the file, and older MAC-based rows are left in place until normal retention removes them. The file must be present before the process starts. Recreating the container applies an env or file change. An image rebuild is not required.
+These four procedures are different. A new installation and a development rebuild start from empty application databases. A database-only reset keeps broker, firmware, and certificate state. An upgrade keeps the database and accepts a visibility cutover when the configured identity file is first loaded.
 
-The file is schema version 1. See [sp-security.example.json](../packages/sp-security/sp-security.example.json). It names the security domain, participant services and their API prefixes, and env-backed credentials by `secret_env`. It does not contain secret values. `SP_SECURITY_SERVICE_ID` must match one participant. Contract version 1 is the read API. It is not the file schema, the package version, or the credential generation.
+| Procedure | Application database | Broker and firmware volumes | Identity file |
+| --- | --- | --- | --- |
+| Completely new installation | Empty | Empty | Loaded before the first Hub start |
+| Rebuild a development environment from scratch | Removed with the Compose project volumes | Removed with those volumes | Loaded before the first Hub start |
+| Database-only reset | Replaced | Kept | Already loaded; bindings are created again and are not historical verification |
+| Existing installation upgrade | Kept | Kept | First load changes displayed env-credential ids; older MAC rows remain until retention |
 
-`generation` and `epoch` name a logical credential generation. Each service stores a private binding of that generation to the secret it loaded. The digest is not returned by the API, written to logs, or shown in the Web UI. Binding states are:
+The checked-in files are [deploy/local/sp-security.json](../deploy/local/sp-security.json) and [deploy/regional/sp-security.json](../deploy/regional/sp-security.json). Compose mounts them read-only and sets `SP_SECURITY_CONFIG` and `SP_SECURITY_SERVICE_ID` before the process starts. The schema sample is [sp-security.example.json](../packages/sp-security/sp-security.example.json). The file names env vars. It does not contain secret values. Edit generation and epoch in a copy you mount, or in these files before the first start, when this deployment's identities should differ from the sample.
+
+`generation` and `epoch` together name one credential generation. Epoch values are unique in the file. A service refuses a later pair that reuses either a stored generation number or a stored epoch for that credential. The state is `unavailable`, no new binding row is written, and the log names only the generation and epoch. Sign-in still uses the normal verifier. A rotation assigns a new generation and a new epoch, then recreates the container. An image rebuild is not required. Rollback is the previous generation, the previous epoch, and the same secret.
 
 | State | Meaning |
 | --- | --- |
-| `initialized` | This database had no binding for that generation. The new row does not prove what the secret was before this database existed. |
+| `initialized` | This database had no binding for that generation and epoch. The new row does not prove what the secret was before this database existed. |
 | `established` | A later start of this service found the same secret as the binding already stored here. |
-| `mismatch` | The secret changed without a new generation and epoch. Sign-in still uses the normal verifier. Usage is not added to the previous generation. |
-| `unavailable` | The env var is missing, or two configured credentials resolved to the same secret. |
+| `mismatch` | The secret changed while the generation and epoch stayed the same. Usage is not added to that generation. |
+| `unavailable` | The env var is missing, two configured credentials resolved to the same secret, or the generation or epoch reuses an earlier identity for that credential. |
 
 The service keeps the current configured generation and up to 20 older bindings per credential. A pruned generation can only be initialized again. That is not verification of the deleted binding. Usage and IP rows still expire after 30 days without use.
 
-Usage from two services is not added together. Overview and telemetry report `correlation: unverified`. Matching ids, generations, and epochs are not evidence that the secrets are the same. No alignment tag is published.
+Usage from two services is not added together. Overview and telemetry report `correlation: unverified`. Matching ids, generations, and epochs are not evidence that the secrets are the same. No alignment tag is published. A partial rollout, where one service has a new generation and another still has the previous one, stays visible per service.
 
-`GET /api/v1/security/telemetry` lists this service's usage, including legacy rows, with the same administrator authorization as the other Security routes. A participant's `base_path` can move that service's routes. Hub and Regional keep `/api/v1/security` unless their own participant entry says otherwise. Each service authorizes its own reads. OPA allows `security.read` for an authenticated administrator; viewers and members remain denied. The existing admin rule is unchanged.
+`GET /api/v1/security/telemetry` lists this service's usage, including older rows, with the same administrator authorization as the other Security routes. Each service authorizes its own reads. OPA allows `security.read` for an authenticated administrator; viewers and members remain denied. The existing admin rule is unchanged.
 
 Policy evaluation failures are counted as audit kind `policy` / `unavailable` and as `policy_unavailable_since_start`. Authentication failures remain 401 counts. Authorization denials remain 403 counts. Other HTTP 503 responses are not included.
 
 When several participants are configured, Security & Access adds a Services sub-tab. A participant that does not answer stays listed. The tab distinguishes unavailable, unauthorized, unsupported, and stale collector status. One participant keeps the existing tabs.
 
-### What a database reset keeps
+### Completely new installation
 
-Replacing `bootstrap.db` or `regional.db` removes application rows and Security telemetry, audit, bindings, and the per-database MAC key. It does not remove `.env`, Compose, TLS, Rego, `sp-security.json`, or the firmware catalog and Mosquitto DynSec volumes. Those volumes remain until they are reset on purpose.
+Local, from the repository root:
 
-After a Local database reset, devices and their credentials must be provisioned again. DynSec accounts that were left in place still need that provisioning before devices can connect. After a Regional database reset, bootstrap users are created again from `REGIONAL_BOOTSTRAP_*`. Existing user ids are not rewritten. A configured `bootstrap_principals` id is used only when that username is inserted for the first time and the id is not already taken. Sessions are gone and people sign in again. Enrolled Hubs and synchronized devices are gone and must be enrolled again.
+1. Generate secrets with `scripts/init-local-secrets.sh <hub-lan-ipv4>`. That creates `.env` and refuses to overwrite an existing file. Keep it private.
+2. Generate TLS with the documented Local certificate procedure. The Compose file mounts `shared/` certificates and `policy/` read-only. Those paths are deployment inputs.
+3. Confirm `deploy/local/sp-security.json` uses the env names in `.env` (`DBMAP_ADMIN_TOKEN`, `DBMAP_VIEWER_TOKEN`). Add a credential only when its env var is set and its secret value is not the same as another credential in the file. Give every credential its own epoch.
+4. Start with `docker compose up --build -d`. The Hub creates `bootstrap.db` in the `bootstrap-data` volume and initializes DynSec in `mosquitto-data`. OPA loads `policy/authz.rego`, including `security.read`.
+5. Sign in to Security & Access with the administrator token. Overview should show `configuration_status: ready`, domain `local-01`, service `hub`, and binding `initialized` for `local.admin` and `local.viewer`.
+6. Provision devices through the existing node API. The Hub writes device credentials into the new database and DynSec. Desired State uses the same node routes as before.
+7. For Regional, follow [regional/README.md](../regional/README.md): copy `regional/.env.example` to `regional/.env`, set distinct bootstrap passwords, run `regional/gen-certs.sh`, then `docker compose --env-file .env up --build -d` from `regional/`. `deploy/regional/sp-security.json` is mounted before the first start. The bootstrap admin user id is `regional.bootstrap.admin` only on that first insert. Enroll the Local Hub with the Regional local-hub API and the Local administrator token. Enrollment does not merge Security usage.
 
-Do not point this configuration at a database you intend to keep unless the displayed id change is accepted. The private MAC key is not copied between services.
+### Rebuild a development environment from scratch
+
+Use this when the current Local and Regional installations are disposable development state. Do not copy `bootstrap.db` or `regional.db`.
+
+1. Stop the Compose project you intend to replace. Remove its volumes (`bootstrap-data`, `mosquitto-data`, `firmware-catalog`, `firmware-artifacts`, `operations-data`, `analysis-data`, and the Regional `regional-data` and `regional-firmware` volumes). Leave `.env`, TLS, Rego, and the identity files unless you are also replacing those inputs.
+2. Start the projects again with the commands in the new-installation steps. DynSec, device rows, sessions, and enrolled Hubs are created again. They are not recovered from the deleted volumes.
+3. Provision devices and enroll the Local Hub again. Confirm Security bindings are `initialized`, then `established` after a container restart that does not change the secret.
+
+### Database-only reset
+
+Replacing `bootstrap.db` or `regional.db` removes application rows and Security telemetry, audit, bindings, and the per-database MAC key. It does not remove `.env`, Compose, TLS, Rego, the identity file, or the firmware catalog and Mosquitto DynSec volumes.
+
+After a Local database reset, devices and their credentials must be provisioned again. DynSec accounts that were left in place still need that provisioning before devices can connect. After a Regional database reset, bootstrap users are created again from `REGIONAL_BOOTSTRAP_*`. A configured bootstrap principal id is used only when that username is inserted and the id is not already taken. Sessions are gone. Enrolled Hubs and synchronized devices are gone and must be enrolled again.
+
+The first start after the reset reports `initialized`. That means this database has a new binding for the secret currently in the environment. It does not verify any secret that was in the deleted database. A peer service with another secret also reports `initialized` on its own database. The two rows are not evidence the secrets match. `correlation` remains `unverified`.
+
+### Existing installation upgrade
+
+Build the Hub and Web images with Compose. Recreating the Hub container loads the mounted identity file. Env-backed credentials are then shown under the configured ids. Older MAC-based rows stay until normal retention removes them. Authentication and OPA decisions do not change. Database-backed users, sessions, enrolled Hubs, and device credentials keep their current ids.
+
+Recreate the container after an env or identity-file change. Do not rebuild the image only to rotate a credential. A rotation needs a new generation and a new epoch in the file, the new secret in the environment, and a container recreate. Reusing the previous epoch with the new generation is rejected and does not replace the stored binding.
+
+If `SP_SECURITY_CONFIG` is removed before startup, the process keeps the MAC identity path. That path remains for a deployment that has not adopted the file. It is not a repair tool for a database that already has configured bindings.

@@ -171,6 +171,8 @@ services:
       DBMAP_FIRMWARE_CATALOG_DIR: /firmware-catalog
       DBMAP_PUBLIC_BASE_PATH: ${DBMAP_PUBLIC_BASE_PATH:-}
       DBMAP_NGINX_PROBE_PORT: ${DBMAP_HTTPS_PORT:-8443}
+      SP_SECURITY_CONFIG: /sp-security.json
+      SP_SECURITY_SERVICE_ID: hub
       DBMAP_WEATHER_ENABLED: ${DBMAP_WEATHER_ENABLED:-true}
       DBMAP_WEATHER_REGION_ID: ${DBMAP_WEATHER_REGION_ID:-${DBMAP_HUB_ID:-local-01}}
       DBMAP_WEATHER_REGION_LATITUDE: ${DBMAP_WEATHER_REGION_LATITUDE:-59.337926}
@@ -179,6 +181,7 @@ services:
     volumes:
       - bootstrap-data:/data
       - firmware-catalog:/firmware-catalog
+      - ./deploy/local/sp-security.json:/sp-security.json:ro
       - ./shared/hub-bootstrap/certs:/certs:ro
     networks:
       - default

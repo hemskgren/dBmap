@@ -1,6 +1,7 @@
 """Private per-service binding of a configured generation to the secret that process loaded."""
 
 import hmac
+import logging
 import os
 from datetime import UTC, datetime
 
@@ -12,6 +13,7 @@ from .config import SecurityConfig
 # by the current configuration. A pruned generation can only be initialized again.
 # That initialization is not verification against the deleted binding.
 BINDING_HISTORY = 20
+logger = logging.getLogger(__name__)
 
 
 class BindingStore:
@@ -37,6 +39,20 @@ class BindingStore:
         identity = (credential.id, credential.generation, credential.epoch)
         now = datetime.now(UTC).isoformat()
         with self.engine.begin() as db:
+            collision = db.execute(text("""
+                SELECT 1 FROM sp_security_binding
+                WHERE credential_id = :id
+                  AND ((generation = :generation AND epoch != :epoch)
+                    OR (epoch = :epoch AND generation != :generation))
+                LIMIT 1
+            """), {"id": identity[0], "generation": identity[1], "epoch": identity[2]}).first()
+            if collision is not None:
+                logger.warning(
+                    "SP Security withheld generation %s epoch %s because that identity reuses a stored generation or epoch",
+                    identity[1],
+                    identity[2],
+                )
+                return "unavailable"
             row = db.execute(text("""
                 SELECT digest FROM sp_security_binding
                 WHERE credential_id = :id AND generation = :generation AND epoch = :epoch

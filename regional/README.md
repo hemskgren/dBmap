@@ -88,6 +88,14 @@ They are not implemented in `hub`.
    `docker compose --env-file .env down`. Do not add `-v` unless intentionally
    deleting Regional data.
 
+   A new installation and a from-scratch rebuild use empty `regional-data` and
+   `regional-firmware` volumes. Compose mounts `deploy/regional/sp-security.json`
+   before the Hub process starts. Database-only reset and upgrade are separate
+   procedures in [SP Security operations](../docs/security-operations.md#installation-kinds).
+   Username and password login remains the current human authentication path.
+   Federated human identity is a future architecture package and is not part of
+   this deployment.
+
 ## API and ownership
 
 - Username/password login: `/api/v1/auth/login`; browser sessions are revocable

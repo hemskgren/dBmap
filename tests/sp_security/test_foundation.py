@@ -5,7 +5,7 @@ from time import monotonic, sleep
 
 from sensor_platform.security.audit import AuditStore
 from sensor_platform.security.binding import BINDING_HISTORY, BindingStore
-from sensor_platform.security.config import ConfiguredCredential
+from sensor_platform.security.config import ConfiguredCredential, load_security_config
 from sensor_platform.security.host import SecurityHost
 from sensor_platform.security.usage import PolicyGap, UsageCollector, UsageStore, Use
 from sqlalchemy import create_engine, text
@@ -111,6 +111,50 @@ def test_matching_ids_do_not_prove_equal_secrets_across_services(tmp_path, monke
         assert "one-secret" not in json.dumps(right.public_identity())
         assert right.collector.store.get_generation("local.admin", 1, "epoch-1")["last_success"] is None
     assert left.collector.store.get_generation("local.admin", 1, "epoch-1")["last_success"] is not None
+
+
+def test_a_reused_epoch_does_not_start_another_generation(tmp_path, monkeypatch):
+    host, path, secret = host_for(tmp_path, "hub", "synthetic-administrator")
+    activate(monkeypatch, path, "hub", secret)
+    with host.run():
+        assert host.binding_states["local.admin"] == "initialized"
+    loaded = json.loads(path.read_text())
+    loaded["credentials"][0]["generation"] = 2
+    path.write_text(json.dumps(loaded))
+    restarted = SecurityHost(host.engine)
+    with restarted.run():
+        assert restarted.binding_states["local.admin"] == "unavailable"
+        assert "synthetic-administrator" not in json.dumps(restarted.public_identity())
+    with host.engine.connect() as db:
+        rows = db.execute(text("SELECT generation, epoch FROM sp_security_binding")).all()
+    assert rows == [(1, "epoch-1")]
+    loaded["credentials"][0]["generation"] = 1
+    loaded["credentials"][0]["epoch"] = "epoch-2"
+    path.write_text(json.dumps(loaded))
+    shifted = SecurityHost(host.engine)
+    with shifted.run():
+        assert shifted.binding_states["local.admin"] == "unavailable"
+    with host.engine.connect() as db:
+        rows = db.execute(text("SELECT generation, epoch FROM sp_security_binding")).all()
+    assert rows == [(1, "epoch-1")]
+
+
+def test_configuration_rejects_a_repeated_epoch(tmp_path, monkeypatch):
+    path = tmp_path / "dup.json"
+    write_config(path)
+    body = json.loads(path.read_text())
+    body["credentials"].append({
+        **body["credentials"][0],
+        "id": "local.viewer",
+        "principal_id": "local-viewer",
+        "secret_env": "DBMAP_VIEWER_TOKEN",
+    })
+    path.write_text(json.dumps(body))
+    monkeypatch.setenv("SP_SECURITY_CONFIG", str(path))
+    monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "hub")
+    loaded = load_security_config()
+    assert loaded.status == "invalid"
+    assert loaded.config is None
 
 
 def test_rotation_and_rollback_keep_separate_usage(tmp_path, monkeypatch):

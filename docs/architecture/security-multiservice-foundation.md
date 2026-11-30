@@ -10,6 +10,8 @@ Operator behavior is in [SP Security operations](../security-operations.md). Thi
 
 Env-backed credentials named in schema version 1 use a stable id, principal id, generation, and generation epoch. The secret stays in the environment variable named by `secret_env`. Each service binds that tuple to the secret it actually loaded and stores only a MAC digest in its own database, keyed by the existing per-database `sp_security_key`. That key is not distributed.
 
+An epoch is unique among credentials in one configuration file. In a service database, a stored generation number and a stored epoch each belong to one identity for that credential. A later file that pairs a stored generation with a different epoch, or a stored epoch with a different generation, does not create a binding. The state is `unavailable`, usage is not attributed to the new pair, and the earlier row stays. Restarting the same generation, epoch, and secret remains `established`. A rotation uses a new generation and a new epoch together.
+
 Database-backed users, sessions, enrolled Hubs, and device credentials stay in their current tables. Regional bootstrap accounts can receive a configured principal id at insert time. An existing user id is not updated.
 
 Without the configuration file, credential ids remain the current MAC UUIDs.
@@ -25,6 +27,10 @@ Cross-service sums are not produced. `correlation` is `unverified`.
 OPA remains the decision engine. `security.read` is an explicit administrator action in both policy packages. The administrator wildcard is unchanged, so viewers and members stay denied. Each service enforces the read routes itself.
 
 OPA decision logs stay off. A policy outage or a non-boolean decision increments the service's policy-unavailable counter. That counter is not a generic HTTP 503 tally.
+
+## Future work: federated human identity
+
+Regional username and password authentication is transitional. The intended direction is federated human identity for people, while API and service credentials remain deployment-managed. This package does not implement federation, an identity provider, or extra password administration. Password lifecycle stays the current Regional account behavior.
 
 ## Later composition
 

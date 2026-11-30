@@ -121,7 +121,8 @@ class SecurityConfig(BaseModel):
         secret_envs = [row.secret_env for row in self.credentials]
         username_envs = [row.username_env for row in self.bootstrap_principals]
         principal_ids = [row.id for row in self.bootstrap_principals]
-        groups = (services, credential_ids, secret_envs, username_envs, principal_ids)
+        epochs = [row.epoch for row in self.credentials]
+        groups = (services, credential_ids, secret_envs, username_envs, principal_ids, epochs)
         if any(len(set(group)) != len(group) for group in groups):
             raise ValueError("configuration identifiers must be unique")
         return self
