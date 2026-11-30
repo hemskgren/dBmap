@@ -294,13 +294,26 @@ uv run python scripts/hub_regional_sync.py owner --clean --dry-run
 uv run python scripts/hub_regional_sync.py owner --clean
 ```
 
-Configure a dedicated `DBMAP_REGIONAL_TOKEN` in the Local Hub root `.env`.
-Use a value distinct from the Local administrator and viewer credentials.
+Configure a dedicated `DBMAP_REGIONAL_TOKEN` in the Local Hub root `.env`
+when this Hub should accept Regional callbacks. Use a value distinct from the
+Local administrator and viewer credentials. If those values match, Local stays
+up, the administrator and viewer credentials keep working, and Security marks
+`local.regional-inbound` disabled. The log names the env vars only.
+
 The Local policy allows connection verification, chip lookup, one active
 Regional owner upsert, and the constrained Local registration operation.
-Regular Local device administration remains outside that service scope.
-Leave the credential unset to disable service authentication. The Local Hub tab
-reports configuration status. The independent connection check verifies access.
+Those are the Device Web-install dependencies. Regular Local device
+administration remains outside that service scope. Leave the credential unset
+for a standalone Local Hub. It is then `absent` in Security & Access, not an
+active credential. The independent connection check verifies access.
+
+`DBMAP_REGIONAL_TOKEN` can be set before or after Regional enrollment. Enrollment
+itself uses the Local administrator token and returns a new enrollment secret.
+That secret is Regional's inbound credential `regional.inbound.<hub-id>`,
+generation 1, epoch `<hub-id>-1`. Store it only as `REGIONAL_HUB_TOKEN` on the
+Local Hub. Do not copy it into `deploy/regional/sp-security.json`. Rotation
+issues the next generation and epoch. Recreate the Local Hub container after
+changing `DBMAP_REGIONAL_TOKEN`, `REGIONAL_HUB_TOKEN`, or their generation and epoch.
 
 In `regional/.env`, set `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN` for
 each enrolled Local Hub that accepts these calls. For example, `local-01`
@@ -322,7 +335,7 @@ with `GET /api/v1/local-hubs/{hub_id}/connection`.
 
 Regional administrators can view credential inventory, successful use, policy evidence and collection status. Set `SP_SECURITY_TRUSTED_PROXY_IPS` in the Regional Compose environment to the exact address of Regional Nginx on the shared Hub network to attribute inbound client IPs. This setting is independent of the Local Hub's trusted ingress.
 
-Regional outbound coverage comes from successful calls made by the configured Local peer client. Set the per-Hub HTTPS URL and dedicated bearer as described above, and use the existing Regional CA configuration. The Unix socket bridge applies to the Local sync CLI. See [SP Security operations](../docs/security-operations.md) for failure behavior, retention, active Rego verification, and upgrade and rollback guidance.
+Regional outbound coverage comes from successful calls made by the configured Local peer client. `deploy/regional/sp-security.json` includes optional credential `regional.outbound.se-sth-01` for `SE_STH_01_API_TOKEN`. Add the same kind of row for another Hub ID, with its own id, principal, generation, and epoch. An empty variable stays `absent` and can be filled before or after enrollment. Recreate the Regional container after adding the row or the variable. A successful call updates that outbound credential and does not invent a source address. Inbound enrollment authentication updates `regional.inbound.<hub-id>` and uses the trusted Nginx ingress for source addresses. The Unix socket bridge applies to the Local sync CLI. See [SP Security operations](../docs/security-operations.md) for failure behavior, retention, active Rego verification, and upgrade and rollback guidance.
 
 ## Checks
 

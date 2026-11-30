@@ -109,10 +109,11 @@ def _authenticate(authorization: str | None) -> Principal:
     if authorization is not None:
         scheme, separator, token = authorization.partition(" ")
         if separator and scheme.lower() == "bearer":
-            if settings.regional_token and timing_safe_eq(token, settings.regional_token):
-                if settings.regional_inbound_configured():
-                    return Principal(subject_id="regional-service", role="regional_service")
-                raise HTTPException(status_code=401, detail="Regional service credential is disabled")
+            if (
+                settings.regional_inbound_configured()
+                and timing_safe_eq(token, settings.regional_token)
+            ):
+                return Principal(subject_id="regional-service", role="regional_service")
             if settings.admin_token and timing_safe_eq(token, settings.admin_token):
                 return Principal(subject_id="local-admin", role="admin")
             if settings.viewer_token and timing_safe_eq(token, settings.viewer_token):

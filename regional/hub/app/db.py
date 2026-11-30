@@ -64,6 +64,18 @@ def init_db() -> None:
                     f"UPDATE {table} SET regional_hub_id=? WHERE {source}='regional' AND regional_hub_id IS NULL",
                     (settings.hub_id,),
                 )
+            hub_columns = {
+                row[1] for row in connection.exec_driver_sql("PRAGMA table_info(local_hubs)")
+            }
+            for column, definition in (
+                ("security_credential_id", "VARCHAR(80)"),
+                ("security_generation", "INTEGER"),
+                ("security_epoch", "VARCHAR(64)"),
+            ):
+                if hub_columns and column not in hub_columns:
+                    connection.exec_driver_sql(
+                        f"ALTER TABLE local_hubs ADD COLUMN {column} {definition}"
+                    )
             for model in (Device, DeviceOwnership):
                 for index in model.__table__.indexes:
                     index.create(connection, checkfirst=True)

@@ -231,6 +231,97 @@ def test_binding_history_is_bounded(tmp_path):
     assert retained == BINDING_HISTORY + 1
 
 
+def _integration_config(path: Path) -> None:
+    body = {
+        "schema_version": 1,
+        "domain": "local-01",
+        "participants": [{"service": "hub", "base_path": "/api/v1/security"}],
+        "credentials": [
+            {
+                "id": "local.admin", "principal_id": "local-admin", "generation": 1,
+                "epoch": "epoch-1", "secret_env": "DBMAP_ADMIN_TOKEN",
+                "purpose": "administration", "method": "bearer", "direction": "inbound",
+            },
+            {
+                "id": "local.regional-inbound", "principal_id": "regional-service",
+                "generation": 1, "epoch": "regional-inbound-1",
+                "secret_env": "DBMAP_REGIONAL_TOKEN", "purpose": "peer integration",
+                "method": "bearer", "direction": "inbound", "optional": True,
+            },
+            {
+                "id": "local.regional-outbound", "principal_id": "outbound-regional",
+                "generation": 1, "epoch": "regional-outbound-1",
+                "secret_env": "DBMAP_REGIONAL_HUB_TOKEN", "purpose": "peer synchronization",
+                "method": "bearer", "direction": "outbound", "optional": True,
+            },
+        ],
+    }
+    path.write_text(json.dumps(body))
+
+
+def test_optional_integration_credentials_stay_absent_until_configured(tmp_path, monkeypatch):
+    path = tmp_path / "optional.json"
+    _integration_config(path)
+    monkeypatch.setenv("SP_SECURITY_CONFIG", str(path))
+    monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "hub")
+    monkeypatch.setenv("DBMAP_ADMIN_TOKEN", "synthetic-administrator")
+    monkeypatch.delenv("DBMAP_REGIONAL_TOKEN", raising=False)
+    monkeypatch.delenv("DBMAP_REGIONAL_HUB_TOKEN", raising=False)
+    host = SecurityHost(create_engine(f"sqlite:///{tmp_path / 'optional.db'}"))
+    with host.run():
+        assert "local.regional-inbound" not in host.binding_states
+        assert host.configuration_warnings == []
+        inbound = host.configured_view(host.configured_credentials()[1])
+        outbound = host.configured_view(host.configured_credentials()[2], connected=True)
+        assert inbound.status == "absent"
+        assert outbound.status == "absent"
+        assert "synthetic-administrator" not in json.dumps(host.public_identity())
+    with host.engine.connect() as db:
+        rows = db.execute(text("SELECT credential_id FROM sp_security_binding")).all()
+    assert [row[0] for row in rows] == ["local.admin"]
+
+
+def test_optional_conflict_disables_only_the_optional_credential(tmp_path, monkeypatch):
+    path = tmp_path / "conflict.json"
+    _integration_config(path)
+    monkeypatch.setenv("SP_SECURITY_CONFIG", str(path))
+    monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "hub")
+    monkeypatch.setenv("DBMAP_ADMIN_TOKEN", "shared-synthetic-secret")
+    monkeypatch.setenv("DBMAP_REGIONAL_TOKEN", "shared-synthetic-secret")
+    monkeypatch.delenv("DBMAP_REGIONAL_HUB_TOKEN", raising=False)
+    host = SecurityHost(create_engine(f"sqlite:///{tmp_path / 'conflict.db'}"))
+    with host.run():
+        assert host.binding_states["local.admin"] == "initialized"
+        assert "local.regional-inbound" not in host.binding_states
+        view = host.configured_view(host.configured_credentials()[1])
+        assert view.status == "disabled"
+        assert view.binding_state == "unavailable"
+        detail = host.public_identity()["configuration_detail"]
+        assert "DBMAP_REGIONAL_TOKEN is disabled because it matches DBMAP_ADMIN_TOKEN" in detail
+        assert "shared-synthetic-secret" not in detail
+        assert host.submit_use("regional-service", "shared-synthetic-secret") is True
+    usage = host.collector.store.get_generation("local.regional-inbound", 1, "regional-inbound-1")
+    assert usage["last_success"] is None
+
+
+def test_outbound_use_records_generation_without_a_source_address(tmp_path, monkeypatch):
+    path = tmp_path / "outbound.json"
+    _integration_config(path)
+    monkeypatch.setenv("SP_SECURITY_CONFIG", str(path))
+    monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "hub")
+    monkeypatch.setenv("DBMAP_ADMIN_TOKEN", "synthetic-administrator")
+    monkeypatch.setenv("DBMAP_REGIONAL_HUB_TOKEN", "synthetic-outbound")
+    monkeypatch.delenv("DBMAP_REGIONAL_TOKEN", raising=False)
+    host = SecurityHost(create_engine(f"sqlite:///{tmp_path / 'outbound.db'}"))
+    with host.run():
+        wait_owner(host)
+        assert host.binding_states["local.regional-outbound"] == "initialized"
+        assert host.submit_use("outbound-regional", "synthetic-outbound") is True
+    usage = host.collector.store.get_generation("local.regional-outbound", 1, "regional-outbound-1")
+    assert usage["last_success"] is not None
+    assert usage["recent_source_ips"] == []
+
+
 def test_policy_gap_is_separate_from_authentication_failures(tmp_path):
     store = UsageStore(create_engine(f"sqlite:///{tmp_path / 'policy.db'}"))
     audit = AuditStore(store.engine)
