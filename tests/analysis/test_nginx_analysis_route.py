@@ -9,9 +9,10 @@ TEMPLATE = (
 
 def test_analysis_route_is_specific_and_has_unavailable_fallback() -> None:
     assert "/api/v1/analysis" in TEMPLATE
-    assert "$analysis_upstream" in TEMPLATE
+    assert "$observation_upstream" in TEMPLATE
+    assert "proxy_ssl_name observation;" in TEMPLATE
     assert "@analysis_unavailable" in TEMPLATE
-    assert "COMPOSE_PROFILES=analysis" in TEMPLATE
+    assert "COMPOSE_PROFILES=observation" in TEMPLATE
     hub_catch_all = TEMPLATE.index("(?<api_uri>/api/.*)")
     analysis_route = TEMPLATE.index("/api/v1/analysis")
     assert analysis_route < hub_catch_all

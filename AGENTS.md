@@ -79,7 +79,7 @@ analysis scratch, etc.), choose the **lowest** numbered option that works:
 ### 1. Documented APIs and supported application interfaces
 
 - Hub HTTPS API via Nginx (`/api/v1/...`), as in OpenAPI + `docs/protocol.md`.
-- Analysis API when the `analysis` Compose profile is enabled (`/api/v1/analysis/...`).
+- Observation service when the `observation` Compose profile is enabled (`/api/v1/analysis/...`).
 - Hub Web UI only when the task is explicitly UI work; for data investigation prefer API/CLI.
 - MQTT is for devices/simulators and Hub ingest — not a substitute for admin data queries
   unless the task is about messaging itself.

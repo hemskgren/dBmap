@@ -48,7 +48,7 @@ The Hub API authenticates the current local admin/viewer bearer tokens, then ask
 | `analysis.scratch.write` | `analysis_scratch` | Allow | Deny |
 | `analysis.scratch.delete` | `analysis_scratch` | Allow | Deny |
 
-The optional Analysis service (`COMPOSE_PROFILES=analysis`) and Operations service (`COMPOSE_PROFILES=operations`) reuse the same local admin/viewer bearer tokens and OPA package. Scratch `namespace` is an organizational label for scripts only; it is not an authorization boundary. Admin has full scratch access; viewer is read-only.
+The optional observation service (`COMPOSE_PROFILES=observation`) and Operations service (`COMPOSE_PROFILES=operations`) reuse the same local admin/viewer bearer tokens and OPA package. Scratch `namespace` is an organizational label for scripts only; it is not an authorization boundary. Admin has full scratch access; viewer is read-only.
 
 The admin rule grants every action to an authenticated admin. A viewer can read the session, Hub overview and Hub-owned diagnostic details, Operations status, events, service details and logs, device summaries, device details (including Desired and Reported state), observations, internal user directory, group directory, all firmware catalog entries, including unregistered candidates, and Analysis scratch objects, but cannot change Hub state, user records, groups, firmware catalog records, or Analysis scratch data. Hub infrastructure logs and monitoring history are not exposed by Hub; when enabled, Operations owns those endpoints. Firmware uploads, promotion, deletion, and device-specific firmware selection are admin-only. Authentication still happens in the API; OPA never receives the bearer token.
 

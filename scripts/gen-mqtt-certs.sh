@@ -24,7 +24,7 @@ if [[ ! "$LAN_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
   exit 1
 fi
 
-SERVICES=(nginx hub-bootstrap mosquitto dbmap-web opa firmware-builder analysis operations)
+SERVICES=(nginx hub-bootstrap mosquitto dbmap-web opa firmware-builder observation operations)
 
 mkdir -p "$TRUST_DIR" "$CA_DIR"
 for service in "${SERVICES[@]}"; do
@@ -135,8 +135,8 @@ issue_cert mosquitto mosquitto "$MOSQUITTO_SAN"
 issue_cert dbmap-web web "DNS:web" web
 issue_cert opa opa "DNS:opa"
 issue_cert firmware-builder firmware-builder "DNS:firmware-builder"
-# Internal analysis API. Nginx verifies DNS:analysis; the health check uses localhost.
-issue_cert analysis analysis "DNS:analysis,DNS:localhost"
+# Internal observation service. Nginx verifies DNS:observation; the health check uses localhost.
+issue_cert observation observation "DNS:observation,DNS:localhost"
 issue_cert operations operations "DNS:operations,DNS:localhost"
 
 # Copy public CA into each service certs dir so Compose can use a single read-only
@@ -153,7 +153,7 @@ chmod 600 "$CA_DIR/ca.key" \
   "$SHARED/dbmap-web/certs/web.key" \
   "$SHARED/opa/certs/opa.key" \
   "$SHARED/firmware-builder/certs/firmware-builder.key" \
-  "$SHARED/analysis/certs/analysis.key"
+  "$SHARED/observation/certs/observation.key"
 chmod 644 "$TRUST_DIR/ca.crt"
 
 echo "Wrote dBmap TLS material under $SHARED"

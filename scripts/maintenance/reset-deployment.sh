@@ -142,7 +142,7 @@ args=(
   -f "$compose_file"
 )
 if [ "$deployment" = "local" ] && [ "$overrides" -eq 0 ]; then
-  args+=(--profile analysis --profile operations --profile firmware-build)
+  args+=(--profile observation --profile operations --profile firmware-build)
 fi
 
 docker compose "${args[@]}" down -v

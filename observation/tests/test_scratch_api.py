@@ -23,7 +23,7 @@ def test_health() -> None:
     client = TestClient(create_app())
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "analysis"}
+    assert response.json() == {"status": "ok", "service": "observation"}
 
 
 def test_admin_scratch_crud_roundtrip_and_viewer_read_only() -> None:
