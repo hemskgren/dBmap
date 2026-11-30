@@ -141,7 +141,7 @@ args=(
   --env-file "$env_file"
   -f "$compose_file"
 )
-if [ "$deployment" = "local" ] && [ "$overrides" -eq 0 ]; then
+if [ "$deployment" = "local" ]; then
   args+=(--profile observation --profile operations --profile firmware-build)
 fi
 
