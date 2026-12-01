@@ -16,7 +16,8 @@ chmod 755 /mosquitto/log
 # Ensure the log file exists and is writable before mosquitto opens it.
 touch /mosquitto/log/mosquitto.log
 chown mosquitto:mosquitto /mosquitto/log/mosquitto.log
-chmod 644 /mosquitto/log/mosquitto.log
+# 2.1.4 warns that a world-readable log file will be refused by a later broker.
+chmod 640 /mosquitto/log/mosquitto.log
 
 if [ ! -f "$CERT_DIR/ca.crt" ] || [ ! -f "$CERT_DIR/mosquitto.crt" ] || [ ! -f "$CERT_DIR/mosquitto.key" ]; then
   echo "MQTT TLS certs missing in $CERT_DIR. Run scripts/gen-mqtt-certs.sh on the host." >&2
