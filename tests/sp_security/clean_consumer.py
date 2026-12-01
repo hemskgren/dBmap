@@ -63,9 +63,18 @@ async def main() -> None:
             assert (await client.get("/reference/denied")).status_code == 401
         collector.flush_ready()
         assert store.get(credential.id)["last_success"] is not None
-        denial = next(row for row in audit.iter_recent(10) if row.reason == "credential_missing")
-        assert denial.principal_id is None
-        assert denial.context == "recorded"
+        assert type(audit).__module__ == "sensor_platform.security.audit"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://reference") as client:
+            listed = await client.get(
+                "/api/v1/security/audit?reason=credential_missing&context=recorded",
+                headers={"x-reference-role": "operator"},
+            )
+        assert listed.status_code == 200
+        denial = listed.json()["items"][0]
+        assert denial["principal_id"] is None
+        assert denial["context"] == "recorded"
+        assert denial["protocol"] == "https"
+        assert "hub" not in type(audit).__module__
         engine.dispose()
 
 

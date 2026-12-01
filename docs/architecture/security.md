@@ -13,7 +13,7 @@
 | Product adapters | Map existing verifiers, authorization, credential sources, ingress trust, and storage onto those interfaces. Local lives in `hub/`. Regional lives in `regional/hub/`. A later service, including Observations, mounts the same package against its own database. |
 | Web shells | Mount the same module and keep their own session handling and branding. |
 
-Products depend on SP. SP does not import a Hub application, a product credential source, an environment key, a product policy, or a Community service. Each deployment keeps its own storage, credentials, trust, and policy authority. There is no shared Security database and no Security container.
+Products depend on SP. SP does not import a Hub application, a product credential source, an environment key, a product policy, or a Community service. Local and Regional each mount this same package and the same Web module on their own database. They do not keep a second collector, audit schema, migration, read API, or Audit view. A later service, including Observations, does the same. There is no shared Security database and no Security container.
 
 ## Identity
 

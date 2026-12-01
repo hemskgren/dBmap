@@ -44,6 +44,19 @@ def _denial(moment, source, operation="device.desired_firmware.read", **kwargs):
     )
 
 
+def test_audit_package_has_no_product_dependency():
+    from pathlib import Path
+
+    from sensor_platform import security
+
+    root = Path(security.__file__).resolve().parent
+    for path in root.glob("*.py"):
+        text = path.read_text()
+        assert "import app" not in text
+        assert "dBmap" not in text
+        assert "regional.hub" not in text
+
+
 def test_window_boundaries_are_deterministic():
     moment = datetime(2026, 11, 30, 20, 9, 29, tzinfo=UTC)
     opened = window_start(moment)
