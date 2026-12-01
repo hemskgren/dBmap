@@ -35,6 +35,7 @@ from app import (
 )
 from app.config import settings
 from app.db import get_db, lock_device_writes
+from app.device_route import resolve_external_device_route
 from app.ids import timing_safe_eq, token_hash
 from app.models import DesiredState, Group, Node, User
 from app.mqtt_listener import get_broker_metrics, is_connected
@@ -173,7 +174,11 @@ def get_session(
 def get_regional_integration(
     principal: Principal = Depends(require_policy("regional.integration.read", "regional_integration")),
 ) -> dict:
-    return {"hub_id": settings.hub_id, "principal": principal.subject_id}
+    return {
+        "hub_id": settings.hub_id,
+        "principal": principal.subject_id,
+        "external_device_route": resolve_external_device_route(settings),
+    }
 
 
 def _pagination_meta(result: PageResult) -> PaginationMeta:
@@ -999,6 +1004,28 @@ def update_deployment_attempt(
     return deployment_service.public_attempt(db, attempt)
 
 
+def _hub_addresses() -> dict:
+    external = resolve_external_device_route(settings)
+    return {
+        "local_hub_url": settings.local_hub_url(),
+        "external_hub_url": None if external is None else external["https_url"],
+        "local_mqtt": {
+            "host": settings.local_mqtt_host,
+            "port": settings.local_mqtt_port,
+            "use_tls": True,
+        },
+        "external_mqtt": (
+            None
+            if external is None
+            else {
+                "host": external["mqtt_host"],
+                "port": external["mqtt_port"],
+                "use_tls": external["mqtt_use_tls"],
+            }
+        ),
+    }
+
+
 @router.get(
     "/api/v1/hub/status",
     dependencies=[Depends(require_policy("hub.status.read", "hub"))],
@@ -1019,24 +1046,7 @@ def get_hub_status(db: Session = Depends(get_db)) -> dict:
         "hub_id": settings.hub_id,
         "regional_hub_id": settings.regional_hub_id or None,
         "regional_integration": settings.regional_integration_status(),
-        "addresses": {
-            "local_hub_url": settings.local_hub_url(),
-            "external_hub_url": settings.public_hub_url.strip().rstrip("/") or None,
-            "local_mqtt": {
-                "host": settings.local_mqtt_host,
-                "port": settings.local_mqtt_port,
-                "use_tls": True,
-            },
-            "external_mqtt": (
-                {
-                    "host": settings.public_mqtt_host,
-                    "port": settings.public_mqtt_port,
-                    "use_tls": settings.public_mqtt_use_tls,
-                }
-                if settings.public_hub_url.strip()
-                else None
-            ),
-        },
+        "addresses": _hub_addresses(),
         "components": _hub_components(mqtt_status, edge_status.statuses()),
         "summary": {
             "device_count": len(nodes),

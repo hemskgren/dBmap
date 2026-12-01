@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Regional Hub</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="./favicon-16x16.png" />
+  <link rel="shortcut icon" href="./favicon.ico" />
   <style>
     :root { color-scheme: light; font: 16px system-ui, sans-serif; color: #17212b; background: #f4f6f8; }
     body { margin: 0; }
@@ -15,6 +18,50 @@
     .toolbar h2 { margin: 0; }
     nav { margin-top: 1rem; }
     button, input, select { font: inherit; padding: .55rem .7rem; }
+    input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 1.15rem;
+      height: 1.15rem;
+      min-width: 1.15rem;
+      margin: 0.2rem 0 0;
+      padding: 0;
+      border: 2px solid #17212b;
+      border-radius: 0.2rem;
+      background: #fff;
+      display: inline-grid;
+      place-content: center;
+      box-sizing: border-box;
+    }
+    input[type="checkbox"]:checked {
+      background: #fff;
+    }
+    input[type="checkbox"]:checked::before {
+      content: "";
+      width: 0.65rem;
+      height: 0.35rem;
+      border: solid #17324d;
+      border-width: 0 0 2px 2px;
+      transform: rotate(-45deg) translate(0.5px, -1px);
+    }
+    input[type="checkbox"]:focus-visible {
+      outline: 2px solid #315d7e;
+      outline-offset: 2px;
+    }
+    label:has(> input[type="checkbox"]) {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.55rem;
+    }
+    @media (prefers-color-scheme: dark) {
+      input[type="checkbox"] {
+        border-color: #f4f7fb;
+        background: #1c2836;
+      }
+      input[type="checkbox"]:checked { background: #1c2836; }
+      input[type="checkbox"]:checked::before { border-color: #f4f7fb; }
+      input[type="checkbox"]:focus-visible { outline-color: #9ec5e6; }
+    }
     button { cursor: pointer; border: 1px solid #536a7d; border-radius: .3rem; background: white; }
     button:disabled { cursor: not-allowed; opacity: .55; }
     nav button[aria-current="page"] { color: white; background: #315d7e; }
@@ -229,16 +276,16 @@
         <h3>Registered Local Hubs</h3>
         <div id="hubs"></div>
         <form id="enroll-hub" class="admin-only">
-          <h3>Enroll a Local Hub</h3>
+          <h3 id="hub-form-title">Add a Local Hub</h3>
           <div class="grid">
             <label>Hub ID <input name="hub_id" required maxlength="64"></label>
             <label>Display name <input name="name" required maxlength="128"></label>
-            <label>Hub HTTPS URL <input name="https_url" type="url" required placeholder="https://hub.example"></label>
-            <label>Device MQTT host <input name="mqtt_host" required maxlength="253"></label>
-            <label>Device MQTT TLS port <input name="mqtt_port" type="number" min="1" max="65535" value="8883" required></label>
           </div>
-          <button>Enroll and issue credential</button>
-          <p class="notice">The API credential is shown once. Deliver it securely to the Local Hub integration when that client is implemented.</p>
+          <p class="notice">Public device connectivity is read from the Local Hub. Hub-to-Hub API connectivity stays in each Local Hub’s environment configuration. Device registration uses the external profile.</p>
+          <div class="actions">
+            <button id="hub-form-submit">Add Local Hub</button>
+            <button id="hub-form-cancel" class="secondary" type="button" hidden>Cancel editing</button>
+          </div>
           <output id="enroll-result"></output>
         </form>
       </section>
@@ -246,24 +293,28 @@
       <section id="tab-devices" class="panel" hidden>
         <h2>Devices</h2>
         <details id="device-provisioning">
-          <summary>Device registration (USB)</summary>
+          <summary>Register your device</summary>
           <div class="registration-body">
-            <p>Inspect the ESP chip and MAC, select a Local Hub, owner and firmware, then flash and provision the device.</p>
+            <p>Connect the device, identify it, then choose the Hub and owner.</p>
             <div class="actions">
-              <button id="inspect-device" class="secondary" type="button">Inspect USB chip</button>
-              <span id="usb-inspection-status" class="notice" role="status">USB inspection has not been started.</span>
+              <button id="inspect-device" class="secondary" type="button">Connect and identify device</button>
+              <span id="usb-inspection-status" class="notice" role="status">Connect a device to begin.</span>
             </div>
-            <div id="usb-inspection-details" hidden></div>
+            <details id="usb-technical-details" hidden>
+              <summary>Technical details</summary>
+              <div id="usb-inspection-details"></div>
+            </details>
             <label id="confirm-new-device-label" hidden>
-              <input id="confirm-new-device" type="checkbox"> I verified this is a new board with the selected Local Hub. The app identity could not be read.
+              <input id="confirm-new-device" type="checkbox"> I verified this is a new board with the selected Hub. The app identity could not be read.
             </label>
             <label id="confirm-replacement-label" hidden>
               <input id="confirm-replacement" type="checkbox"> <span id="confirm-replacement-text">I confirm this chip should replace its deactivated device registration.</span>
             </label>
             <form id="usb-register-device">
+              <h3>Configure your device</h3>
               <div class="grid">
                 <label>Device family <select name="node_type"><option value="ear">Ear</option><option value="output">Output</option></select></label>
-                <label>Local Hub <select name="hub_id" required></select></label>
+                <label>Hub <select name="hub_id" required></select></label>
                 <label>Owner type <select name="owner_type"><option value="user">Individual</option><option value="group">Group</option></select></label>
                 <div data-registration-owner>
                   <div data-owner-picker hidden>
@@ -291,7 +342,7 @@
               <h3>Provision configuration</h3>
               <p>Keep the inspected board connected. Registration starts when the firmware is ready for configuration.</p>
               <label id="microphone-count-label" hidden>Microphone count <select id="microphone-count"><option value="">Keep device value/default</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
-              <button id="write-nvs" type="button">Register and provision over USB</button>
+              <button id="write-nvs" type="button">Register device</button>
             </section>
             <p id="install-status" class="notice" role="status"></p>
           </div>
@@ -328,7 +379,7 @@
           <label>Type <select id="device-filter-type"><option value="">All types</option><option value="ear">Ear</option><option value="output">Output</option></select></label>
           <label>Status <select id="device-filter-status"><option value="">All statuses</option><option>online</option><option>offline</option><option>unknown</option></select></label>
           <label>Lifecycle <select id="device-filter-lifecycle"><option value="">All lifecycle states</option><option>active</option><option>deactivated</option><option>unknown</option></select></label>
-          <label>Local Hub <select id="device-filter-hub"><option value="">All Local Hubs</option></select></label>
+          <label id="device-filter-hub-label">Hub <select id="device-filter-hub"><option value="">All Hubs</option></select></label>
           <label>Order <select id="devices-order"><option value="newest">Newest</option><option value="oldest">Oldest</option></select></label>
         </div>
         <details id="device-owner-filter">
@@ -389,7 +440,7 @@
         </dialog>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Device</th><th>Type</th><th>Status</th><th>Provisioning</th><th>Lifecycle</th><th>Management</th><th>Assigned owner</th><th>Location</th><th>Local Hub</th><th>Health</th><th>Availability</th><th>Sync</th><th></th></tr></thead>
+            <thead><tr><th>Device</th><th>Type</th><th>Status</th><th>Provisioning</th><th>Lifecycle</th><th>Management</th><th>Assigned owner</th><th>Location</th><th id="device-hub-column">Hub</th><th>Health</th><th>Availability</th><th>Sync</th><th></th></tr></thead>
             <tbody id="device-list" aria-live="polite"></tbody>
           </table>
         </div>
@@ -648,19 +699,152 @@
         groupOwnerPicker.load();
       }
       renderDeviceCount();
-      $('#hubs').innerHTML = table(['Name','Hub ID','Device HTTPS URL','MQTT endpoint','Last sync'], state.hubs.map((hub) => [hub.name, hub.hub_id, hub.https_url, `${hub.mqtt_host}:${hub.mqtt_port} (TLS ${hub.mqtt_use_tls})`, hub.last_sync_at || 'Not synchronized']));
+      renderLocalHubs();
       renderUsers();
       renderGroups();
-      const hubOptions = state.hubs.map((hub) => [hub.hub_id, `${hub.name} — ${hub.https_url}`]);
+      const hubOptions = state.hubs.map((hub) => [
+        hub.hub_id, hub.https_url ? `${hub.name} — ${hub.https_url}` : hub.name,
+      ]);
       for (const form of [manualRegistration, usbRegistration]) {
         renderRegistrationHub(form, hubOptions);
         syncRegistrationControls(form);
       }
-      fillSelect($('#device-filter-hub'), hubOptions, 'All Local Hubs');
-      $('#device-filter-hub').options[0].textContent = 'All Local Hubs';
+      const hubWord = state.user.role === 'admin' ? 'Local Hub' : 'Hub';
+      const hubWords = state.user.role === 'admin' ? 'Local Hubs' : 'Hubs';
+      $('#device-filter-hub-label').firstChild.textContent = `${hubWord} `;
+      $('#device-hub-column').textContent = hubWord;
+      fillSelect($('#device-filter-hub'), hubOptions, `All ${hubWords}`);
+      $('#device-filter-hub').options[0].textContent = `All ${hubWords}`;
       renderRegistrationFirmware();
       renderFirmwareCatalog();
     }
+    function formatMqttEndpoint(hub) {
+      if (typeof hub.mqtt_endpoint === 'string' && hub.mqtt_endpoint) return hub.mqtt_endpoint;
+      return 'Not configured';
+    }
+    function formatHubTls(hub) {
+      if (hub.mqtt_use_tls === true) return 'On';
+      if (hub.mqtt_use_tls === false) return 'Off';
+      return 'Not configured';
+    }
+    function formatRouteState(hub) {
+      const labels = {
+        verified: 'Verified',
+        stale: 'Stale',
+        unverified: 'Unverified',
+        not_configured: 'Not configured',
+      };
+      const label = labels[hub.route_state] || 'Not configured';
+      if (state.user?.role === 'admin' && hub.route_last_error) return `${label}: ${hub.route_last_error}`;
+      return label;
+    }
+
+    let editingHubId = null;
+
+    function resetHubForm() {
+      editingHubId = null;
+      const form = $('#enroll-hub');
+      form.reset();
+      form.elements.hub_id.readOnly = false;
+      $('#hub-form-title').textContent = 'Add a Local Hub';
+      $('#hub-form-submit').textContent = 'Add Local Hub';
+      $('#hub-form-cancel').hidden = true;
+    }
+
+    function editLocalHub(hub) {
+      const form = $('#enroll-hub');
+      editingHubId = hub.hub_id;
+      form.elements.hub_id.value = hub.hub_id;
+      form.elements.hub_id.readOnly = true;
+      form.elements.name.value = hub.name;
+      $('#hub-form-title').textContent = 'Edit Local Hub';
+      $('#hub-form-submit').textContent = 'Save Local Hub';
+      $('#hub-form-cancel').hidden = false;
+      $('#enroll-result').textContent = '';
+      form.scrollIntoView({block: 'nearest'});
+    }
+
+    async function deleteLocalHub(hub) {
+      const output = $('#enroll-result');
+      output.classList.remove('error');
+      if (!window.confirm(`Delete ${hub.name}? Device registrations are kept and block deletion.`)) return;
+      try {
+        await api(`/api/v1/local-hubs/${encodeURIComponent(hub.hub_id)}`, {method: 'DELETE'});
+        if (editingHubId === hub.hub_id) resetHubForm();
+        output.textContent = `${hub.name} was deleted.`;
+        await refresh();
+      } catch (error) {
+        showError(output, error);
+      }
+    }
+
+    async function refreshLocalHubRoute(hub) {
+      const output = $('#enroll-result');
+      output.classList.remove('error');
+      output.textContent = `Refreshing the public device route for ${hub.name}…`;
+      try {
+        await api(`/api/v1/local-hubs/${encodeURIComponent(hub.hub_id)}/device-route/refresh`, {method: 'POST'});
+        output.textContent = `${hub.name} public device route was refreshed from the Local Hub.`;
+      } catch (error) {
+        showError(output, error);
+      }
+      try { await refresh(); } catch (error) { showError(output, error); }
+    }
+
+    function renderLocalHubs() {
+      const root = $('#hubs');
+      root.replaceChildren();
+      if (!state.hubs.length) {
+        root.append(element('p', 'No records.', 'muted'));
+        return;
+      }
+      const headers = [
+        'Name', 'Hub ID', 'Device HTTPS URL', 'MQTT endpoint', 'MQTT profile', 'MQTT TLS',
+        'Configuration source', 'Route verification', 'Last successful verification', 'Last device sync',
+      ];
+      if (state.user?.role === 'admin') headers.push('Actions');
+      const tableElement = document.createElement('table');
+      const head = document.createElement('tr');
+      for (const header of headers) head.append(element('th', header));
+      const thead = document.createElement('thead');
+      thead.append(head);
+      const body = document.createElement('tbody');
+      for (const hub of state.hubs) {
+        const row = document.createElement('tr');
+        for (const value of [
+          hub.name,
+          hub.hub_id,
+          hub.https_url || 'Not configured',
+          formatMqttEndpoint(hub),
+          'external',
+          formatHubTls(hub),
+          state.user?.role === 'admin' ? (hub.configuration_source || 'Local Hub') : 'Hub',
+          formatRouteState(hub),
+          hub.route_verified_at ? formatFirmwareDate(hub.route_verified_at) : 'Never',
+          hub.last_sync_at ? formatFirmwareDate(hub.last_sync_at) : 'Not synchronized',
+        ]) row.append(element('td', value));
+        if (state.user?.role === 'admin') {
+          const actions = document.createElement('td');
+          const refreshRoute = element('button', 'Refresh route', 'secondary');
+          refreshRoute.type = 'button';
+          refreshRoute.addEventListener('click', () => { void refreshLocalHubRoute(hub); });
+          const edit = element('button', 'Edit', 'secondary');
+          edit.type = 'button';
+          edit.addEventListener('click', () => editLocalHub(hub));
+          const remove = element('button', 'Delete', 'danger');
+          remove.type = 'button';
+          remove.addEventListener('click', () => { void deleteLocalHub(hub); });
+          const group = element('div', undefined, 'actions');
+          group.append(refreshRoute, edit, remove);
+          actions.append(group);
+          row.append(actions);
+        }
+        body.append(row);
+      }
+      tableElement.append(thead, body);
+      root.append(tableElement);
+    }
+
     function element(tag, text, className) {
       const node = document.createElement(tag);
       if (text !== undefined) node.textContent = text;
@@ -1410,12 +1594,28 @@
       securityView?.clear();
       try { await api('/api/v1/auth/logout', {method:'POST'}); } finally { sessionStorage.removeItem('regional-token'); location.reload(); }
     });
+    $('#hub-form-cancel').addEventListener('click', () => {
+      $('#enroll-result').textContent = '';
+      $('#enroll-result').classList.remove('error');
+      resetHubForm();
+    });
     $('#enroll-hub').addEventListener('submit', async (event) => {
-      event.preventDefault(); const output = $('#enroll-result'); output.textContent = '';
+      event.preventDefault(); const output = $('#enroll-result'); output.textContent = ''; output.classList.remove('error');
       try {
         const data = Object.fromEntries(new FormData(event.currentTarget));
-        const result = await api('/api/v1/local-hubs', {method:'POST',body:JSON.stringify({...data,mqtt_port:Number(data.mqtt_port),mqtt_use_tls:true})});
-        output.textContent = `Credential (shown once): ${result.api_credential}`;
+        if (editingHubId) {
+          await api(`/api/v1/local-hubs/${encodeURIComponent(editingHubId)}`, {
+            method:'PUT', body:JSON.stringify({name: data.name}),
+          });
+          output.textContent = 'Local Hub saved. The Hub-to-Hub API credential and public device route were not changed.';
+          resetHubForm();
+        } else {
+          const result = await api('/api/v1/local-hubs', {
+            method:'POST', body:JSON.stringify({hub_id: data.hub_id, name: data.name}),
+          });
+          output.textContent = `Credential (shown once): ${result.api_credential}`;
+          resetHubForm();
+        }
         await refresh();
       } catch (error) { showError(output,error); }
     });
@@ -1895,7 +2095,7 @@
     function renderDeviceCount() {
       const total = devicesPage.pagination?.total_count;
       $('#overview').textContent = [
-        `${state.hubs.length} Local Hubs`,
+        `${state.hubs.length} ${state.user?.role === 'admin' ? 'Local Hubs' : 'Hubs'}`,
         ...(total == null ? [] : [`${total} devices matching the Devices filters`]),
       ].join(' · ');
     }
@@ -2092,9 +2292,10 @@
         ['Management source', sourceLabel(device.management_source)], ['Regional Hub ID', device.regional_hub_id],
       ]);
       const connection = element('section');
-      connection.append(element('h3', 'Local Hub'));
+      const hubWord = state.user?.role === 'admin' ? 'Local Hub' : 'Hub';
+      connection.append(element('h3', hubWord));
       addFields(connection, [
-        ['Local Hub', device.hub_name || device.hub_id], ['Status', device.status],
+        [hubWord, device.hub_name || device.hub_id], ['Status', device.status],
         ['Health', device.health], ['Availability', device.availability],
         ['Synchronization', device.sync_state], ['Source revision', device.source_revision],
         ['Last seen', device.last_seen_at], ['Source updated', device.source_updated_at],
@@ -2246,7 +2447,7 @@
       const requestedHub = form === usbRegistration && registrationDraft?.submitted && registrationDraft.fields.hub_id;
       showRegistrationChoice(form.elements.hub_id,
         requestedHub ? options.filter(([id]) => id === requestedHub) : options,
-        requestedHub ? 'The request’s Local Hub is no longer available.' : 'No registered Local Hubs are available.');
+        requestedHub ? 'The request’s Hub is no longer available.' : 'No registered Hubs are available.');
     }
 
     function hasRegistrationChoices(form) {
@@ -2439,9 +2640,9 @@
       $('#flash').disabled = usbBusy || !hasRegistrationChoices(usbRegistration) ||
         !$('#provision-firmware').value || !inspectedChip ||
         inspectedChip.hubId !== usbRegistration.elements.hub_id.value ||
-        !['new', 'missing', 'replace'].includes(inspectedChip.lookup?.mode) ||
+        !['new', 'missing', 'replace', 'unknown'].includes(inspectedChip.lookup?.mode) ||
         (!inspectedChip.identity && !$('#confirm-new-device').checked) ||
-        (['missing', 'replace'].includes(inspectedChip.lookup?.mode) && !$('#confirm-replacement').checked) ||
+        (['missing', 'replace', 'unknown'].includes(inspectedChip.lookup?.mode) && !$('#confirm-replacement').checked) ||
         Boolean(registrationDraft?.submitted) || usbWriting;
     }
 
@@ -2452,10 +2653,14 @@
       syncFlashControl();
     });
     function confirmedUsbRegistration(registration) {
+      const route = registration?.provisioning;
+      const port = Number(route?.mqtt_port);
       return Boolean(registration?.device_id && registration.local_device_id && registration.bootstrap_token &&
-        registration.hub_id && registration.provisioning?.hub_id === registration.hub_id &&
-        registration.provisioning.hub_url && registration.provisioning.mqtt_host &&
-        registration.provisioning.mqtt_port);
+        registration.hub_id && route?.hub_id === registration.hub_id &&
+        typeof route?.hub_url === 'string' && route.hub_url.startsWith('https://') &&
+        route.mqtt_profile === 'external' &&
+        typeof route.mqtt_host === 'string' && route.mqtt_host && !route.mqtt_host.includes(':') &&
+        Number.isInteger(port) && port >= 1 && port <= 65535);
     }
 
     function reportedUsbIdentity(chip) {
@@ -2492,11 +2697,11 @@
       syncFlashControl();
       status.classList.remove('error');
       if (!hubId) {
-        status.textContent = 'Select a Local Hub to check this chip’s registration.';
+        status.textContent = 'Select a Hub to check this chip’s registration.';
         return;
       }
       try {
-        status.textContent = 'Checking the Local Hub for this chip…';
+        status.textContent = 'Checking the Hub for this chip…';
         const result = await lookupUsbIdentity(hubId, chip);
         if (generation !== chipLookupGeneration || chip !== inspectedChip || hubId !== usbRegistration.elements.hub_id.value) return;
         if (result.mode === 'recover') {
@@ -2519,16 +2724,20 @@
         }
         chip.lookup = result;
         chip.hubId = hubId;
-        $('#confirm-replacement-label').hidden = !['missing', 'replace'].includes(result.mode);
-        $('#confirm-replacement-text').textContent = result.mode === 'missing'
+        $('#confirm-replacement-label').hidden = !['missing', 'replace', 'unknown'].includes(result.mode);
+        $('#confirm-replacement-text').textContent = result.mode === 'unknown'
+          ? `This device reports Hub ${result.reported_hub_id}, which is not registered here. That registration may still be active. I confirm I want to register this device with the selected Hub.`
+          : result.mode === 'missing'
           ? 'I confirm that I want to register this board again.'
           : 'I confirm this chip should replace its deactivated device registration.';
         $('#confirm-new-device-label').hidden = Boolean(chip.identity);
-        status.textContent = result.mode === 'missing'
+        status.textContent = result.mode === 'unknown'
+          ? 'Device identified. This device reports a Hub that is not registered here. Confirm to continue.'
+          : result.mode === 'missing'
           ? `Previous registration not found on ${result.previous_hub_name}. Confirm to register this board again.`
           : result.mode === 'replace'
             ? `This chip belongs to deactivated device ${result.local_device_id}. Confirm replacement to continue.`
-            : 'Chip verified. Select the owner and firmware.';
+            : 'Device identified. Choose the owner and firmware.';
       } catch (error) {
         if (generation === chipLookupGeneration && chip === inspectedChip) showError(status, error);
       } finally {
@@ -2573,23 +2782,36 @@
       $('#confirm-new-device').checked = false;
       $('#confirm-new-device-label').hidden = true;
       details.replaceChildren();
-      details.hidden = true;
+      $('#usb-technical-details').hidden = true;
+      $('#usb-technical-details').open = false;
       status.classList.remove('error');
-      status.textContent = 'Select the ESP USB port.';
+      status.textContent = 'Select the device USB port.';
       try {
         const port = await navigator.serial.requestPort();
         await stopUsbConsole('USB console closed for chip inspection.');
         inspectedSerialPort = port;
+        const info = port.getInfo?.() || {};
+        const adapter = [
+          ['USB adapter vendor ID', Number.isInteger(info.usbVendorId) ? `0x${info.usbVendorId.toString(16).padStart(4, '0')}` : null],
+          ['USB adapter product ID', Number.isInteger(info.usbProductId) ? `0x${info.usbProductId.toString(16).padStart(4, '0')}` : null],
+        ];
         const {inspectEspChip, normalizeChipMac} = await import('/usb-chip-inspect.js');
-        status.textContent = 'Reading the ESP bootloader chip identity…';
+        status.textContent = 'Reading the device identity…';
         const chip = await inspectEspChip(port, {timeoutMs: 15000});
         const mac = normalizeChipMac(chip.macAddress)?.replaceAll(':', '').toLowerCase() || '';
-        if (!/^[0-9a-f]{12}$/.test(mac)) throw new Error('No valid ESP chip MAC received.');
-        addFields(details, [['Chip variant', chip.chipVariant], ['Chip family', chip.chipFamily], ['MAC address', chip.macAddress]]);
-        details.hidden = false;
-        status.textContent = 'Listening for dBmap identity from application firmware…';
+        if (!/^[0-9a-f]{12}$/.test(mac)) throw new Error('No valid device identity was received.');
+        status.textContent = 'Listening for the device identity from its current firmware…';
         const identity = await readDeviceIdentity(port, () => {}, 15000).catch(() => null);
-        if (inspectedSerialPort !== port) throw new Error('USB disconnected. Inspect the board again.');
+        if (inspectedSerialPort !== port) throw new Error('USB disconnected. Connect and identify the device again.');
+        addFields(details, [
+          ...adapter,
+          ['Chip variant', chip.chipVariant],
+          ['Chip family', chip.chipFamily],
+          ['MAC address', chip.macAddress],
+          ['Reported device ID', identity?.deviceId || 'Not reported'],
+          ['Reported Hub ID', identity?.hubId || 'Not reported'],
+        ]);
+        $('#usb-technical-details').hidden = false;
         inspectedChip = {...chip, mac, identity};
         renderRegistrationFirmware();
         await resolveInspectedChip();
@@ -2618,6 +2840,7 @@
           ...reportedUsbIdentity(chip),
           replaces_node_id: chip.lookup.mode === 'replace' ? chip.lookup.local_device_id : null,
           confirm_missing_identity: chip.lookup.mode === 'missing' && $('#confirm-replacement').checked,
+          confirm_unknown_hub: chip.lookup.mode === 'unknown' && $('#confirm-replacement').checked,
           attempt_id: crypto.randomUUID(),
         },
         urls, port, firmwareId: id, flashed: false,
@@ -2629,7 +2852,7 @@
       usbStatus.textContent = 'Verifying firmware manifest and images…';
       try {
         const hub = state.hubs.find((item) => item.hub_id === fields.hub_id);
-        if (!hub) throw new Error('Select an active Local Hub.');
+        if (!hub) throw new Error('Select an active Hub.');
         await stopUsbConsole('USB console closed for firmware flashing.');
         const existing = await lookupUsbIdentity(fields.hub_id, chip);
         if (existing.mode !== chip.lookup.mode || existing.local_device_id !== chip.lookup.local_device_id) {
@@ -2754,18 +2977,30 @@
         }
         draft.submitted = true;
         renderRegistrationHub(usbRegistration);
-        usbStatus.textContent = 'Confirming Local registration and Regional mapping…';
+        usbStatus.textContent = 'Confirming registration…';
         const registration = await api('/api/v1/devices/usb-registration', {
           method: 'POST', body: JSON.stringify(draft.fields),
         });
-        if (!confirmedUsbRegistration(registration) || registration.hub_id !== draft.fields.hub_id) {
-          throw new Error('Registration did not confirm the Local identity and Regional mapping.');
+        const route = registration.provisioning;
+        if (!confirmedUsbRegistration(registration) || registration.hub_id !== draft.fields.hub_id ||
+            route.hub_id !== draft.fields.hub_id) {
+          throw new Error('Registration did not confirm the selected Hub.');
         }
+        try {
+          state.hubs = await api('/api/v1/local-hubs');
+          renderLocalHubs();
+        } catch { /* The registration response already carries the route used below. */ }
         if (registrationDraft !== draft || inspectedSerialPort !== port) {
-          throw new Error('The USB device disconnected. Inspect it again to resume provisioning.');
+          throw new Error('The USB device disconnected. Connect and identify the device again.');
         }
         const configuration = {
-          ssid, wifi_password: wifiPassword, ...registration.provisioning,
+          ssid,
+          wifi_password: wifiPassword,
+          hub_id: route.hub_id,
+          hub_url: route.hub_url,
+          mqtt_profile: 'external',
+          mqtt_host: route.mqtt_host,
+          mqtt_port: route.mqtt_port,
           bootstrap_token: registration.bootstrap_token,
           ...(draft.fields.node_type === 'ear' && micCount ? {microphone_count: Number(micCount)} : {}),
         };
@@ -2782,7 +3017,7 @@
         draft.completed = true;
         $('#registration-provision-step').hidden = true;
         void loadDevices();
-        usbStatus.textContent = 'The device accepted the NVS configuration and will restart. Local Hub connectivity remains pending confirmation.';
+        usbStatus.textContent = 'The device accepted the NVS configuration and will restart. Hub connectivity remains pending confirmation.';
       } catch (error) {
         showError(usbStatus, error);
       } finally {

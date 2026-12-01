@@ -1,4 +1,4 @@
-name: ${COMPOSE_PROJECT_NAME:-regional}
+name: ${DBMAP_DEPLOYMENT_PROJECT:?Set DBMAP_DEPLOYMENT_PROJECT with scripts/dbmap-compose.sh}
 
 services:
   hub:
@@ -155,9 +155,8 @@ services:
 volumes:
   regional-data:
   regional-firmware:
-
 networks:
   proxy:
-  local-api-egress: {}
+  local-api-egress:
   services:
     internal: true

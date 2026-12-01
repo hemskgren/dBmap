@@ -4,12 +4,34 @@ WEB_DIR = Path(__file__).resolve().parents[1]
 INDEX = WEB_DIR / "index.html"
 
 
+def test_regional_web_reuses_the_local_favicon() -> None:
+    html = INDEX.read_text(encoding="utf-8")
+    dockerfile = (WEB_DIR / "Dockerfile").read_text(encoding="utf-8")
+    for name in ("favicon.ico", "favicon-16x16.png", "favicon-32x32.png"):
+        assert (WEB_DIR / name).is_file()
+        assert name in dockerfile
+        assert name in html
+
+
 def test_installation_section_is_collapsed_and_uses_registered_local_hub() -> None:
     html = INDEX.read_text(encoding="utf-8")
     assert '<details id="device-provisioning">' in html
     assert '<details id="device-provisioning" open>' not in html
-    assert "...registration.provisioning" in html
-    assert "registration.provisioning?.hub_id === registration.hub_id" in html
+    assert "mqtt_profile: 'external'" in html
+    assert "mqtt_host: route.mqtt_host" in html
+    assert "mqtt_port: route.mqtt_port" in html
+    assert "hub_url: route.hub_url" in html
+    assert "route?.hub_id === registration.hub_id" in html
+    assert "route.hub_id !== draft.fields.hub_id" in html
+    enroll = html.split('id="enroll-hub"', 1)[1].split("</form>", 1)[0]
+    assert 'name="hub_id"' in enroll
+    assert 'name="name"' in enroll
+    assert 'name="https_url"' not in enroll
+    assert 'name="mqtt_host"' not in enroll
+    assert 'name="mqtt_port"' not in enroll
+    assert "Refresh route" in html
+    assert "formatRouteState" in html
+    assert "registration.hub_id !== draft.fields.hub_id" in html
     assert "bootstrap_token: registration.bootstrap_token" in html
     assert 'id="bootstrap-token"' not in html
     assert 'id="manual-registration" class="admin-only" hidden' in html

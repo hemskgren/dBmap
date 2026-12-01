@@ -132,8 +132,33 @@ if [ "$confirm" != true ]; then
   exit 0
 fi
 
-# Shell COMPOSE_PROJECT_NAME must not replace the project selected above.
-unset COMPOSE_PROJECT_NAME
+# The supported wrapper rejects volume deletion. This maintenance command is the
+# explicit exception. It still uses a clean environment so inherited Compose and
+# DBMAP variables cannot retarget the reset.
+instance="$project"
+hub_variable="DBMAP_HUB_ID"
+if [ "$deployment" = "regional" ]; then
+  hub_variable="REGIONAL_HUB_ID"
+fi
+hub_id="$(
+  awk -v key="$hub_variable" '
+    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+    {
+      line=$0
+      sub(/^[[:space:]]*export[[:space:]]+/, "", line)
+      split(line, parts, "=")
+      if (parts[1] == key) {
+        value=substr(line, index(line, "=") + 1)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+        if ((value ~ /^".*"$/) || (value ~ /^'\''.*'\''$/)) {
+          value=substr(value, 2, length(value) - 2)
+        }
+        found=value
+      }
+    }
+    END { if (found != "") print found }
+  ' "$env_file"
+)"
 
 args=(
   --project-name "$project"
@@ -145,7 +170,19 @@ if [ "$deployment" = "local" ]; then
   args+=(--profile operations --profile firmware-build)
 fi
 
-docker compose "${args[@]}" down -v
+clean_env=(env -i "PATH=${PATH:-}" "HOME=${HOME:-}")
+for key in USER LOGNAME DOCKER_HOST DOCKER_CONTEXT DOCKER_CERT_PATH DOCKER_TLS_VERIFY DOCKER_CONFIG SSH_AUTH_SOCK; do
+  if [ -n "${!key:-}" ]; then
+    clean_env+=("$key=${!key}")
+  fi
+done
+clean_env+=(
+  "DBMAP_DEPLOYMENT_ROLE=$deployment"
+  "DBMAP_DEPLOYMENT_INSTANCE=$instance"
+  "DBMAP_DEPLOYMENT_PROJECT=$project"
+  "DBMAP_DEPLOYMENT_HUB_ID=$hub_id"
+)
+"${clean_env[@]}" docker compose "${args[@]}" down -v
 
 remaining="$(docker volume ls --format '{{.Name}}' | grep -E "^${project}_" || true)"
 if [ -n "$remaining" ]; then

@@ -560,7 +560,9 @@ def test_regional_service_is_opt_in_and_cannot_use_admin_endpoints(monkeypatch):
     assert client.get(path, headers=headers).status_code == 401
     monkeypatch.setattr(settings, "regional_token", "fixture-regional-token")
     assert client.get(path, headers=headers).json() == {
-        "hub_id": settings.hub_id, "principal": "regional-service",
+        "hub_id": settings.hub_id,
+        "principal": "regional-service",
+        "external_device_route": None,
     }
     assert client.get(path, headers={"Authorization": "Bearer invalid"}).status_code == 401
     for endpoint in ("/api/v1/session", "/api/v1/users", "/api/v1/nodes", "/api/v1/hub/status"):

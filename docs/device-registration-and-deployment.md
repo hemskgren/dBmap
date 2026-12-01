@@ -47,7 +47,7 @@ The reusable catalog image and the manual per-device image are intentionally dif
 From the repository root, confirm the normal Hub services are running and healthy:
 
 ```bash
-docker compose ps
+./scripts/dbmap-compose.sh local-01 ps
 ```
 
 Expect `mosquitto`, `web`, `opa`, `nginx`, and `hub` to be healthy. The optional ESP-IDF builder is not required for normal Hub operation. If a required service is missing or unhealthy, complete or troubleshoot [Local deployment](./local-deployment.md) first. That guide also covers the Hub's advertised MQTT address, which must be reachable by the device.
@@ -74,8 +74,10 @@ The builder cannot reach the Espressif component registry (its Compose network i
 Start the builder profile and recreate Nginx to attach it to the private builder network:
 
 ```bash
-docker compose --profile firmware-build up -d firmware-builder nginx
+./scripts/dbmap-compose.sh local-01 up -d firmware-builder nginx
 ```
+
+`firmware-build` must be listed in `COMPOSE_PROFILES` in `.env`. The wrapper does not accept `--profile`. See [Deployment](./deployment.md).
 
 Sign in to the Hub with the local admin token and open **Firmware → Build reusable firmware**. Select a supported target and, for EAR, an optional diagnostic profile. **List config** shows the requested diagnostics and resolved preview before building. The build job and log record the allowlisted generated diagnostic settings after ESP-IDF configuration and after compilation. Downloadable metadata and the catalog retain the existing grouped defaults-file `config` object, including selected defaults layers for named profiles. See [EAR diagnostic profiles](#ear-diagnostic-build-profiles). Release identity is the top-level `firmware_version` field only — `config.sp.node` does not repeat `FIRMWARE_VERSION` (the sdkconfig.defaults series base would disagree with the builder-bumped release). Output hardware pins live under `config.sp.output` when present. The build list shows the hardware profile. Each build gets the next numeric patch version based on retained build history, starting from the configured firmware version. The shared series default is `0.7.0` in `firmware/platform/node_common/Kconfig.projbuild`; after `0.7.0`, builds use `0.7.1`, `0.7.2`, and so on. To start a new series, change that default (and the relevant `sdkconfig.defaults`). The firmware build also embeds `NTP_SERVER` from `.env` (default `se.pool.ntp.org` if unset) into `CONFIG_DBMAP_NTP_SERVER` for UTC timestamps. Changing it requires recreating the builder and building a new firmware image. Each build log is collapsed by default; expand it to load the full output, including successful builds. While a build is running, use **Refresh log** to load newer output. Logs are retained privately with the build and deleted when its artifact is deleted. Builds started before full-log support do not have a retained full log. Successful builds offer **Download firmware ZIP** and **Download matching metadata JSON**; filenames share the ID format `dbmap-<target>-<hardware_revision>-<version>-<8 SHA-256 hex characters>`, where the final suffix is derived from the exact ZIP artifact. The JSON sidecar uses the same ID and contains the ZIP checksum and build metadata. Select both files in the catalog upload form. Failed builds can be removed from history. Build artifacts remain in the `firmware-artifacts` Docker volume until deleted. The same build controls are unavailable to viewers, and the builder independently checks the bearer token.
 
@@ -141,7 +143,7 @@ Upload the matching pair as an unregistered firmware candidate, then review and 
 The retained `firmware-builder` can produce a ZIP named `firmware.zip` at `/artifacts/<build-id>/firmware.zip` inside its Docker volume (`firmware-artifacts`). That file is inside Docker storage, not automatically in the repository or on your computer. `<build-id>` is generated for each build; do not type the placeholder literally. First list successful builds with an artifact in the persistent volume:
 
 ```bash
-docker compose --profile firmware-build run --rm --no-deps \
+./scripts/dbmap-compose.sh local-01 run --rm --no-deps \
   --entrypoint python firmware-builder -c '
 import json
 from pathlib import Path
@@ -163,13 +165,13 @@ if not found:
 '
 ```
 
-This temporary command runs only the builder image's Python interpreter against the existing artifact volume; it does not start a firmware build. The `--profile firmware-build` option is required because the builder is opt-in. Pick the build ID from the output, then copy that ZIP from the stopped builder service container:
+This temporary command runs only the builder image's Python interpreter against the existing artifact volume; it does not start a firmware build. The builder is opt-in, so `firmware-build` must be present in `COMPOSE_PROFILES`. Pick the build ID from the output, then copy that ZIP from the stopped builder service container:
 
 ```bash
 mkdir -p artifacts
 BUILD_ID="paste-the-build-id-from-the-list"
 FIRMWARE_ID="choose-a-catalog-firmware-id"
-docker compose cp \
+./scripts/dbmap-compose.sh local-01 cp \
   "firmware-builder:/artifacts/${BUILD_ID}/firmware.zip" \
   "artifacts/${FIRMWARE_ID}.zip"
 ```
@@ -243,14 +245,16 @@ In **Firmware → Configure device over USB**, an administrator can update Wi-Fi
 Alternatively, load `.env` and create an Output node using the API:
 
 ```bash
-set -a
-. ./.env
-set +a
-export CURL_CA_BUNDLE=shared/trust/ca.crt
-curl -sS -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"node_type":"output"}' \
-  "https://${DBMAP_LAN_IP}:${DBMAP_HTTPS_PORT:-8443}${DBMAP_PUBLIC_BASE_PATH:-}/api/v1/nodes"
+(
+  set -a
+  . ./.env
+  set +a
+  export CURL_CA_BUNDLE=shared/trust/ca.crt
+  curl -sS -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" \
+    -H "Content-Type: application/json" \
+    -d '{"node_type":"output"}' \
+    "https://${DBMAP_LAN_IP}:${DBMAP_HTTPS_PORT:-8443}${DBMAP_PUBLIC_BASE_PATH:-}/api/v1/nodes"
+)
 ```
 
 The API response contains the new node ID and bootstrap token. The web registration flow can also assign the owner as part of node creation; the API example above creates an unassigned node.
@@ -367,12 +371,14 @@ Flashing these components preserves NVS. Only run `idf.py -p /dev/ttyACM0 erase-
 Expect Wi-Fi connection, a `provisioned as OUT-...` message, and a verified TLS MQTT connection. Press `Ctrl+]` to leave the serial monitor. To confirm the Hub knows about the node, from the repository root run:
 
 ```bash
-set -a
-. ./.env
-set +a
-export CURL_CA_BUNDLE=shared/trust/ca.crt
-curl -sS -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" \
-  "https://${DBMAP_LAN_IP}:${DBMAP_HTTPS_PORT:-8443}${DBMAP_PUBLIC_BASE_PATH:-}/api/v1/nodes"
+(
+  set -a
+  . ./.env
+  set +a
+  export CURL_CA_BUNDLE=shared/trust/ca.crt
+  curl -sS -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" \
+    "https://${DBMAP_LAN_IP}:${DBMAP_HTTPS_PORT:-8443}${DBMAP_PUBLIC_BASE_PATH:-}/api/v1/nodes"
+)
 ```
 
 ## 6. Browser flash a registered release

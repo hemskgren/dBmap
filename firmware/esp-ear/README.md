@@ -324,8 +324,10 @@ The builder container has **no internet**. Ear vendors `espressif/mdns` **1.14.1
 After builder `server.py` / component-tree changes, recreate with a **rebuild**:
 
 ```bash
-docker compose --profile firmware-build up -d --build --force-recreate firmware-builder nginx
+./scripts/dbmap-compose.sh local-01 up -d --build --force-recreate firmware-builder nginx
 ```
+
+`firmware-build` must be listed in `COMPOSE_PROFILES` in `.env`. See [Deployment](../../docs/deployment.md).
 
 Local IDF: place the Hub CA at `main/root_ca.pem` (gitignored `*.pem`, same as Output), then:
 

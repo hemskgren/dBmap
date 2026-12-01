@@ -16,9 +16,13 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
       const registrationAttempts = [];
       const user = {user_id: 'person', display_name: 'Example Member', role: 'member'};
       const group = {group_id: 'team', name: 'Example Team', status: 'active', member_count: 1};
+      const liveRoute = {
+        https_url: 'https://hub.example', mqtt_host: 'mqtt.example', mqtt_port: 8883,
+      };
       const hub = {
-        hub_id: 'hub', name: 'Example Hub', https_url: 'https://hub.example',
-        mqtt_host: 'mqtt.example', mqtt_port: 8883,
+        hub_id: 'hub', name: 'Example Hub', https_url: null, mqtt_host: null, mqtt_port: null,
+        route_state: 'unverified',
+        route_last_error: 'This Local Hub has no public device route. Set its public HTTPS URL, MQTT hostname, MQTT port, and MQTT TLS, then refresh the route.',
       };
       let eligibleGroups = [group];
       let eligibleUsers = [user];
@@ -44,7 +48,7 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
         switch (url.pathname) {
           case '/api/v1/local-hubs/hub/usb-identity/001122aabbcc': {
             if (url.searchParams.get('reported_hub_id') === 'missing')
-              return Response.json({detail: 'This board reports an unknown Hub.'}, {status: 422});
+              return Response.json({mode: 'unknown', reported_hub_id: 'missing'});
             if (url.searchParams.get('reported_hub_id') === 'hub-2')
               return Response.json({mode: 'blocked', local_device_id: 'EAR-004', management_hub_name: 'Second Hub'});
             return Response.json({mode: 'new'});
@@ -54,12 +58,15 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
             return Response.json({mode: 'missing', previous_hub_name: 'sth-hub-01'});
           case '/api/v1/devices/usb-registration': {
             registrationAttempts.push(JSON.parse(options.body));
+            if (window.registrationDiscovery === 'unavailable') {
+              return Response.json({detail: 'Device registration unavailable. Hub hub is not currently configured to accept external devices. Please contact the Hub administrator and try again later.'}, {status: 422});
+            }
             if (!window.confirmRegionalMapping) return Response.json({detail: 'Regional mapping unavailable'}, {status: 409});
             return Response.json({
               device_id: 'mapped', local_device_id: 'EAR-777', display_name: 'EAR-777',
               hub_id: 'hub', bootstrap_token: 'fixture-bootstrap',
-              provisioning: {hub_id: 'hub', hub_url: hub.https_url, mqtt_profile: 'local',
-                mqtt_host: hub.mqtt_host, mqtt_port: hub.mqtt_port},
+              provisioning: {hub_id: 'hub', hub_url: liveRoute.https_url, mqtt_profile: 'external',
+                mqtt_host: liveRoute.mqtt_host, mqtt_port: liveRoute.mqtt_port},
             });
           }
           case '/api/v1/auth/login': return Response.json({access_token: 'fixture', user});
@@ -197,13 +204,20 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
         usb.elements.hub_id.value = 'hub';
         change(usb.elements.hub_id);
         for (const [reportedHub, message] of [
-          ['hub-2', 'EAR-004 is managed by Second Hub'], ['missing', 'This board reports an unknown Hub.'],
+          ['hub-2', 'EAR-004 is managed by Second Hub'],
         ]) {
           inspectedChip = {chipFamily: 'esp32s3', mac: '001122aabbcc',
             identity: {deviceId: 'EAR-004', hubId: reportedHub}};
           await resolveInspectedChip();
           expect($('#usb-inspection-status').textContent.includes(message), 'USB inspection shows verified Hub status');
         }
+        inspectedChip = {chipFamily: 'esp32s3', mac: '001122aabbcc',
+          identity: {deviceId: 'EAR-004', hubId: 'missing'}};
+        await resolveInspectedChip();
+        expect(inspectedChip.lookup.mode === 'unknown' && $('#flash').disabled &&
+          !$('#confirm-replacement-label').hidden &&
+          $('#confirm-replacement-text').textContent.includes('may still be active'),
+          'An unknown reported Hub can be registered after confirmation');
         inspectedChip = {chipFamily: 'esp32s3', mac: '001122aabbcc', identity: null};
         await resolveInspectedChip();
         expect(inspectedChip.lookup.mode === 'new', 'A board without an app identity is checked by MAC');
@@ -280,7 +294,8 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
               const cfg = request.configuration;
               expect(request.protocol === 1 && request.operation === 'configure', 'Local wire protocol');
               expect(cfg.hub_id === 'hub' && cfg.hub_url === 'https://hub.example' &&
-                cfg.mqtt_host === 'mqtt.example' && cfg.mqtt_port === 8883, 'Selected Local Hub NVS route');
+                cfg.mqtt_profile === 'external' && cfg.mqtt_host === 'mqtt.example' &&
+                cfg.mqtt_port === 8883, 'Live discovery route is written to NVS');
               expect(cfg.bootstrap_token === 'fixture-bootstrap' && cfg.ssid === 'Test Wi-Fi' &&
                 cfg.wifi_password === 'fixture-wifi',
                 'USB receives Local-issued token and Wi-Fi');
@@ -338,14 +353,27 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
         await waitFor(() => $('#install-status').textContent.includes('Regional mapping unavailable'),
           'Failed Regional mapping');
         expect(registrationAttempts.length === 1 && writes === 0, 'Mapping failure blocks NVS');
+        expect(hub.https_url === null && hub.route_state === 'unverified',
+          'Register device calls live discovery from an unverified cache');
         await waitFor(() => !$('#write-nvs').disabled, 'Serial connection released after mapping failure');
+        window.registrationDiscovery = 'unavailable';
+        $('#write-nvs').click();
+        await waitFor(() => $('#install-status').textContent.includes('contact the Hub administrator'),
+          'Community route error');
+        expect(!$('#install-status').textContent.includes('MQTT') &&
+          !$('#install-status').textContent.includes('Local Hub') &&
+          !$('#install-status').textContent.includes('public HTTPS'),
+          'Community route error hides administrator instructions');
+        expect(registrationAttempts.length === 2 && writes === 0, 'Failed live discovery blocks NVS');
+        await waitFor(() => !$('#write-nvs').disabled, 'Serial connection released after route failure');
+        window.registrationDiscovery = '';
         window.confirmRegionalMapping = true;
         $('#write-nvs').click();
         await waitFor(() => $('#install-status').textContent.includes('accepted the NVS configuration'),
           'Regional NVS acknowledgment');
-        expect(writes === 1 && serialOpens === 3 && $('#wifi-password').value === '',
+        expect(writes === 1 && serialOpens === 4 && $('#wifi-password').value === '',
           'One acknowledged write and Wi-Fi secret cleared');
-        expect(registrationAttempts.length === 2 && registrationAttempts.every((attempt) =>
+        expect(registrationAttempts.length === 3 && registrationAttempts.every((attempt) =>
           attempt.attempt_id === 'same-attempt' && attempt.confirm_missing_identity && attempt.replaces_node_id === null),
           'Recovery reuses the same attempt without passing an existing replacement ID');
         expect($('#install-status').textContent.includes('pending confirmation'),

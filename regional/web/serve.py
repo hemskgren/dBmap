@@ -1,11 +1,19 @@
 import os
+import re
 import ssl
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+# Chromium often refuses to show tab icons when Cache-Control is no-store.
+_ICON_CACHEABLE = re.compile(r"^/(?:favicon\.ico|favicon-\d+x\d+\.png)$")
 
 
 class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
-        self.send_header("Cache-Control", "no-store")
+        path = self.path.split("?", 1)[0]
+        if _ICON_CACHEABLE.fullmatch(path):
+            self.send_header("Cache-Control", "public, max-age=86400")
+        else:
+            self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         super().end_headers()

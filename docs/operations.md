@@ -69,8 +69,10 @@ The implementation does not use an external database or native extensions.
 Operations is enabled with the `operations` Compose profile:
 
 ```bash
-docker compose --profile operations up -d --build hub nginx opa operations web mosquitto
+./scripts/dbmap-compose.sh local-01 up -d --build hub nginx opa operations web mosquitto
 ```
+
+`operations` must be listed in `COMPOSE_PROFILES` in `.env`. The deployment wrapper does not accept `--profile`. See [Deployment](./deployment.md).
 
 The service is bound only to the internal Compose network. It is not host-published.
 Nginx routes `/api/v1/operations/*` to `operations:8443` with verified TLS.
@@ -80,7 +82,7 @@ If OPA was already running with an older policy that does not contain the
 `operations.*.read` actions, restart it after updating the policy:
 
 ```bash
-docker compose restart opa
+./scripts/dbmap-compose.sh local-01 restart opa
 ```
 
 Viewer access is allowed for `operations.status.read`,
@@ -433,13 +435,13 @@ the bearer token was not accepted by Operations; HTTP 403 means authentication
 succeeded but OPA denied the action. The checked-in policy allows viewer reads
 for the Operations actions above and allows any action for an authenticated
 admin. If both roles receive 403, verify OPA loaded the current
-[`policy/authz.rego`](../policy/authz.rego), then run `docker compose restart opa`.
+[`policy/authz.rego`](../policy/authz.rego), then run `./scripts/dbmap-compose.sh local-01 restart opa`.
 If Operations rejects valid local tokens with 401, check that its container has
 the current `.env` token configuration; recreate Operations after changing
 those values:
 
 ```bash
-docker compose --profile operations up -d --force-recreate operations
+./scripts/dbmap-compose.sh local-01 up -d --force-recreate operations
 ```
 
 Compose reads `.env` for container configuration but does not export its values
@@ -602,24 +604,26 @@ suite. Review with the operator before restarting any running local service.
 Compose validation itself is read-only:
 
 ```bash
-docker compose --profile operations config --quiet
-COMPOSE_PROFILES= docker compose config --quiet
+./scripts/dbmap-compose.sh local-01 check
 ```
 
-With Operations enabled, source the local `.env` into the shell, then start
-the Hub dependencies and Operations profile:
+With `operations` listed in `COMPOSE_PROFILES` in `.env`, start the Hub
+dependencies and Operations profile through the deployment wrapper. Read the
+administrator token inside a subshell for the checks that follow:
 
 ```bash
-set -a
-. ./.env
-set +a
-docker compose --profile operations up -d --build hub nginx opa operations web mosquitto
-docker compose --profile operations ps
-curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/status
-curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/services/hub-api/details
-curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/services/hub-api/logs
-curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" "https://hub.local:8443/api/v1/operations/events?page_size=50"
-curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/nodes
+./scripts/dbmap-compose.sh local-01 up -d --build hub nginx opa operations web mosquitto
+./scripts/dbmap-compose.sh local-01 ps
+(
+  set -a
+  . ./.env
+  set +a
+  curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/status
+  curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/services/hub-api/details
+  curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/services/hub-api/logs
+  curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" "https://hub.local:8443/api/v1/operations/events?page_size=50"
+  curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/nodes
+)
 ```
 
 Open the Web Operations tab and verify Core/Public worker status, Service
@@ -630,8 +634,7 @@ configure their target URLs/hosts and set
 `DBMAP_PUBLIC_MQTT_MONITOR_ENABLED=true` in `.env`, then recreate Operations:
 
 ```bash
-docker compose --profile operations up -d --force-recreate operations
-curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/status
+./scripts/dbmap-compose.sh local-01 up -d --force-recreate operations
 ```
 
 Confirm Core and Public worker states in the response. For a local
@@ -639,10 +642,7 @@ restart-detection check (this interrupts the Hub API briefly), restart the Hub
 and wait at least one Core polling interval:
 
 ```bash
-docker compose --profile operations restart hub
-sleep 70
-curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/services/nginx/details
-curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" "https://hub.local:8443/api/v1/operations/events?page_size=50"
+./scripts/dbmap-compose.sh local-01 restart hub
 ```
 
 Nginx Details report its direct local health separately from
@@ -654,10 +654,8 @@ temporarily makes the Hub API unavailable; Nginx-local health should remain
 healthy while `hub_api_via_nginx` is unavailable:
 
 ```bash
-docker compose --profile operations stop hub
-sleep 70
-curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/services/nginx/details
-docker compose --profile operations start hub
+./scripts/dbmap-compose.sh local-01 stop hub
+./scripts/dbmap-compose.sh local-01 start hub
 ```
 
 Inspect a node's Device Monitor summary through
@@ -668,12 +666,9 @@ continuity, and bounded per-device retention remain Hub-owned.
 For Operations-disabled verification:
 
 ```bash
-docker compose --profile operations stop operations
-COMPOSE_PROFILES= docker compose up -d --build hub nginx opa web mosquitto
-COMPOSE_PROFILES= docker compose ps
-curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/hub/status
-curl -fsS --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/nodes
-curl -i --cacert shared/trust/ca.crt -H "Authorization: Bearer $DBMAP_ADMIN_TOKEN" https://hub.local:8443/api/v1/operations/status
+./scripts/dbmap-compose.sh local-01 stop operations
+./scripts/dbmap-compose.sh local-01 up -d --build hub nginx opa web mosquitto
+./scripts/dbmap-compose.sh local-01 ps
 ```
 
 Confirm the Hub and Devices UI/API remain available and the Operations route

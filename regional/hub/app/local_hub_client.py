@@ -19,9 +19,10 @@ from app.sp_security import track_outbound
 
 
 class LocalHubConnectionError(RuntimeError):
-    def __init__(self, message: str, status: int | None = None):
+    def __init__(self, message: str, status: int | None = None, *, code: str | None = None):
         super().__init__(message)
         self.status = status
+        self.code = code if code is not None else ("http" if status else "unreachable")
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -87,3 +88,82 @@ class LocalHubClient:
         if result.get("hub_id") != self.hub_id or result.get("principal") != "regional-service":
             raise LocalHubConnectionError(f"Local API identity verification failed for {self.hub_id}")
         return {"hub_id": self.hub_id, "verified": True}
+
+    def external_device_route(self) -> dict:
+        """Read and validate the Local Hub's public device route.
+
+        The integration API URL is only the request target. Device connectivity
+        comes from external_device_route and is rejected when that object is
+        missing or invalid.
+        """
+        result = self.request("/api/v1/regional/integration")
+        if result.get("hub_id") != self.hub_id or result.get("principal") != "regional-service":
+            raise LocalHubConnectionError(
+                f"Local API identity verification failed for {self.hub_id}",
+                code="identity",
+            )
+        return validate_external_device_route(result.get("external_device_route"))
+
+
+_HOSTNAME = re.compile(
+    r"^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)"
+    r"(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*$"
+)
+_IPV4 = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
+
+
+def validate_external_device_route(value: object) -> dict:
+    """Accept only a complete public device route. Do not fill in defaults."""
+    if value is None:
+        raise LocalHubConnectionError("public device route is not configured", code="not_configured")
+    if not isinstance(value, dict):
+        raise LocalHubConnectionError("public device route is invalid", code="invalid")
+    https_url = value.get("https_url")
+    host = value.get("mqtt_host")
+    port = value.get("mqtt_port")
+    if not isinstance(https_url, str) or not _valid_route_https(https_url):
+        raise LocalHubConnectionError("public Device HTTPS URL is invalid", code="invalid_https")
+    if not isinstance(host, str):
+        raise LocalHubConnectionError("public MQTT hostname is invalid", code="invalid")
+    hostname = host.strip().rstrip(".")
+    if hostname.lower() == "hub.local":
+        raise LocalHubConnectionError("public MQTT hostname is hub.local", code="lan_host")
+    if any(token in hostname for token in ("://", "/", ":", "@", " ", "\\")):
+        raise LocalHubConnectionError("public MQTT hostname contains a port", code="embedded_port")
+    if not _valid_route_host(hostname):
+        raise LocalHubConnectionError("public MQTT hostname is invalid", code="invalid")
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise LocalHubConnectionError("public MQTT port is invalid", code="invalid_port")
+    if value.get("mqtt_use_tls") is not True:
+        raise LocalHubConnectionError("public MQTT TLS is disabled", code="tls_disabled")
+    return {
+        "https_url": https_url.strip().rstrip("/"),
+        "mqtt_host": hostname,
+        "mqtt_port": port,
+        "mqtt_use_tls": True,
+    }
+
+
+def _valid_route_https(url: str) -> bool:
+    try:
+        parsed = urlsplit(url.strip())
+    except ValueError:
+        return False
+    hostname = (parsed.hostname or "").rstrip(".").lower()
+    return (
+        parsed.scheme == "https"
+        and bool(hostname)
+        and hostname != "hub.local"
+        and not parsed.username
+        and not parsed.password
+        and not parsed.query
+        and not parsed.fragment
+    )
+
+
+def _valid_route_host(host: str) -> bool:
+    if _HOSTNAME.fullmatch(host):
+        return True
+    return _IPV4.fullmatch(host) is not None and all(
+        0 <= int(part) <= 255 for part in host.split(".")
+    )

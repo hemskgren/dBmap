@@ -39,7 +39,12 @@ from sqlalchemy.orm import Session
 from app import firmware_catalog, group_service, identity_service
 from app.config import settings
 from app.db import get_db
-from app.local_hub_client import LocalHubClient, LocalHubConnectionError
+from app.local_hub_client import (
+    LocalHubClient,
+    LocalHubConnectionError,
+    validate_external_device_route,
+)
+from app.local_hub_endpoint import mqtt_endpoint_text
 from app.models import (
     DeploymentAttempt,
     Device,
@@ -118,22 +123,34 @@ class LinkIdentityBody(BaseModel):
 
 
 class LocalHubCreate(BaseModel):
+    """Identity of a Local Hub. Public device connectivity is discovered later."""
+
     model_config = ConfigDict(extra="forbid")
 
     hub_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
     name: str = Field(min_length=1, max_length=128)
-    https_url: HttpUrl
-    mqtt_host: str = Field(min_length=1, max_length=253)
-    mqtt_port: int = Field(ge=1, le=65535)
-    mqtt_use_tls: bool = True
 
-    @model_validator(mode="after")
-    def require_https(self):
-        if self.https_url.scheme != "https":
-            raise ValueError("https_url must use HTTPS")
-        if not self.mqtt_use_tls:
-            raise ValueError("Local Hub device MQTT must use TLS")
-        return self
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("name must not be blank")
+        return normalized
+
+
+class LocalHubUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=128)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("name must not be blank")
+        return normalized
 
 
 class GroupCreate(BaseModel):
@@ -190,6 +207,7 @@ class USBDeviceRegistration(BaseModel):
     reported_node_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     reported_hub_id: str | None = Field(default=None, max_length=64)
     confirm_missing_identity: bool = False
+    confirm_unknown_hub: bool = False
 
 
 class DeviceMetadataBody(BaseModel):
@@ -548,6 +566,17 @@ def _group_view(
     }
 
 
+def _route_state(hub: LocalHub) -> str:
+    has_cache = bool(hub.https_url or hub.mqtt_host or hub.mqtt_port is not None)
+    if hub.route_verified_at is not None and hub.route_last_error:
+        return "stale"
+    if hub.route_verified_at is not None:
+        return "verified"
+    if has_cache:
+        return "unverified"
+    return "not_configured"
+
+
 def _hub_view(hub: LocalHub) -> dict:
     return {
         "hub_id": hub.hub_id,
@@ -555,10 +584,127 @@ def _hub_view(hub: LocalHub) -> dict:
         "https_url": hub.https_url,
         "mqtt_host": hub.mqtt_host,
         "mqtt_port": hub.mqtt_port,
-        "mqtt_use_tls": bool(hub.mqtt_use_tls),
+        "mqtt_endpoint": mqtt_endpoint_text(hub.mqtt_host, hub.mqtt_port),
+        "mqtt_profile": "external",
+        "mqtt_use_tls": None if hub.mqtt_use_tls is None else bool(hub.mqtt_use_tls),
+        "configuration_source": "Local Hub",
+        "route_state": _route_state(hub),
+        "route_verified_at": _iso(hub.route_verified_at),
+        "route_last_checked_at": _iso(hub.route_last_checked_at),
+        "route_last_error": hub.route_last_error,
         "status": hub.status,
         "last_sync_at": _iso(hub.last_sync_at),
     }
+
+
+_ROUTE_MESSAGES = {
+    "not_configured": (
+        "This Local Hub has no public device route. Set its public HTTPS URL, "
+        "MQTT hostname, MQTT port, and MQTT TLS, then refresh the route."
+    ),
+    "invalid_https": "The Local Hub public Device HTTPS URL is missing or invalid.",
+    "embedded_port": "The Local Hub MQTT hostname must not include a port.",
+    "lan_host": "The Local Hub public MQTT hostname cannot be hub.local.",
+    "invalid_port": "The Local Hub MQTT port is missing or invalid.",
+    "tls_disabled": "The Local Hub public MQTT route must use TLS.",
+    "invalid": "The Local Hub returned an invalid public device route.",
+    "identity": "The Local Hub identity could not be verified.",
+    "unreachable": "The Local Hub could not be reached. Check the Hub-to-Hub API connection and try again.",
+}
+_ROUTE_VALIDATION = {
+    "not_configured",
+    "invalid_https",
+    "embedded_port",
+    "lan_host",
+    "invalid_port",
+    "tls_disabled",
+    "invalid",
+}
+
+
+def _route_message(exc: LocalHubConnectionError) -> str:
+    if exc.code == "http" and exc.status:
+        return f"The Local Hub rejected the public device route request (HTTP {exc.status})."
+    return _ROUTE_MESSAGES.get(exc.code, _ROUTE_MESSAGES["unreachable"])
+
+
+def _community_route_message(hub: LocalHub, exc: LocalHubConnectionError) -> str:
+    """Member-facing registration failure. No configuration instructions."""
+    if exc.code in _ROUTE_VALIDATION:
+        return (
+            f"Device registration unavailable. Hub {hub.hub_id} is not currently "
+            "configured to accept external devices. Please contact the Hub "
+            "administrator and try again later."
+        )
+    return f"Hub {hub.hub_id} is temporarily unavailable. Please try again later."
+
+
+def _route_detail(hub: LocalHub, exc: LocalHubConnectionError, audience: str) -> str:
+    if audience == "admin":
+        return _route_message(exc)
+    return _community_route_message(hub, exc)
+
+
+def _record_route_failure(db: Session, hub: LocalHub, exc: LocalHubConnectionError) -> None:
+    hub.route_last_checked_at = datetime.now(UTC)
+    hub.route_last_error = _route_message(exc)[:240]
+    db.commit()
+
+
+def _discover_device_route(db: Session, hub: LocalHub, *, audience: str = "admin") -> dict:
+    """Fetch the live public route and update only the route cache.
+
+    Cached route state never authorizes a registration. A failure keeps the last
+    verified endpoint values. Device sync, the display name, and the Hub-to-Hub
+    credential are left unchanged. Administrators receive the technical reason;
+    other callers receive a community message.
+    """
+    try:
+        discovered = validate_external_device_route(
+            LocalHubClient(hub.hub_id).external_device_route()
+        )
+    except LocalHubConnectionError as exc:
+        _record_route_failure(db, hub, exc)
+        status = 422 if exc.code in _ROUTE_VALIDATION else 502
+        raise HTTPException(status_code=status, detail=_route_detail(hub, exc, audience)) from None
+    checked_at = datetime.now(UTC)
+    hub.https_url = discovered["https_url"]
+    hub.mqtt_host = discovered["mqtt_host"]
+    hub.mqtt_port = discovered["mqtt_port"]
+    hub.mqtt_use_tls = 1
+    hub.route_verified_at = checked_at
+    hub.route_last_checked_at = checked_at
+    hub.route_last_error = None
+    db.commit()
+    return {
+        "hub_id": hub.hub_id,
+        "hub_url": discovered["https_url"],
+        "mqtt_profile": "external",
+        "mqtt_host": discovered["mqtt_host"],
+        "mqtt_port": discovered["mqtt_port"],
+    }
+
+
+def _hub_delete_blockers(db: Session, hub_id: str) -> list[str]:
+    blockers = []
+    device_count = db.scalar(
+        select(func.count()).select_from(Device).where(Device.hub_id == hub_id)
+    ) or 0
+    if device_count:
+        blockers.append(f"{device_count} device registration(s)")
+    request_count = db.scalar(
+        select(func.count()).select_from(RegistrationRequest).where(RegistrationRequest.hub_id == hub_id)
+    ) or 0
+    if request_count:
+        blockers.append(f"{request_count} registration request(s)")
+    attempt_count = db.scalar(
+        select(func.count()).select_from(USBRegistrationAttempt).where(
+            USBRegistrationAttempt.hub_id == hub_id
+        )
+    ) or 0
+    if attempt_count:
+        blockers.append(f"{attempt_count} USB registration attempt(s)")
+    return blockers
 
 
 @router.get("/api/v1/local-hubs/{hub_id}/connection")
@@ -1022,10 +1168,6 @@ def enroll_local_hub(
     hub = LocalHub(
         hub_id=body.hub_id,
         name=body.name.strip(),
-        https_url=str(body.https_url).rstrip("/"),
-        mqtt_host=body.mqtt_host,
-        mqtt_port=body.mqtt_port,
-        mqtt_use_tls=int(body.mqtt_use_tls),
         api_token_hash=token_hash,
         security_credential_id=credential_id,
         security_generation=generation,
@@ -1035,6 +1177,58 @@ def enroll_local_hub(
     db.commit()
     record_peer_generation(hub, principal.user_id, rotated=False)
     return {**_hub_view(hub), "api_credential": token}
+
+
+@router.put("/api/v1/local-hubs/{hub_id}")
+def update_local_hub(
+    hub_id: str,
+    body: LocalHubUpdate,
+    principal: Principal = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_action(principal, "hubs.update", {"type": "local_hub", "id": hub_id})
+    hub = db.get(LocalHub, hub_id)
+    if hub is None:
+        raise HTTPException(status_code=404, detail="Local Hub not found")
+    hub.name = body.name
+    db.commit()
+    return _hub_view(hub)
+
+
+@router.post("/api/v1/local-hubs/{hub_id}/device-route/refresh")
+def refresh_local_hub_device_route(
+    hub_id: str,
+    principal: Principal = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_action(principal, "hubs.route.refresh", {"type": "local_hub", "id": hub_id})
+    hub = db.get(LocalHub, hub_id)
+    if hub is None:
+        raise HTTPException(status_code=404, detail="Local Hub not found")
+    _discover_device_route(db, hub)
+    return _hub_view(hub)
+
+
+@router.delete("/api/v1/local-hubs/{hub_id}", status_code=204)
+def delete_local_hub(
+    hub_id: str,
+    principal: Principal = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    _require_action(principal, "hubs.delete", {"type": "local_hub", "id": hub_id})
+    hub = db.get(LocalHub, hub_id)
+    if hub is None:
+        raise HTTPException(status_code=404, detail="Local Hub not found")
+    blockers = _hub_delete_blockers(db, hub_id)
+    if blockers:
+        raise HTTPException(
+            status_code=409,
+            detail="Local Hub cannot be deleted while it still has " + ", ".join(blockers),
+        )
+    db.execute(delete(SyncBatch).where(SyncBatch.hub_id == hub_id))
+    db.delete(hub)
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/api/v1/local-hubs/{hub_id}/credentials/rotate")
@@ -1221,8 +1415,8 @@ def check_usb_identity(
 
 def _usb_hub(db: Session, hub_id: str) -> LocalHub:
     hub = db.get(LocalHub, hub_id)
-    if hub is None or hub.status != "active" or not hub.mqtt_use_tls:
-        raise HTTPException(status_code=422, detail="Select an active Local Hub with TLS provisioning")
+    if hub is None or hub.status != "active":
+        raise HTTPException(status_code=422, detail="Select an active Local Hub")
     return hub
 
 
@@ -1238,35 +1432,42 @@ def _local_usb_identity(client: LocalHubClient, chip_mac: str) -> dict | None:
 def _usb_registration_lookup(
     db: Session, hub: LocalHub, chip_mac: str,
     reported_node_id: str | None, reported_hub_id: str | None,
-) -> tuple[LocalHubClient, dict | None, dict | None, LocalHub]:
+) -> tuple[LocalHubClient, dict | None, dict | None, LocalHub, bool]:
     previous_hub = hub
+    unknown_reported_hub = False
     if reported_node_id and reported_hub_id and reported_hub_id != hub.hub_id:
-        previous_hub = db.get(LocalHub, reported_hub_id)
-        if previous_hub is None:
-            raise HTTPException(status_code=422, detail="This board reports an unknown Hub.")
-        if previous_hub.status != "active":
-            raise HTTPException(status_code=502, detail=f"{previous_hub.name} is unavailable for registration checks.")
+        stored = db.get(LocalHub, reported_hub_id)
+        if stored is None:
+            unknown_reported_hub = True
+        else:
+            previous_hub = stored
+            if previous_hub.status != "active":
+                raise HTTPException(
+                    status_code=502, detail=f"{previous_hub.name} is unavailable for registration checks."
+                )
 
     checking = hub
     try:
         client = LocalHubClient(hub.hub_id)
         client.verify()
         if not reported_node_id:
-            return client, _local_usb_identity(client, chip_mac), None, hub
+            return client, _local_usb_identity(client, chip_mac), None, hub, False
+        if unknown_reported_hub:
+            return client, _local_usb_identity(client, chip_mac), None, hub, True
         path = (
             f"/api/v1/nodes/by-chip-mac/{quote(chip_mac, safe='')}"
             f"?reported_node_id={quote(reported_node_id, safe='')}"
         )
         if previous_hub.hub_id == hub.hub_id:
             result = client.request(path)
-            return client, result["by_mac"], result["by_reported_id"], hub
+            return client, result["by_mac"], result["by_reported_id"], hub, False
 
         current = _local_usb_identity(client, chip_mac)
         checking = previous_hub
         previous_client = LocalHubClient(previous_hub.hub_id)
         previous_client.verify()
         result = previous_client.request(path)
-        return client, current, result["by_mac"] or result["by_reported_id"], previous_hub
+        return client, current, result["by_mac"] or result["by_reported_id"], previous_hub, False
     except LocalHubConnectionError as exc:
         if exc.status in (401, 403):
             detail = f"{checking.name} denied the registration check."
@@ -1362,7 +1563,7 @@ def inspect_local_usb_identity(
     device = _regional_usb_device(db, chip_mac)
     if device is not None:
         _require_action(principal, "device.metadata.update", _device_resource(db, device))
-    _, current, reported, previous_hub = _usb_registration_lookup(
+    _, current, reported, previous_hub, unknown_reported_hub = _usb_registration_lookup(
         db, hub, chip_mac, reported_node_id, reported_hub_id,
     )
     missing_mapping = _missing_reported_regional_mapping(db, previous_hub, reported, reported_node_id)
@@ -1395,6 +1596,8 @@ def inspect_local_usb_identity(
     if current is None:
         if device is not None:
             return {"mode": "reconcile"}
+        if unknown_reported_hub:
+            return {"mode": "unknown", "reported_hub_id": reported_hub_id}
         if reported_node_id:
             return {"mode": "missing", "previous_hub_name": previous_hub.name}
         return {"mode": "new"}
@@ -1439,8 +1642,9 @@ def register_usb_device(
         ))
         if device is None or _owner(db, device.device_id) != (body.owner_type, owner_id):
             raise HTTPException(status_code=409, detail="Regional owner or device changed; cannot recover this attempt")
+    route = _discover_device_route(db, hub, audience=principal.role)
     try:
-        client, current, reported, previous_hub = _usb_registration_lookup(
+        client, current, reported, previous_hub, unknown_reported_hub = _usb_registration_lookup(
             db, hub, body.chip_mac, body.reported_node_id, body.reported_hub_id,
         )
         device = _regional_usb_device(db, body.chip_mac)
@@ -1454,12 +1658,26 @@ def register_usb_device(
         if attempt is None:
             if device is not None and current is None:
                 raise HTTPException(status_code=409, detail="A Regional mapping still exists. Ask an administrator to reconcile it.")
-            if (current or device or body.replaces_node_id) and (
+            if unknown_reported_hub and current is None and device is None:
+                if body.replaces_node_id:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="An unrecognized Hub cannot be replaced by an existing device id",
+                    )
+                if not body.confirm_unknown_hub:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            "This device reports a Hub that is not registered here. "
+                            "Confirm to register it with the selected Local Hub."
+                        ),
+                    )
+            elif (current or device or body.replaces_node_id) and (
                 not current or body.replaces_node_id != current["node_id"]
                 or not _may_replace_usb_device(db, principal, hub, current, device)
             ):
                 raise HTTPException(status_code=409, detail="The chip already has a registration or its replacement is unavailable")
-            if body.reported_node_id and current is None and not body.confirm_missing_identity:
+            elif body.reported_node_id and current is None and not body.confirm_missing_identity:
                 raise HTTPException(status_code=409, detail="Confirm that you want to register this board again.")
             try:
                 entry = firmware_catalog.get_entry(
@@ -1561,10 +1779,7 @@ def register_usb_device(
     return {
         "device_id": device.device_id, "local_device_id": local_id, "display_name": device.display_name,
         "hub_id": hub.hub_id, "bootstrap_token": token,
-        "provisioning": {
-            "hub_id": hub.hub_id, "hub_url": hub.https_url,
-            "mqtt_profile": "local", "mqtt_host": hub.mqtt_host, "mqtt_port": hub.mqtt_port,
-        },
+        "provisioning": route,
     }
 
 
