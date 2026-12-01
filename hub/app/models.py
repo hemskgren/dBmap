@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from sensor_platform.device_monitor import bind_monitor_models
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
@@ -512,65 +513,12 @@ class RegionalEnvironmentalContext(Base):
     source_mode: Mapped[str] = mapped_column(String(16))
 
 
-class DeviceMonitorCheckpoint(Base):
-    __tablename__ = "device_monitor_checkpoints"
-
-    hub_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    last_check_at: Mapped[str] = mapped_column(String(40))
-
-
-class DeviceMonitorSample(Base):
-    """Sparse Hub-observed connectivity samples (transition + gap markers)."""
-
-    __tablename__ = "device_monitor_samples"
-    __table_args__ = (
-        Index("ix_device_monitor_samples_node_observed", "node_id", "observed_at"),
-        CheckConstraint(
-            "overall_availability IN "
-            "('available', 'degraded', 'unavailable', 'unobserved')"
-        ),
-        CheckConstraint(
-            "overall_health IN ('healthy', 'degraded', 'unhealthy', 'unknown')"
-        ),
-    )
-
-    sample_id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid4())
-    )
-    hub_id: Mapped[str] = mapped_column(String(64), index=True)
-    node_id: Mapped[str] = mapped_column(String(64), index=True)
-    observed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utcnow, index=True
-    )
-    overall_availability: Mapped[str] = mapped_column(String(16))
-    overall_health: Mapped[str] = mapped_column(String(16), default="unknown")
-    source: Mapped[str] = mapped_column(String(32), default="hub_observed")
-
-
-class DeviceMonitorEvent(Base):
-    __tablename__ = "device_monitor_events"
-    __table_args__ = (
-        Index("ix_device_monitor_events_node_occurred", "node_id", "occurred_at"),
-        CheckConstraint("certainty IN ('confirmed', 'inferred')"),
-    )
-
-    event_id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid4())
-    )
-    hub_id: Mapped[str] = mapped_column(String(64), index=True)
-    node_id: Mapped[str] = mapped_column(String(64), index=True)
-    occurred_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utcnow, index=True
-    )
-    observed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utcnow
-    )
-    event_type: Mapped[str] = mapped_column(String(64))
-    previous_state: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    new_state: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
-    source: Mapped[str] = mapped_column(String(32), default="hub_observed")
-    certainty: Mapped[str] = mapped_column(String(16), default="confirmed")
+(
+    DeviceMonitorCheckpoint,
+    DeviceMonitorGap,
+    DeviceMonitorSample,
+    DeviceMonitorEvent,
+) = bind_monitor_models(Base)
 
 
 class DeviceDiagEvent(Base):

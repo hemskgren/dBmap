@@ -24,6 +24,15 @@ def pytest_configure(config: pytest.Config) -> None:
         patch.setattr(mqtt.Client, method, reject_live_mqtt)
 
 
+@pytest.fixture(autouse=True)
+def _restore_local_hub_monitor():
+    """Package monitor tests share this process binding. Hub tests keep the Hub host."""
+    from app import device_monitor
+
+    device_monitor.bind_local_hub()
+    yield
+
+
 def _test_policy(input_data: dict) -> bool:
     subject = input_data.get("subject", {})
     if not subject.get("authenticated"):
@@ -37,6 +46,8 @@ def _test_policy(input_data: dict) -> bool:
             ("regional.integration.read", "regional_integration"),
             ("nodes.lookup_chip", "nodes"),
             ("nodes.create", "nodes"),
+            ("nodes.update_lifecycle", "nodes"),
+            ("nodes.update_installation", "nodes"),
             ("identities.import_regional", "users"),
         }
     return subject.get("role") == "viewer" and input_data.get("action") in {

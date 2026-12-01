@@ -12,6 +12,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from sensor_platform.device_management.installation import InstallationMetadataBody
 
 
 def normalize_chip_mac(value: str | None) -> str | None:
@@ -374,32 +375,6 @@ class OutputCommandView(BaseModel):
     action_type: str | None = None
     expires_at_utc: datetime
     published: Literal[True] = True
-
-
-class InstallationMetadataBody(BaseModel):
-    latitude: float = Field(
-        ge=-90,
-        le=90,
-        allow_inf_nan=False,
-        description="WGS84 latitude in decimal degrees",
-    )
-    longitude: float = Field(
-        ge=-180,
-        le=180,
-        allow_inf_nan=False,
-        description="WGS84 longitude in decimal degrees",
-    )
-    floor: int | None = None
-    height_m: float | None = Field(default=None, ge=0)
-    height_accuracy_m: float | None = Field(default=None, ge=0)
-    mount_type: str | None = Field(default=None, max_length=64)
-    environment: str | None = Field(default=None, max_length=64)
-    orientation_deg: float | None = Field(
-        default=None,
-        ge=0,
-        lt=360,
-        description="Clockwise from geographic true north to the node reference axis",
-    )
 
 
 class ObservationClassification(BaseModel):

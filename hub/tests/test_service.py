@@ -416,6 +416,183 @@ def test_node_deactivation_reports_broker_acl_failure_without_changing_state(
     assert fetched.json()["lifecycle_state"] == "active"
 
 
+def _output_node(client: TestClient) -> tuple[str, dict[str, str]]:
+    headers = {"Authorization": f"Bearer {settings.admin_token}"}
+    created = client.post(
+        "/api/v1/nodes",
+        json={"node_type": "output", "hardware_revision": "OUTPUT-DEV-V1"},
+        headers=headers,
+    )
+    assert created.status_code == 200, created.text
+    return created.json()["node_id"], headers
+
+
+def test_commit_failure_after_suspension_confirms_broker_restore(monkeypatch) -> None:
+    from sqlalchemy.orm import Session
+
+    client = TestClient(create_app())
+    node_id, headers = _output_node(client)
+    calls: list[bool] = []
+    monkeypatch.setattr(settings, "mqtt_enabled", True)
+    monkeypatch.setattr(
+        service, "set_node_security_active", lambda *_args, active: calls.append(active)
+    )
+    monkeypatch.setattr(service, "restore_node_security", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(Session, "commit", Mock(side_effect=RuntimeError("commit failed")))
+
+    response = client.put(
+        f"/api/v1/nodes/{node_id}/lifecycle",
+        json={"lifecycle_state": "deactivated"},
+        headers=headers,
+    )
+
+    assert response.status_code == 503
+    assert "restored and confirmed" in response.json()["detail"]
+    assert "active" in response.json()["detail"]
+    assert calls == [False]
+    fetched = client.get(f"/api/v1/nodes/{node_id}", headers=headers)
+    assert fetched.json()["lifecycle_state"] == "active"
+
+
+def test_commit_failure_reports_unconfirmed_broker_compensation(monkeypatch) -> None:
+    from sqlalchemy.orm import Session
+
+    client = TestClient(create_app())
+    node_id, headers = _output_node(client)
+    monkeypatch.setattr(settings, "mqtt_enabled", True)
+    monkeypatch.setattr(service, "set_node_security_active", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        service,
+        "restore_node_security",
+        Mock(side_effect=MqttSecurityError("restore failed")),
+    )
+    monkeypatch.setattr(Session, "commit", Mock(side_effect=RuntimeError("commit failed")))
+
+    response = client.put(
+        f"/api/v1/nodes/{node_id}/lifecycle",
+        json={"lifecycle_state": "deactivated"},
+        headers=headers,
+    )
+
+    assert response.status_code == 503
+    assert "could not be confirmed" in response.json()["detail"]
+    assert "restored and confirmed" not in response.json()["detail"]
+    fetched = client.get(f"/api/v1/nodes/{node_id}", headers=headers)
+    assert fetched.json()["lifecycle_state"] == "active"
+
+
+def test_repeated_deactivation_does_not_compensate_after_a_committed_change(
+    monkeypatch,
+) -> None:
+    from app.models import DeviceMonitorEvent
+
+    client = TestClient(create_app())
+    node_id, headers = _output_node(client)
+    calls: list[bool] = []
+    monkeypatch.setattr(settings, "mqtt_enabled", True)
+    monkeypatch.setattr(
+        service, "set_node_security_active", lambda *_args, active: calls.append(active)
+    )
+    monkeypatch.setattr(
+        service,
+        "restore_node_security",
+        Mock(side_effect=AssertionError("committed lifecycle must not compensate")),
+    )
+    first = client.put(
+        f"/api/v1/nodes/{node_id}/lifecycle",
+        json={"lifecycle_state": "deactivated"},
+        headers=headers,
+    )
+    second = client.put(
+        f"/api/v1/nodes/{node_id}/lifecycle",
+        json={"lifecycle_state": "deactivated"},
+        headers=headers,
+    )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert calls == [False, False]
+    db = SessionLocal()
+    try:
+        assert db.get(Node, node_id).lifecycle_state == "deactivated"
+        from sqlalchemy import select
+
+        disabled = db.scalars(
+            select(DeviceMonitorEvent).where(
+                DeviceMonitorEvent.node_id == node_id,
+                DeviceMonitorEvent.event_type == "lifecycle_disabled",
+            )
+        ).all()
+        assert len(disabled) == 1
+    finally:
+        db.close()
+
+
+def test_startup_reconciliation_repairs_a_crash_between_broker_and_commit(
+    monkeypatch,
+) -> None:
+    client = TestClient(create_app())
+    node_id, _headers = _output_node(client)
+    aligned = {"value": False}
+
+    def matches(_node_type: str, checked_id: str, *, active: bool) -> bool:
+        if checked_id != node_id:
+            return True
+        assert active is True
+        return aligned["value"]
+
+    def restore(_node_type: str, checked_id: str, *, active: bool) -> bool:
+        assert checked_id == node_id
+        assert active is True
+        aligned["value"] = True
+        return True
+
+    monkeypatch.setattr(service, "broker_lifecycle_matches", matches)
+    monkeypatch.setattr(service, "restore_node_security", restore)
+    db = SessionLocal()
+    try:
+        repaired = {
+            row["node_id"]: row for row in service.reconcile_broker_lifecycle(db)
+        }
+        repeated = {
+            row["node_id"]: row for row in service.reconcile_broker_lifecycle(db)
+        }
+    finally:
+        db.close()
+    assert repaired[node_id] == {"node_id": node_id, "action": "restored", "confirmed": True}
+    assert repeated[node_id] == {"node_id": node_id, "action": "unchanged", "confirmed": True}
+
+
+def test_startup_reconciliation_does_not_claim_an_unreadable_broker(monkeypatch) -> None:
+    client = TestClient(create_app())
+    node_id, _headers = _output_node(client)
+    def matches(_node_type: str, checked_id: str, *, active: bool):
+        return None if checked_id == node_id else True
+
+    monkeypatch.setattr(service, "broker_lifecycle_matches", matches)
+    monkeypatch.setattr(
+        service,
+        "restore_node_security",
+        Mock(side_effect=AssertionError("unconfirmed broker state must not be changed")),
+    )
+    db = SessionLocal()
+    try:
+        result = {
+            row["node_id"]: row for row in service.reconcile_broker_lifecycle(db)
+        }
+    finally:
+        db.close()
+    assert result[node_id] == {
+        "node_id": node_id,
+        "action": "unconfirmed",
+        "confirmed": False,
+    }
+    fetched = client.get(
+        f"/api/v1/nodes/{node_id}",
+        headers={"Authorization": f"Bearer {settings.admin_token}"},
+    )
+    assert fetched.json()["lifecycle_state"] == "active"
+
+
 def test_installation_requires_geographic_position_and_is_returned_by_node_api() -> (
     None
 ):

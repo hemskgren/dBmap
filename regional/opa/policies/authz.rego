@@ -74,6 +74,14 @@ allow if {
 allow if {
 	input.subject.authenticated == true
 	input.subject.role == "member"
+	input.action in {"device.lifecycle.update", "device.installation.update"}
+	owns_device
+	can_manage_current_owner
+}
+
+allow if {
+	input.subject.authenticated == true
+	input.subject.role == "member"
 	input.action == "device.ownership.update"
 	can_manage_current_owner
 	new_owner_is_self_or_editable_group

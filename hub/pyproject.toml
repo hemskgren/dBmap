@@ -5,6 +5,8 @@ description = "dBmap local hub: identity, provisioning, desired/reported state"
 requires-python = ">=3.11"
 dependencies = [
     "sp-security>=0.1,<0.2",
+    "sp-device-monitor>=0.1,<0.2",
+    "sp-device-management>=0.1,<0.2",
     "fastapi==0.143.0",
     "uvicorn[standard]==0.32.1",
     "sqlalchemy==2.0.54",
@@ -31,3 +33,5 @@ include = ["app*"]
 
 [tool.uv.sources]
 sp-security = { path = "../packages/sp-security", editable = true }
+sp-device-monitor = { path = "../packages/sp-device-monitor", editable = true }
+sp-device-management = { path = "../packages/sp-device-management", editable = true }

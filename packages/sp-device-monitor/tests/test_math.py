@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-from app.monitoring_math import attribute_hold, ensure_aware
+from sensor_platform.device_monitor.math import attribute_hold, ensure_aware
 
 
 def test_ensure_aware_treats_naive_values_as_utc_and_converts_offset_values() -> None:

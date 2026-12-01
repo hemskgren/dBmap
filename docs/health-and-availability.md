@@ -47,7 +47,7 @@ a background thread inside `hub` ran a monitor cycle that:
 1. Probes API/database, Nginx, Web, MQTT, and OPA.
 2. Optionally reads Docker runtime diagnostics for monitored Compose services (not Firmware Builder).
 3. Persists a compact Hub sample **only on state transitions** (and after monitoring gaps), marked with `sample_mode: sparse`. Payload stores `states`, `last_success`, and `reasons` only — Docker inspect is not persisted in new samples; restart detection uses in-memory signatures and events.
-4. On a monitoring gap (more than 120 seconds by default since the previous successful Hub check), records `monitoring_resumed` and inserts an explicit `unobserved` sample so hold attribution excludes Hub-down / PC-off time from availability percentages. Successful Hub checks keep this clock current even when no sample is written.
+4. On a monitoring gap (more than 120 seconds by default since the previous successful Hub check, or any restart with a persisted checkpoint), records one Hub gap. The gap excludes that interval from availability percentages without a per-device sample. Successful Hub checks keep this clock current even when no sample is written.
 5. Records events on state transitions, monitoring gaps, and detected restarts.
 6. Periodically deletes monitor rows older than retention (default **30** days for Hub samples, configurable **30–90**). A sparse timeline keeps its last boundary before the cutoff so a long-lived state can still be attributed inside the reporting windows.
 
@@ -251,15 +251,19 @@ Online means `last_seen_at` is within `DBMAP_DEVICE_ONLINE_WINDOW_S` (default **
 
 ### D0 — Hub-observed availability
 
-Device Monitor runs every 30 seconds by default on its own background thread in `hub`. Its schedule and persistent checkpoint are independent of Operations. Device checks sample connectivity from reported state; they do not run infrastructure probes, depend on Operations, or update Operations continuity.
+Device Monitor is the Sensor Platform module `sensor_platform.device_monitor` (`packages/sp-device-monitor`). The Local Hub loads it in the existing Hub process and database. It runs every 30 seconds by default on its own background thread. Its schedule and persistent checkpoint are independent of Operations. Device checks sample connectivity from reported state; they do not run infrastructure probes, depend on Operations, or update Operations continuity. Administrative enable and disable are coordinated by `sensor_platform.device_management`. Product health interpretation stays in the Hub.
 
 Each Device Monitor check:
 
 1. For every **active** node that has been seen at least once, compute `available` or `unavailable` from `last_seen_at`.
-2. Persist a sample only on **state transitions** (and when a Device Monitor gap is detected).
-3. On a process restart or delayed Device Monitor cycle, insert an `unobserved` marker so time without device sampling is excluded from the availability denominator. A detected gap does not by itself confirm device downtime.
-4. Skip **deactivated** nodes (excluded from further sampling; not counted as downtime).
-5. Prune samples, monitor events, and retained device diagnostics by the configured retention days and existing per-device caps.
+2. Persist a sample only when that connectivity state changes, and persist an `excluded` sample when the administrative lifecycle changes. A stable device does not get a new sample on each cycle.
+3. Record a process restart or a delayed cycle once, as a Hub gap. The gap is observation time since the last checkpoint, not measured process downtime, and it is not device downtime. It is not copied into each device's samples or events. A connectivity change discovered at the end of the gap is still stored.
+4. Skip **deactivated** nodes for further sampling. Disabled time stays `excluded` even when a Hub gap overlaps it.
+5. Prune samples, events, and Hub gaps by the 90-day age limit and the 500-row ceilings. The ceilings are safety limits. One sample anchor, the newest sample at or before the age boundary, is kept when the device has room inside the 500-sample ceiling. Events have no anchor. Samples and events already stored are left unchanged until these rules expire them.
+
+Each completed cycle overwrites one `diagnostics` object on that same checkpoint row and emits one structured log line. The object records the monitor instance id from process start, cycle duration, time since the previous completed cycle, samples and events written by that cycle, and the latest retention removal counts. A gap reason is `process_restart` when this process has not completed a cycle and a persisted checkpoint exists, or `cycle_delayed` when the live thread exceeded the existing gap threshold. `gap_elapsed_s` is elapsed time since the last checkpoint. It is not measured process downtime.
+
+Availability windows (24h, 7d, and 30d) are best-effort. A window without enough evidence has no percentage and an explanation. A shorter window that still qualifies remains visible. Hub interruptions are not described as device instability. When discarded Hub gaps would otherwise become uptime, `device_monitor_checkpoints.gaps_reliable_after` marks the time before which gap history is incomplete, and that time stays unobserved unless the device is administratively disabled.
 
 The Device Monitor checkpoint is committed with its samples/events. During
 schema initialization, a valid existing `hub_monitor_checkpoints` value is
@@ -270,7 +274,7 @@ commits its baseline; cleanup is retried then. Device Monitor runtime no longer
 reads the legacy table. The worker also performs retention cleanup if Device
 Monitor sampling is disabled.
 
-Availability windows (24h / 7d / 30d) reuse the Hub honesty rules: minimum eligible time, `low_coverage`, and `score_ready`.
+Those windows still use the existing honesty rules: at least 10 minutes of eligible observation, and multi-day windows are not score-ready until eligible time covers half of the span that remains after disabled intervals.
 
 ### D1 — on-device RAM diagnostics
 
@@ -401,7 +405,7 @@ A later phase may correlate device-reported MQTT disconnect/reconnect diag event
 ### Device API
 
 - `GET /api/v1/nodes/{node_id}` includes `monitoring` (detail only).
-- `GET /api/v1/nodes/{node_id}/monitoring/events?limit=15` returns merged Hub-observed and device-reported events (newest first).
+- `GET /api/v1/nodes/{node_id}/monitoring/events?limit=30` returns merged Hub-observed and device-reported events (newest first). The default and the UI both use 30. The maximum is 50.
 
 ### Device configuration
 
@@ -411,8 +415,8 @@ A later phase may correlate device-reported MQTT disconnect/reconnect diag event
 | `DBMAP_DEVICE_MONITOR_ENABLED` | `true` | Enable Device Monitor sampling and gap recording |
 | `DBMAP_DEVICE_MONITOR_INTERVAL_S` | `30` | Device connectivity sampling interval in seconds (5–3600) |
 | `DBMAP_DEVICE_MONITOR_RETENTION_DAYS` | `90` | Clamped to 30–90 |
-| `DBMAP_DEVICE_MONITOR_MAX_SAMPLES_PER_DEVICE` | `500` | Soft cap for availability samples |
-| `DBMAP_DEVICE_MONITOR_MAX_EVENTS_PER_DEVICE` | `500` | Soft cap for Hub-observed monitor events |
+| `DBMAP_DEVICE_MONITOR_MAX_SAMPLES_PER_DEVICE` | `500` | Hard safety ceiling for availability samples, including one retained anchor |
+| `DBMAP_DEVICE_MONITOR_MAX_EVENTS_PER_DEVICE` | `500` | Hard safety ceiling for Hub-observed monitor events; no event anchor |
 | `DBMAP_DEVICE_DIAG_ENABLED` | `true` | Skip diag ingest when `false` |
 | `DBMAP_DEVICE_DIAG_MAX_EVENTS_PER_DEVICE` | `30` | Hard ceiling; clamped 5–30 |
 | `DBMAP_DEVICE_DIAG_RSSI_DEGRADED_DBM` | `-80` | Hub health rule threshold |
@@ -422,8 +426,15 @@ Device-side diagnostic defaults use on-device Kconfig / future Desired `payload.
 
 ### Device persistence
 
-- `device_monitor_samples` — sparse connectivity timeline
-- `device_monitor_events` — Hub-observed transitions + Hub-assessed `health_changed`
+- `device_monitor_samples` — sparse connectivity and lifecycle timeline. `excluded` marks an administratively disabled interval and is omitted from uptime and downtime. Historical `unobserved` samples remain valid evidence until retention expires them. New Hub interruptions are not written here.
+- `device_monitor_events` — device connectivity transitions and lifecycle boundaries. The device view shows the latest 30. An empty list is normal for a stable device.
+- `device_monitor_gaps` — one row per Hub monitoring interruption. A gap that ends inside the retention horizon is kept even when it started earlier. At most 500 gaps are kept. Dropping a gap that still ends inside the horizon moves `gaps_reliable_after` forward. Time before that watermark is unobserved, not available, except while the device is `excluded`.
+
+The gap table and watermark column are additive. An older Hub build can open the database and ignore them. A build that does not understand shared Hub gaps does not read `device_monitor_gaps` or `gaps_reliable_after`. Interruption time recorded only in that table is then held as the device's last connectivity state and can appear as uptime or downtime. Rollback does not preserve availability calculation correctness. After rolling back, treat 24-hour, 7-day, and 30-day availability as unreliable until the devices have new transition samples that post-date the rollback, and prefer the current build's explanations if you return to it. Do not delete the gap rows or rewrite samples to make the old calculation match.
+
+An existing Local database widens the sample availability check to include `excluded` the next time the Hub process starts. The migration runs in one SQLite transaction, copies retained sample rows unchanged, rebuilds the same indexes, and does not delete monitoring history. A second start finds the widened check and does nothing. Samples written before this rule do not record the original disable time, so those open intervals stay classified as their last connectivity state until a new `excluded` boundary is recorded.
+
+Rolling the Hub application back to a build that does not know `excluded` can still read the widened table. That older build counts an `excluded` interval as unobserved, so it does not become uptime or downtime. Restoring the previous check constraint is not compatible with rows that already use `excluded`; that requires a reviewed table rebuild. Do not delete those rows as part of an application rollback.
 - `device_diag_events` — device-reported bursts/resets (≤30/device)
 - `device_diag_state` — latest diag snapshot and health
 

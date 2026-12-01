@@ -74,13 +74,19 @@ allow if {
 	input.resource.type == "regional_integration"
 }
 
-# The Regional registration service can use only these existing Local operations.
+# The Regional service can register devices and apply lifecycle and installation
+# changes that remain authoritative on this Local Hub.
 allow if {
 	input.subject.authenticated == true
 	input.subject.id == "regional-service"
 	input.subject.role == "regional_service"
 	input.resource.type == "nodes"
-	input.action in {"nodes.lookup_chip", "nodes.create"}
+	input.action in {
+		"nodes.lookup_chip",
+		"nodes.create",
+		"nodes.update_lifecycle",
+		"nodes.update_installation",
+	}
 }
 
 allow if {

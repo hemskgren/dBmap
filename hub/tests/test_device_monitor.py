@@ -2,19 +2,28 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
-import pytest
 from app.config import settings
 
 settings.database_url = "sqlite:///" + str(Path("/tmp/dbmap-bootstrap-test.db"))
+
 settings.admin_token = "test-admin"
+
 settings.viewer_token = "test-viewer"
+
 settings.mqtt_enabled = False
+
 settings.device_monitor_enabled = True
+
 settings.hub_id = "local-test"
+
 settings.device_monitor_gap_threshold_s = 120
+
 settings.device_online_window_s = 90
+
 settings.device_monitor_retention_days = 90
+
 settings.device_monitor_max_samples_per_device = 500
+
 settings.device_monitor_max_events_per_device = 500
 
 from app import db as db_module
@@ -32,11 +41,11 @@ from app.models import (
     DeviceDiagEvent,
     DeviceMonitorCheckpoint,
     DeviceMonitorEvent,
+    DeviceMonitorGap,
     DeviceMonitorSample,
     Node,
     ReportedState,
 )
-from app.monitoring_math import ensure_aware
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, inspect, select, text
 
@@ -44,13 +53,11 @@ from sqlalchemy import create_engine, func, inspect, select, text
 def _utcnow() -> datetime:
     return datetime.now(UTC)
 
-
 def _reset_db() -> None:
     Base.metadata.drop_all(bind=engine)
     init_db()
     device_monitor._cycles_since_cleanup = 0
     device_monitor._last_check_at = None
-
 
 def test_new_schema_does_not_create_legacy_monitor_tables(
     tmp_path, monkeypatch
@@ -73,7 +80,6 @@ def test_new_schema_does_not_create_legacy_monitor_tables(
         } & tables
     finally:
         new_engine.dispose()
-
 
 def test_legacy_monitor_upgrade_drops_only_allowlisted_tables() -> None:
     _reset_db()
@@ -214,7 +220,6 @@ def test_legacy_monitor_upgrade_drops_only_allowlisted_tables() -> None:
     finally:
         db.close()
 
-
 def test_legacy_checkpoint_cleanup_waits_for_device_checkpoint() -> None:
     _reset_db()
     db = SessionLocal()
@@ -255,7 +260,6 @@ def test_legacy_checkpoint_cleanup_waits_for_device_checkpoint() -> None:
             db.commit()
         db.close()
 
-
 def _add_active_node(
     db, node_id: str, *, last_seen: datetime | None, lifecycle: str = "active"
 ) -> None:
@@ -276,203 +280,6 @@ def _add_active_node(
         )
     )
     db.commit()
-
-
-def test_sample_records_overdue_and_resume() -> None:
-    _reset_db()
-    db = SessionLocal()
-    try:
-        now = _utcnow()
-        _add_active_node(db, "OUTAAAAA", last_seen=now)
-        result = device_monitor.sample_devices(db, observed_at=now)
-        db.commit()
-        assert result["sampled"] == 1
-
-        reported = db.get(ReportedState, "OUTAAAAA")
-        assert reported is not None
-        reported.last_seen_at = now - timedelta(
-            seconds=settings.device_online_window_s + 5
-        )
-        db.commit()
-
-        later = now + timedelta(seconds=120)
-        result = device_monitor.sample_devices(db, observed_at=later)
-        db.commit()
-        assert result["transitions"] >= 1
-
-        events = [
-            event.event_type
-            for event in db.scalars(
-                select(DeviceMonitorEvent).where(
-                    DeviceMonitorEvent.node_id == "OUTAAAAA"
-                )
-            )
-        ]
-        assert "monitoring_started" in events
-        assert "heartbeat_overdue" in events
-
-        reported.last_seen_at = later
-        db.commit()
-        result = device_monitor.sample_devices(
-            db, observed_at=later + timedelta(seconds=30)
-        )
-        db.commit()
-        events = [
-            event.event_type
-            for event in db.scalars(
-                select(DeviceMonitorEvent).where(
-                    DeviceMonitorEvent.node_id == "OUTAAAAA"
-                )
-            )
-        ]
-        assert "heartbeat_resumed" in events
-
-        samples = list(
-            db.scalars(
-                select(DeviceMonitorSample)
-                .where(DeviceMonitorSample.node_id == "OUTAAAAA")
-                .order_by(DeviceMonitorSample.observed_at.asc())
-            )
-        )
-        assert [sample.overall_availability for sample in samples] == [
-            "available",
-            "unavailable",
-            "available",
-        ]
-    finally:
-        db.close()
-
-
-def test_deactivated_devices_are_not_sampled() -> None:
-    _reset_db()
-    db = SessionLocal()
-    try:
-        now = _utcnow()
-        _add_active_node(db, "OUTBBBBB", last_seen=now, lifecycle="deactivated")
-        result = device_monitor.sample_devices(db, observed_at=now)
-        db.commit()
-        assert result["sampled"] == 0
-        assert db.scalar(select(func.count()).select_from(DeviceMonitorSample)) == 0
-
-        summary = device_monitor.build_monitoring_summary(db, "OUTBBBBB")
-        assert summary["eligibility"] == "excluded"
-        assert summary["availability"]["current_state"] == "excluded"
-        assert summary["health"]["state"] == "unknown"
-    finally:
-        db.close()
-
-
-def test_never_seen_devices_are_skipped() -> None:
-    _reset_db()
-    db = SessionLocal()
-    try:
-        _add_active_node(db, "OUTCCCCC", last_seen=None)
-        result = device_monitor.sample_devices(db, observed_at=_utcnow())
-        db.commit()
-        assert result["sampled"] == 0
-    finally:
-        db.close()
-
-
-def test_monitoring_gap_marks_unobserved_and_excludes_from_percent() -> None:
-    _reset_db()
-    db = SessionLocal()
-    try:
-        t0 = _utcnow() - timedelta(hours=2)
-        _add_active_node(db, "OUTDDDDD", last_seen=t0)
-        device_monitor.sample_devices(db, observed_at=t0)
-        db.commit()
-
-        gap_start = t0 + timedelta(minutes=5)
-        gap_end = t0 + timedelta(hours=1)
-        device_monitor.sample_devices(
-            db, observed_at=gap_end, monitoring_gap=(gap_start, gap_end)
-        )
-        db.commit()
-
-        samples = list(
-            db.scalars(
-                select(DeviceMonitorSample)
-                .where(DeviceMonitorSample.node_id == "OUTDDDDD")
-                .order_by(DeviceMonitorSample.observed_at.asc())
-            )
-        )
-        assert any(sample.overall_availability == "unobserved" for sample in samples)
-        assert samples[-1].overall_availability == "unavailable"
-
-        window = device_monitor.compute_availability_window(
-            samples,
-            window_start=t0,
-            window_end=gap_end + timedelta(minutes=1),
-        )
-        assert window["unobserved_seconds"] > 0
-        assert (
-            window["available_seconds"] + window["unavailable_seconds"]
-            == window["eligible_seconds"]
-        )
-    finally:
-        db.close()
-
-
-def test_multi_device_prune_is_isolated(monkeypatch) -> None:
-    _reset_db()
-    monkeypatch.setattr(settings, "device_monitor_max_samples_per_device", 3)
-    monkeypatch.setattr(settings, "device_monitor_max_events_per_device", 3)
-    db = SessionLocal()
-    try:
-        now = _utcnow()
-        _add_active_node(db, "OUTAAAAA", last_seen=now)
-        _add_active_node(db, "OUTBBBBB", last_seen=now)
-
-        for index in range(6):
-            stamp = now + timedelta(minutes=index)
-            for node_id, online in (("OUTAAAAA", index % 2 == 0), ("OUTBBBBB", True)):
-                reported = db.get(ReportedState, node_id)
-                assert reported is not None
-                reported.last_seen_at = (
-                    stamp if online else stamp - timedelta(seconds=200)
-                )
-            db.commit()
-            device_monitor.sample_devices(db, observed_at=stamp)
-            db.commit()
-
-        count_a = db.scalar(
-            select(func.count())
-            .select_from(DeviceMonitorSample)
-            .where(DeviceMonitorSample.node_id == "OUTAAAAA")
-        )
-        count_b = db.scalar(
-            select(func.count())
-            .select_from(DeviceMonitorSample)
-            .where(DeviceMonitorSample.node_id == "OUTBBBBB")
-        )
-        assert count_a == 3
-        assert count_b <= 3
-        assert count_b >= 1
-    finally:
-        db.close()
-
-
-def test_score_ready_false_for_short_multi_day_coverage() -> None:
-    samples = [
-        DeviceMonitorSample(
-            sample_id=str(uuid4()),
-            hub_id=settings.hub_id,
-            node_id="OUTAAAAA",
-            observed_at=_utcnow() - timedelta(hours=2),
-            overall_availability="available",
-            overall_health="unknown",
-        )
-    ]
-    window = device_monitor.compute_availability_window(
-        samples,
-        window_start=_utcnow() - timedelta(days=7),
-        window_end=_utcnow(),
-    )
-    assert window["percent"] is not None
-    assert window["score_ready"] is False
-    assert window["low_coverage"] is True
-
 
 def test_node_detail_includes_monitoring_and_events_endpoint() -> None:
     _reset_db()
@@ -519,7 +326,6 @@ def test_node_detail_includes_monitoring_and_events_endpoint() -> None:
     assert payload["node_id"] == node_id
     assert payload["count"] >= 1
 
-
 def test_online_window_setting_drives_status(monkeypatch) -> None:
     _reset_db()
     monkeypatch.setattr(settings, "device_online_window_s", 30.0)
@@ -546,73 +352,6 @@ def test_online_window_setting_drives_status(monkeypatch) -> None:
     )
     device = next(item for item in devices.json() if item["node_id"] == node_id)
     assert device["status"] == "offline"
-
-
-@pytest.mark.parametrize("restart_delay_s", [15, 180])
-def test_device_checkpoint_marks_restart_gap_as_unobserved(
-    monkeypatch, restart_delay_s
-) -> None:
-    _reset_db()
-    db = SessionLocal()
-    try:
-        db.execute(text("DROP TABLE IF EXISTS hub_monitor_checkpoints"))
-        db.commit()
-        first_at = _utcnow()
-        _add_active_node(db, "OUTRESTART", last_seen=first_at)
-        first = device_monitor.run_monitor_cycle(db, observed_at=first_at)
-        assert first["sampled"] == 1
-        assert db.scalar(
-            select(DeviceMonitorCheckpoint.last_check_at)
-        ) == first_at.isoformat()
-
-        resumed_at = first_at + timedelta(seconds=restart_delay_s)
-        reported = db.get(ReportedState, "OUTRESTART")
-        assert reported is not None
-        reported.last_seen_at = resumed_at
-        db.commit()
-        monkeypatch.setattr(device_monitor, "_last_check_at", None)
-        device_monitor.run_monitor_cycle(db, observed_at=resumed_at)
-
-        samples = db.scalars(
-            select(DeviceMonitorSample)
-            .where(DeviceMonitorSample.node_id == "OUTRESTART")
-            .order_by(DeviceMonitorSample.observed_at)
-        ).all()
-        assert [sample.overall_availability for sample in samples] == [
-            "available",
-            "unobserved",
-            "available",
-        ]
-        assert ensure_aware(samples[1].observed_at) == first_at + timedelta(
-            microseconds=1
-        )
-        events = db.scalars(
-            select(DeviceMonitorEvent.event_type)
-            .where(DeviceMonitorEvent.node_id == "OUTRESTART")
-            .order_by(DeviceMonitorEvent.occurred_at)
-        ).all()
-        assert events == ["monitoring_started", "monitoring_resumed", "monitoring_resumed"]
-        checked_at = resumed_at + timedelta(seconds=10)
-        device_monitor.run_monitor_cycle(db, observed_at=checked_at)
-        samples = db.scalars(
-            select(DeviceMonitorSample)
-            .where(DeviceMonitorSample.node_id == "OUTRESTART")
-            .order_by(DeviceMonitorSample.observed_at)
-        ).all()
-        window = device_monitor.compute_availability_window(
-            samples,
-            window_start=first_at,
-            window_end=checked_at,
-        )
-        assert window["unobserved_seconds"] >= restart_delay_s - 1
-        assert window["available_seconds"] >= 10
-        assert (
-            window["available_seconds"] + window["unavailable_seconds"]
-            == window["eligible_seconds"]
-        )
-    finally:
-        db.close()
-
 
 def test_device_checkpoint_seeds_from_legacy_hub_checkpoint() -> None:
     _reset_db()
@@ -657,119 +396,12 @@ def test_device_checkpoint_seeds_from_legacy_hub_checkpoint() -> None:
             select(DeviceMonitorSample.overall_availability)
             .where(DeviceMonitorSample.node_id == "OUTLEGACY")
             .order_by(DeviceMonitorSample.observed_at)
-        ).all() == ["available", "unobserved", "available"]
+        ).all() == ["available"]
+        assert db.scalar(select(func.count()).select_from(DeviceMonitorGap)) == 1
     finally:
         db.execute(text("DROP TABLE IF EXISTS hub_monitor_checkpoints"))
         db.commit()
         db.close()
-
-
-def test_device_worker_uses_device_monitor_interval(monkeypatch) -> None:
-    _reset_db()
-    monkeypatch.setattr(settings, "device_monitor_interval_s", 30)
-    db = SessionLocal()
-    start_at = _utcnow()
-    now = [start_at]
-    elapsed = [0]
-    stopped = [False]
-    _add_active_node(db, "OUTCADENCE", last_seen=now[0])
-    observed_times: list[datetime] = []
-    sample = device_monitor.sample_devices
-
-    def counted_sample(session, **kwargs):
-        observed_times.append(kwargs["observed_at"])
-        return sample(session, **kwargs)
-
-    class Clock:
-        def is_set(self):
-            return stopped[0]
-
-        def wait(self, seconds):
-            elapsed[0] += seconds
-            now[0] += timedelta(seconds=seconds)
-            reported = db.get(ReportedState, "OUTCADENCE")
-            assert reported is not None
-            reported.last_seen_at = now[0]
-            db.commit()
-            stopped[0] = elapsed[0] >= 120
-
-    monkeypatch.setattr(device_monitor, "monotonic", lambda: elapsed[0])
-    monkeypatch.setattr(device_monitor, "_stop", Clock())
-    monkeypatch.setattr(device_monitor, "SessionLocal", lambda: db)
-    monkeypatch.setattr(device_monitor, "_utcnow", lambda: now[0])
-    monkeypatch.setattr(device_monitor, "sample_devices", counted_sample)
-    try:
-        device_monitor._loop()
-        assert observed_times == [
-            start_at + timedelta(seconds=elapsed)
-            for elapsed in (0, 30, 60, 90)
-        ]
-        assert db.scalar(
-            select(func.count())
-            .select_from(DeviceMonitorSample)
-            .where(DeviceMonitorSample.node_id == "OUTCADENCE")
-        ) == 1
-    finally:
-        db.close()
-
-
-def test_device_worker_start_is_idempotent(monkeypatch) -> None:
-    class FakeThread:
-        starts = 0
-
-        def __init__(self, *, target, name, daemon):
-            self.target = target
-            self.name = name
-            self.daemon = daemon
-            self.started = False
-
-        def is_alive(self):
-            return self.started
-
-        def start(self):
-            self.started = True
-            self.starts += 1
-
-    monkeypatch.setattr(device_monitor.threading, "Thread", FakeThread)
-    monkeypatch.setattr(device_monitor, "_thread", None)
-
-    first = device_monitor.start_monitor_thread()
-    second = device_monitor.start_monitor_thread()
-
-    assert first is second
-    assert first.name == "device-monitor"
-    assert first.starts == 1
-
-
-def test_device_cycle_commit_failure_preserves_previous_checkpoint(monkeypatch) -> None:
-    _reset_db()
-    db = SessionLocal()
-    try:
-        first_at = _utcnow()
-        _add_active_node(db, "OUTCOMMIT", last_seen=first_at)
-        device_monitor.run_monitor_cycle(db, observed_at=first_at)
-        attempted_at = first_at + timedelta(seconds=30)
-        reported = db.get(ReportedState, "OUTCOMMIT")
-        assert reported is not None
-        reported.last_seen_at = attempted_at
-        db.commit()
-
-        def fail_commit():
-            raise RuntimeError("test commit failure")
-
-        with monkeypatch.context() as patch:
-            patch.setattr(db, "commit", fail_commit)
-            with pytest.raises(RuntimeError, match="test commit failure"):
-                device_monitor.run_monitor_cycle(db, observed_at=attempted_at)
-        db.rollback()
-
-        assert db.scalar(
-            select(DeviceMonitorCheckpoint.last_check_at)
-        ) == first_at.isoformat()
-        assert device_monitor._last_check_at == first_at
-    finally:
-        db.close()
-
 
 def test_device_worker_cleanup_preserves_retention_and_diagnostic_pruning(
     monkeypatch,
@@ -816,8 +448,262 @@ def test_device_worker_cleanup_preserves_retention_and_diagnostic_pruning(
 
         device_monitor.run_monitor_cycle(db, observed_at=now)
 
-        assert db.scalar(select(func.count()).select_from(DeviceMonitorSample)) == 0
+        assert db.scalar(select(func.count()).select_from(DeviceMonitorSample)) == 1
         assert db.scalar(select(func.count()).select_from(DeviceMonitorEvent)) == 0
         assert db.scalar(select(func.count()).select_from(DeviceDiagEvent)) == 0
+    finally:
+        db.close()
+
+def _sample_states(db, node_id: str) -> list[str]:
+    return list(
+        db.scalars(
+            select(DeviceMonitorSample.overall_availability)
+            .where(DeviceMonitorSample.node_id == node_id)
+            .order_by(DeviceMonitorSample.observed_at.asc())
+        )
+    )
+
+def _counts(db, node_id: str) -> tuple[int, int]:
+    samples = db.scalar(
+        select(func.count()).select_from(DeviceMonitorSample).where(DeviceMonitorSample.node_id == node_id)
+    )
+    events = db.scalar(
+        select(func.count()).select_from(DeviceMonitorEvent).where(DeviceMonitorEvent.node_id == node_id)
+    )
+    return int(samples or 0), int(events or 0)
+
+def _disable(db, node_id: str, at: datetime) -> None:
+    device_monitor.record_administrative_lifecycle(
+        db, node_id=node_id, new_lifecycle="deactivated", at=at, actor="local-admin",
+    )
+    node = db.get(Node, node_id)
+    assert node is not None
+    node.lifecycle_state = "deactivated"
+    db.commit()
+
+def _enable(db, node_id: str, at: datetime) -> None:
+    device_monitor.record_administrative_lifecycle(
+        db, node_id=node_id, new_lifecycle="active", at=at, actor="local-admin",
+    )
+    node = db.get(Node, node_id)
+    assert node is not None
+    node.lifecycle_state = "active"
+    db.commit()
+
+def test_disabled_device_ignores_later_mqtt_and_monitor_cycles() -> None:
+    _reset_db()
+    db = SessionLocal()
+    try:
+        start = datetime(2026, 6, 1, tzinfo=UTC)
+        _add_active_node(db, "OUTAAAAA", last_seen=start)
+        device_monitor.sample_devices(db, observed_at=start)
+        db.commit()
+        _disable(db, "OUTAAAAA", start + timedelta(minutes=5))
+        before = _counts(db, "OUTAAAAA")
+        reported = db.get(ReportedState, "OUTAAAAA")
+        assert reported is not None
+        seen = reported.last_seen_at
+        for hour in range(1, 25):
+            service.apply_reported(db, "OUTAAAAA", {"firmware_version": "1.0.0", "uptime_s": hour})
+            device_monitor.sample_devices(db, observed_at=start + timedelta(hours=hour))
+            db.commit()
+        assert reported.last_seen_at == seen
+        assert _counts(db, "OUTAAAAA") == before
+    finally:
+        db.close()
+
+def test_excluded_check_constraint_migration_preserves_rows() -> None:
+    _reset_db()
+    with engine.begin() as connection:
+        connection.exec_driver_sql("DROP TABLE device_monitor_samples")
+        connection.exec_driver_sql(
+            """
+            CREATE TABLE device_monitor_samples (
+                sample_id VARCHAR(36) NOT NULL PRIMARY KEY,
+                hub_id VARCHAR(64) NOT NULL,
+                node_id VARCHAR(64) NOT NULL,
+                observed_at DATETIME NOT NULL,
+                overall_availability VARCHAR(16) NOT NULL,
+                overall_health VARCHAR(16) NOT NULL,
+                source VARCHAR(32) NOT NULL,
+                CHECK (overall_availability IN ('available', 'degraded', 'unavailable', 'unobserved')),
+                CHECK (overall_health IN ('healthy', 'degraded', 'unhealthy', 'unknown'))
+            )
+            """
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO device_monitor_samples VALUES "
+            "('kept', 'local-test', 'OUTAAAAA', '2026-06-01T00:00:00+00:00', "
+            "'available', 'unknown', 'hub_observed')"
+        )
+        connection.exec_driver_sql(
+            "CREATE TABLE device_monitor_samples_excluded (sample_id VARCHAR(36))"
+        )
+    from app.db import _migrate_device_monitor_excluded_state
+
+    _migrate_device_monitor_excluded_state()
+    _migrate_device_monitor_excluded_state()
+    with engine.begin() as connection:
+        retained = connection.exec_driver_sql(
+            "SELECT COUNT(*) FROM device_monitor_samples WHERE sample_id = 'kept'"
+        ).scalar_one()
+        assert retained == 1
+        indexes = {
+            row[0]
+            for row in connection.exec_driver_sql(
+                "SELECT name FROM sqlite_master WHERE type = 'index' "
+                "AND tbl_name = 'device_monitor_samples'"
+            )
+        }
+        assert {
+            "ix_device_monitor_samples_hub_id",
+            "ix_device_monitor_samples_node_id",
+            "ix_device_monitor_samples_observed_at",
+            "ix_device_monitor_samples_node_observed",
+        } <= indexes
+        assert connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+        connection.exec_driver_sql(
+            "INSERT INTO device_monitor_samples VALUES "
+            "('closed', 'local-test', 'OUTAAAAA', '2026-06-01T01:00:00+00:00', "
+            "'excluded', 'unknown', 'hub_observed')"
+        )
+
+def test_repeated_lifecycle_requests_do_not_duplicate_boundaries() -> None:
+    _reset_db()
+    from app.schemas import NodeLifecycleBody
+
+    db = SessionLocal()
+    try:
+        start = datetime(2026, 6, 1, tzinfo=UTC)
+        _add_active_node(db, "OUTAAAAA", last_seen=start)
+        device_monitor.sample_devices(db, observed_at=start)
+        db.commit()
+        body = NodeLifecycleBody(lifecycle_state="deactivated")
+        service.set_node_lifecycle(db, "OUTAAAAA", body, actor="local-admin")
+        after_disable = _counts(db, "OUTAAAAA")
+        service.set_node_lifecycle(db, "OUTAAAAA", body, actor="local-admin")
+        assert _counts(db, "OUTAAAAA") == after_disable
+        assert db.get(Node, "OUTAAAAA").lifecycle_state == "deactivated"
+        enabled = NodeLifecycleBody(lifecycle_state="active")
+        service.set_node_lifecycle(db, "OUTAAAAA", enabled, actor="local-admin")
+        after_enable = _counts(db, "OUTAAAAA")
+        service.set_node_lifecycle(db, "OUTAAAAA", enabled, actor="local-admin")
+        assert _counts(db, "OUTAAAAA") == after_enable
+        assert _sample_states(db, "OUTAAAAA")[-1] == "unobserved"
+    finally:
+        db.close()
+
+def test_failed_lifecycle_commit_keeps_the_previous_boundary() -> None:
+    _reset_db()
+    from app.schemas import NodeLifecycleBody
+
+    db = SessionLocal()
+    try:
+        start = datetime(2026, 6, 1, tzinfo=UTC)
+        _add_active_node(db, "OUTAAAAA", last_seen=start)
+        device_monitor.sample_devices(db, observed_at=start)
+        db.commit()
+        original = db.commit
+
+        def fail_commit():
+            raise RuntimeError("commit failed")
+
+        db.commit = fail_commit
+        try:
+            service.set_node_lifecycle(
+                db, "OUTAAAAA", NodeLifecycleBody(lifecycle_state="deactivated"), actor="local-admin",
+            )
+        except RuntimeError:
+            db.rollback()
+        else:
+            raise AssertionError("commit failure did not surface")
+        db.commit = original
+    finally:
+        db.close()
+    check = SessionLocal()
+    try:
+        assert check.get(Node, "OUTAAAAA").lifecycle_state == "active"
+        assert _sample_states(check, "OUTAAAAA") == ["available"]
+    finally:
+        check.close()
+
+def test_local_and_regional_lifecycle_routes_keep_authorization() -> None:
+    _reset_db()
+    client = TestClient(create_app())
+    created = client.post(
+        "/api/v1/nodes",
+        headers={"Authorization": f"Bearer {settings.admin_token}"},
+        json={"node_type": "output", "hardware_revision": "rev-a"},
+    )
+    assert created.status_code == 200, created.text
+    node_id = created.json()["node_id"]
+    viewer = client.put(
+        f"/api/v1/nodes/{node_id}/lifecycle",
+        headers={
+            "Authorization": f"Bearer {settings.viewer_token}",
+            "X-Dbmap-Actor": "regional-service:someone-else",
+        },
+        json={"lifecycle_state": "deactivated"},
+    )
+    assert viewer.status_code == 403
+    admin = client.put(
+        f"/api/v1/nodes/{node_id}/lifecycle",
+        headers={"Authorization": f"Bearer {settings.admin_token}"},
+        json={"lifecycle_state": "deactivated"},
+    )
+    assert admin.status_code == 200, admin.text
+    assert admin.json()["lifecycle_state"] == "deactivated"
+    forged = client.put(
+        f"/api/v1/nodes/{node_id}/lifecycle",
+        headers={
+            "Authorization": f"Bearer {settings.admin_token}",
+            "X-Dbmap-Actor": "regional-service:someone-else",
+        },
+        json={"lifecycle_state": "deactivated"},
+    )
+    assert forged.status_code == 200, forged.text
+    assert forged.json()["lifecycle_state"] == "deactivated"
+    db = SessionLocal()
+    try:
+        assert _sample_states(db, node_id)[-1] == "excluded"
+        reasons = list(db.scalars(
+            select(DeviceMonitorEvent.reason).where(
+                DeviceMonitorEvent.node_id == node_id,
+                DeviceMonitorEvent.event_type == "lifecycle_disabled",
+            )
+        ))
+        assert reasons == ["administrative lifecycle deactivated; actor=local-admin"]
+    finally:
+        db.close()
+    settings.regional_token = "regional-test-token"
+    try:
+        denied = client.put(
+            f"/api/v1/nodes/{node_id}/installation",
+            headers={"Authorization": "Bearer regional-test-token"},
+            json={"latitude": 59.0, "longitude": 18.0},
+        )
+        assert denied.status_code == 200, denied.text
+        reactivated = client.put(
+            f"/api/v1/nodes/{node_id}/lifecycle",
+            headers={
+                "Authorization": "Bearer regional-test-token",
+                "X-Dbmap-Actor": "user-123",
+            },
+            json={"lifecycle_state": "active"},
+        )
+        assert reactivated.status_code == 200, reactivated.text
+    finally:
+        settings.regional_token = ""
+    db = SessionLocal()
+    try:
+        reason = db.scalar(
+            select(DeviceMonitorEvent.reason)
+            .where(
+                DeviceMonitorEvent.node_id == node_id,
+                DeviceMonitorEvent.event_type == "lifecycle_enabled",
+            )
+            .order_by(DeviceMonitorEvent.occurred_at.desc())
+        )
+        assert reason is not None and "regional-service:user-123" in reason
     finally:
         db.close()

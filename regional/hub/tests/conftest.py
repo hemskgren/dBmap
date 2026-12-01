@@ -63,7 +63,11 @@ def _policy(input_data: dict) -> bool:
         return owns
     if action == "device.admin_reference.read":
         return False
-    if action == "device.metadata.update":
+    if action in {
+        "device.metadata.update",
+        "device.lifecycle.update",
+        "device.installation.update",
+    }:
         return can_manage
     if action == "device.registration.request":
         owner_type = resource.get("owner_type")

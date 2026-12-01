@@ -13,6 +13,17 @@ def test_regional_web_reuses_the_local_favicon() -> None:
         assert name in html
 
 
+def test_device_lifecycle_uses_the_owning_local_hub() -> None:
+    html = INDEX.read_text(encoding="utf-8")
+    assert "pending Local Hub integration" not in html
+    assert "/lifecycle" in html
+    assert "/installation" in html
+    assert "Administratively disabled" in html
+    assert "formatRegionalAvailability" in html
+    assert "summary.explanation" in html
+    assert "Deactivate" in html and "Reactivate" in html
+
+
 def test_installation_section_is_collapsed_and_uses_registered_local_hub() -> None:
     html = INDEX.read_text(encoding="utf-8")
     assert '<details id="device-provisioning">' in html
