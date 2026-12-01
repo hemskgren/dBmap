@@ -116,6 +116,33 @@ The Local web image tag `dbmap-web:local` is shared by every Local Compose file.
 
 Normal `down` keeps named volumes. `down -v` is rejected. To copy a database, leave the volume in place and copy `/data/bootstrap.db` or `/data/regional.db` from the running container or a one-off container that mounts the same volume. Back up Regional `regional-data` before a Regional Hub update that migrates the database.
 
+## Mosquitto 2.1.4
+
+The Local broker image is `eclipse-mosquitto:2.1.4-alpine`, pinned by the index digest in `compose.yaml`. Docker Hub does not publish an untagged `2.1.4` image. `latest` currently points at that same index, but the Compose file names the version tag and the digest. The image is Alpine 3.24. Official manifests exist for `linux/amd64`, `linux/arm64`, `linux/arm/v6`, `linux/386`, `linux/ppc64le`, and `linux/s390x`. This deployment selects `linux/amd64`.
+
+2.1.3 is the critical security release. 2.1.4 keeps those fixes and restores legacy SHA-512 password verification, which 2.1.3 rejected. The running broker is the pinned 2.1.2 Alpine image. Its Dynamic Security file and Mosquitto persistence stay in the `mosquitto-data` volume. An upgrade does not reprovision devices or rotate MQTT passwords.
+
+This configuration does not open a WebSocket listener, does not use the PROXY protocol, and does not set a will-delay interval in device firmware. The fixes that apply directly are the dynamic-security crash after a role is removed, the incoming and outgoing `max_packet_size` checks at the configured 16,384-byte limit, and the password verifier used by existing `$7$` PBKDF2-SHA-512 client hashes. The WebSocket memory-safety fix is in the same binary even though this listener does not exercise it.
+
+Before replacing the container, stop the broker and copy `/mosquitto/data` from the `mosquitto-data` volume. That directory contains `dynamic-security.json`, the persistence file, and the TLS material the entrypoint stages there. Keep the copy private. Host certificates under `shared/mosquitto/certs` stay on the host and are not replaced.
+
+```bash
+./scripts/dbmap-compose.sh local-01 --dry-run up -d mosquitto
+./scripts/dbmap-compose.sh local-01 stop mosquitto
+mkdir -m 0700 -p /protected/mosquitto-before-2.1.4
+./scripts/dbmap-compose.sh local-01 run --rm --no-deps --entrypoint /bin/sh mosquitto \
+  -c 'tar -C /mosquitto/data -cf - .' > /protected/mosquitto-before-2.1.4/mosquitto-data.tar
+./scripts/dbmap-compose.sh local-01 up -d mosquitto
+```
+
+Use a protected directory on the host. The `run` command mounts the existing volume and does not delete it.
+
+The broker log file is mode `640`. Mosquitto 2.1.4 warns that a world-readable log file will be refused by a later release, and the entrypoint no longer leaves that file mode `644`.
+
+The dry run must report a recreate of the Mosquitto container only. It must not replace a network, a volume, or another service. `up -d mosquitto` keeps the volume, the certificates, and the device passwords. The Hub container is not recreated. Its broker session drops while Mosquitto restarts and the existing Hub listener connects again. Confirm `GET /api/v1/hub/components/mosquitto/details` reports the broker online and version `mosquitto version 2.1.4`, then confirm a device publishes and receives Desired state without a new provision.
+
+Rollback uses the previous pinned image, `eclipse-mosquitto:2.1.2-alpine@sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408`, with the same volume. Do not roll back to the floating `2.1.2-alpine` tag. Docker Hub rebuilt that tag on 2026-11-06 with a different digest. Restore the volume copy only if the upgraded broker has rewritten state that the previous image cannot open. A disposable upgrade of a 2.1.2 Dynamic Security file to 2.1.4, including a return to that 2.1.2 image, kept the original client hash and password.
+
 `scripts/maintenance/reset-deployment.sh local --yes` or `regional --yes` is the intentional destructive reset. It stops that one project and removes its containers, networks, and named volumes. It runs Compose in a clean environment. Without `--yes` it prints the project and changes nothing. Certificates, `.env`, and `deploy/*/sp-security.json` stay on the host. This is not the update path.
 
 ## Routes and integration

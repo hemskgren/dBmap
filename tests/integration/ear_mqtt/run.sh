@@ -16,7 +16,7 @@ canary=''
 sdk="${MOSQUITTO_INCLUDE_DIR:-/usr/include}"
 # Override only with compatible local images. No image is pulled by this runner.
 hub_image="${DBMAP_TEST_HUB_IMAGE:-dbmap-hub-bootstrap:latest}"
-broker_image="${DBMAP_TEST_MQTT_IMAGE:-eclipse-mosquitto:latest}"
+broker_image="${DBMAP_TEST_MQTT_IMAGE:-eclipse-mosquitto:2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4}"
 cleanup() {
   docker rm -f "$broker" >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null 2>&1 || true
