@@ -96,8 +96,11 @@ def record_rotation(source: str, reference: str) -> None:
     credential = security.handle(source, reference)
     if credential is not None:
         security.collector.submit(AuditEvent(
-            occurred_at=datetime.now(UTC), kind="credential_rotated",
-            outcome="success", credential_id=credential,
+            occurred_at=datetime.now(UTC), first_seen=datetime.now(UTC),
+            kind="credential", outcome="success", credential_id=credential,
+            reason="credential_rotated", operation="credential.rotate",
+            protocol="https", context="recorded", source_state="unavailable",
+            service_id=security.collector.service_id,
         ))
 
 

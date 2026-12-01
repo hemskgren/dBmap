@@ -273,39 +273,69 @@ def source_summary(usage: dict) -> dict:
 
 @dataclass(frozen=True, slots=True)
 class Failure:
+    """An authentication or authorization denial. Identity is omitted for status 401."""
+
     status: int
+    occurred_at: datetime | None = None
+    protocol: str = "https"
+    mechanism: str | None = None
+    operation: str = "operation.other"
+    reason: str | None = None
+    source: str | None = None
+    principal_id: str | None = None
+    credential_id: str | None = None
+    service_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class PolicyGap:
     """The policy engine failed or returned no decision. Not a generic HTTP 503."""
 
+    occurred_at: datetime | None = None
+    principal_id: str | None = None
+    credential_id: str | None = None
+    service_id: str | None = None
+
 
 class UsageCollector:
     def __init__(
         self, store: UsageStore, capacity: int = 4096, interval: float = 10,
         audit: AuditStore | None = None, retry_window: float = 30,
+        protected_capacity: int = 1024,
     ):
         self.store = store
         self.audit = audit
         self.interval = interval
         self.retry_window = retry_window
-        self.queue: Queue[Use | Failure | AuditEvent | PolicyGap] = Queue(maxsize=capacity)
+        self.service_id: str | None = None
+        self.queue: Queue[Use] = Queue(maxsize=capacity)
+        self.denial: Queue[Failure] = Queue(maxsize=capacity)
+        self.protected: Queue[AuditEvent | PolicyGap] = Queue(maxsize=protected_capacity)
+        self.held: list[AuditEvent] = []
         self.stopped = Event()
         self.thread: Thread | None = None
         self.started_at: datetime | None = None
         self.last_flush: datetime | None = None
         self.loss_observed = False
         self.dropped = 0
+        self.denial_dropped = 0
+        self.protected_dropped = 0
+        self.audit_pending = 0
         self.policy_unavailable = 0
         self.storage_unavailable = False
 
     def submit(self, event: Use | Failure | AuditEvent | PolicyGap) -> None:
+        if isinstance(event, Failure):
+            target, loss = self.denial, "denial_dropped"
+        elif isinstance(event, (AuditEvent, PolicyGap)):
+            target, loss = self.protected, "protected_dropped"
+        else:
+            target, loss = self.queue, "dropped"
         try:
-            self.queue.put_nowait(event)
+            target.put_nowait(event)
         except Full:
             self.loss_observed = True
-            self.dropped += 1
+            setattr(self, loss, getattr(self, loss) + 1)
 
     def start(self) -> None:
         self.stopped.clear()
@@ -328,55 +358,134 @@ class UsageCollector:
         return {
             "collection_status": status, "last_flush": self.last_flush,
             "collection_started_at": self.started_at, "dropped_since_start": self.dropped,
+            "denial_dropped_since_start": self.denial_dropped,
+            "protected_dropped_since_start": self.protected_dropped,
+            "audit_pending": self.audit_pending,
             "policy_unavailable_since_start": self.policy_unavailable,
         }
 
+    def flush_ready(self) -> None:
+        """Apply the events already queued. The collector thread may also flush them."""
+        from .audit import FLUSH_KEY_LIMIT
+
+        received = datetime.now(UTC)
+        drained = self._drain()
+        events = tuple(event for event in drained if isinstance(event, Use))
+        merged = self._audit_from(drained, received)
+        writing, rest = merged[:FLUSH_KEY_LIMIT], merged[FLUSH_KEY_LIMIT:]
+        batch = str(uuid4())
+        self.store.apply(batch, received, events)
+        if self.audit is not None and writing:
+            self.audit.append(writing, received, batch)
+        self.held = [*self.held, *rest]
+        self.audit_pending = sum(item.count for item in self.held)
+        self.last_flush = datetime.now(UTC)
+
+    def _queues_empty(self) -> bool:
+        return self.queue.empty() and self.denial.empty() and self.protected.empty()
+
     def _drain(self) -> tuple[Use | Failure | AuditEvent | PolicyGap, ...]:
         drained = []
-        for _ in range(self.queue.maxsize):
-            try:
-                drained.append(self.queue.get_nowait())
-            except Empty:
-                break
+        for target in (self.protected, self.queue, self.denial):
+            for _ in range(target.maxsize):
+                try:
+                    drained.append(target.get_nowait())
+                except Empty:
+                    break
         return tuple(drained)
 
+    def _audit_from(self, drained, received: datetime) -> list[AuditEvent]:
+        from .audit import merge_events
+
+        audits: list[AuditEvent] = []
+        for event in drained:
+            if isinstance(event, AuditEvent):
+                audits.append(self._stamp_service(event))
+            elif isinstance(event, PolicyGap):
+                self.policy_unavailable += 1
+                when = event.occurred_at or received
+                audits.append(AuditEvent(
+                    occurred_at=when, first_seen=when, kind="policy", outcome="unavailable",
+                    reason="policy_unavailable", operation="policy.evaluate", protocol="https",
+                    principal_id=event.principal_id, credential_id=event.credential_id,
+                    service_id=event.service_id or self.service_id, context="recorded",
+                    source_state="unavailable",
+                ))
+            elif isinstance(event, Failure):
+                from .source import canonical_address
+                when = event.occurred_at or received
+                denied = event.status == 403
+                source = canonical_address(event.source) if event.source else None
+                audits.append(AuditEvent(
+                    occurred_at=when, first_seen=when,
+                    kind="authorization" if denied else "authentication",
+                    outcome="denied", count=1, protocol=event.protocol or "https",
+                    mechanism=event.mechanism, operation=event.operation,
+                    reason=event.reason or ("not_authorized" if denied else "credential_rejected"),
+                    source=source,
+                    source_state="recorded" if source else "unavailable",
+                    principal_id=event.principal_id if denied else None,
+                    credential_id=event.credential_id if denied else None,
+                    service_id=event.service_id or self.service_id, context="recorded",
+                ))
+        merged = merge_events([*self.held, *audits])
+        self.held = []
+        return merged
+
+    def _stamp_service(self, event: AuditEvent) -> AuditEvent:
+        if event.service_id or not self.service_id:
+            return event
+        return event.model_copy(update={"service_id": self.service_id})
+
     def _run(self) -> None:
+        from .audit import FLUSH_KEY_LIMIT
+
         pending = None
         while True:
-            stopping = self.stopped.wait(self.interval)
             if pending is None:
-                batch, received = str(uuid4()), datetime.now(UTC)
+                self.stopped.wait(0 if self.held else self.interval)
+                received = datetime.now(UTC)
                 drained = self._drain()
                 events = tuple(event for event in drained if isinstance(event, Use))
-                failures = Counter(event.status for event in drained if isinstance(event, Failure))
-                gaps = sum(isinstance(event, PolicyGap) for event in drained)
-                self.policy_unavailable += gaps
-                audits = tuple(event for event in drained if isinstance(event, AuditEvent)) + tuple(
-                    AuditEvent(
-                        occurred_at=received, kind="authorization" if status == 403 else "authentication",
-                        outcome="denied", count=count,
-                    )
-                    for status, count in failures.items()
+                merged = self._audit_from(drained, received)
+                if not events and not merged:
+                    if self.stopped.is_set() and self._queues_empty() and not self.held:
+                        return
+                    if self.stopped.is_set() and not self.held and self._queues_empty():
+                        return
+                    if not self.stopped.is_set():
+                        continue
+                    if self._queues_empty() and not self.held:
+                        return
+                batch = str(uuid4())
+                writing, rest = merged[:FLUSH_KEY_LIMIT], merged[FLUSH_KEY_LIMIT:]
+                self.audit_pending = sum(item.count for item in rest)
+                pending = (
+                    batch, received, events, writing, rest,
+                    len(drained) + sum(item.count for item in writing),
+                    monotonic() + self.retry_window,
                 )
-                if gaps:
-                    audits += (AuditEvent(
-                        occurred_at=received, kind="policy", outcome="unavailable", count=gaps,
-                    ),)
-                pending = batch, received, events, audits, len(drained), monotonic() + self.retry_window
-
-            batch, received, events, audits, size, deadline = pending
+            batch, received, events, writing, rest, size, deadline = pending
             try:
                 self.store.apply(batch, received, events)
-                if self.audit is not None:
-                    self.audit.append(audits, received, batch)
+                if self.audit is not None and writing:
+                    self.audit.append(writing, received, batch)
+                self.held = list(rest)
+                self.audit_pending = sum(item.count for item in self.held)
                 pending = None
                 self.last_flush = datetime.now(UTC)
                 self.storage_unavailable = False
             except SQLAlchemyError:
                 self.storage_unavailable = True
-                if monotonic() >= deadline or stopping:
-                    self.loss_observed |= bool(size)
-                    self.dropped += size
+                if monotonic() >= deadline or self.stopped.is_set():
+                    lost = size + sum(item.count for item in rest)
+                    self.loss_observed |= bool(lost)
+                    self.dropped += lost
+                    self.held = []
+                    self.audit_pending = 0
                     pending = None
-            if stopping and self.queue.empty():
+            if (
+                self.stopped.is_set() and pending is None and not self.held
+                and self._queues_empty()
+            ):
                 return

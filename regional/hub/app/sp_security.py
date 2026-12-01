@@ -45,8 +45,13 @@ def record_peer_generation(hub, actor: str, *, rotated: bool) -> None:
     credential_id = hub.security_credential_id or security.handle("peer", hub.api_token_hash)
     if credential_id is not None:
         security.collector.submit(AuditEvent(
-            occurred_at=datetime.now(UTC), kind="credential_rotated" if rotated else "credential_created",
-            outcome="success", credential_id=credential_id, principal_id=actor,
+            occurred_at=datetime.now(UTC), first_seen=datetime.now(UTC),
+            kind="credential", outcome="success", credential_id=credential_id,
+            principal_id=actor,
+            reason="credential_rotated" if rotated else "credential_created",
+            operation="credential.rotate" if rotated else "credential.create",
+            protocol="https", context="recorded", source_state="unavailable",
+            service_id=security.collector.service_id,
         ))
 
 
@@ -120,7 +125,9 @@ def credentials():
                     id=row.security_credential_id, principal_id=row.hub_id,
                     created_at=event.occurred_at if event else None,
                     created_by=event.principal_id if event else None,
-                    rotated_at=event.occurred_at if event and event.kind == "credential_rotated" else None,
+                    rotated_at=event.occurred_at if event and (
+                        event.kind == "credential_rotated" or event.reason == "credential_rotated"
+                    ) else None,
                     purpose="peer synchronization", method="bearer", direction="inbound",
                     status=row.status, generation=row.security_generation, epoch=row.security_epoch,
                     binding_state="established", correlation="unverified", tracking="available",
@@ -132,7 +139,9 @@ def credentials():
                 id=credential_id, principal_id=row.hub_id,
                 created_at=event.occurred_at if event else None,
                 created_by=event.principal_id if event else None,
-                rotated_at=event.occurred_at if event and event.kind == "credential_rotated" else None,
+                rotated_at=event.occurred_at if event and (
+                    event.kind == "credential_rotated" or event.reason == "credential_rotated"
+                ) else None,
                 purpose="peer synchronization", method="bearer", direction="inbound",
                 status=row.status, tracking="available",
             )

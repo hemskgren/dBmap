@@ -118,7 +118,9 @@ class DeviceAuthError(Exception):
 
 
 class DeviceForbidden(Exception):
-    pass
+    def __init__(self, message: str, node_id: str | None = None):
+        super().__init__(message)
+        self.node_id = node_id
 
 
 def _node_id_is_taken(db: Session, node_id: str) -> bool:
@@ -456,7 +458,7 @@ def node_for_device_api_token(db: Session, token: str) -> Node:
     if node is None:
         raise DeviceAuthError("device API token required")
     if node.lifecycle_state != "active":
-        raise DeviceForbidden("node is deactivated")
+        raise DeviceForbidden("node is deactivated", node.node_id)
     return node
 
 

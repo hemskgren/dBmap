@@ -1,6 +1,6 @@
 # SP Security operations
 
-SP Security Sprint 1 implements the approved [plan](architecture/security-sprint-1-plan.md) on the shared Sensor Platform described in [ADR 0001](adr/0001-sensor-platform-architecture.md) and [ADR 0004](adr/0004-sensor-platform-server-architecture.md). The **Security & Access** tab and `GET /api/v1/security/…` use the existing administrator authentication and authorization. This inventory is read-only. Each deployment owns its storage, trust roots and policy authority.
+SP Security on the running Hubs follows [SP Security](architecture/security.md), [ADR 0001](adr/0001-sensor-platform-architecture.md), and [ADR 0004](adr/0004-sensor-platform-server-architecture.md). The **Security & Access** tab and `GET /api/v1/security/…` use the existing administrator authentication and authorization. This inventory is read-only. Each deployment owns its storage, trust roots and policy authority. Audit rows are described in [Audit](architecture/security-audit.md).
 
 ## Configure trusted ingress
 
@@ -29,7 +29,7 @@ Set the variable in the root Compose environment for Local and in the separate R
 | Regional inbound | Password login, API sessions, and the enrollment credential Regional issues for each Local Hub. |
 | Regional outbound | Optional per-Hub API credentials named in the Regional identity file. Successful Local API calls update that credential and do not record a source address. |
 | Local outbound | The sync CLI can report successful Regional use of `DBMAP_REGIONAL_HUB_TOKEN` through a local authenticated Unix datagram bridge. See below. The event has no source address. |
-| MQTT and optional services | Credential inventory may identify an MQTT credential, but Sprint 1 does not measure broker activity. Analysis, Operations and other separate services do not contribute Security telemetry. |
+| MQTT and optional services | Credential inventory may identify an MQTT credential. The collector does not measure broker activity, and MQTT authentication denials are not ingested. That design is [MQTT credential visibility](architecture/security-mqtt.md). Analysis, Operations and other separate services do not contribute Security telemetry. |
 
 For Local outbound coverage, make a private runtime directory available to the Hub container and the sync CLI with a bind mount or an equivalent private mount. Use a directory accessible only to the intended Hub and CLI accounts. Configure `SP_SECURITY_OUTBOUND_SOCKET` in the Hub with the socket path **inside the container**. For the CLI set the same variable to the corresponding host-side socket path and install the verified SP Security wheel in the interpreter environment used by `scripts/hub_regional_sync.py`. The Hub's configured outbound Regional credential and the CLI's existing `REGIONAL_HUB_TOKEN` must match. Keep the socket off shared networks and out of publicly writable directories. The bridge sends a proof of possession, with no token or source IP in the event. If unconfigured, the CLI can still synchronize and Local shows outbound tracking as unavailable. The bridge has its own socket lifecycle. In a multiworker Hub, only the worker that binds the bridge reports it as available. If an unclean exit leaves that socket path behind, restore the bridge through a controlled Hub restart after confirming no listener owns the path.
 
@@ -87,7 +87,7 @@ Usage from two services is not added together. Overview and telemetry report `co
 
 `GET /api/v1/security/telemetry` lists this service's usage, including older rows, with the same administrator authorization as the other Security routes. Each service authorizes its own reads. OPA allows `security.read` for an authenticated administrator; viewers and members remain denied. The existing admin rule is unchanged.
 
-Policy evaluation failures are counted as audit kind `policy` / `unavailable` and as `policy_unavailable_since_start`. Authentication failures remain 401 counts. Authorization denials remain 403 counts. Other HTTP 503 responses are not included.
+Policy evaluation failures are audit kind `policy` / `unavailable` and increment `policy_unavailable_since_start`. Authentication failures and authorization denials are separate aggregates. A row keeps the event time, operation, reason, and trusted source when those are known. A failed authentication does not name a principal. Addresses that exceed the 32-source window are counted as additional sources. Rows written before this aggregate have context `legacy` and source state `unavailable`. Other HTTP 503 responses are not included. See [Audit](architecture/security-audit.md).
 
 When several participants are configured, Security & Access adds a Services sub-tab. A participant that does not answer stays listed. The tab distinguishes unavailable, unauthorized, unsupported, and stale collector status. One participant keeps the existing tabs.
 

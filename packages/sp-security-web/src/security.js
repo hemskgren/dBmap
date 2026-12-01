@@ -1,13 +1,14 @@
 // Sensor Platform Security view integration.
 const TIME_FIELDS = new Set([
   'last_flush', 'created_at', 'rotated_at', 'expires_at', 'rotation_due_at',
-  'last_success', 'first_seen', 'last_used', 'occurred_at', 'last_observed_source_ip_at',
+  'last_success', 'first_seen', 'last_seen', 'last_used', 'occurred_at', 'last_observed_source_ip_at',
   'collection_started_at',
 ]);
 const TONE_FIELDS = new Set([
   'status', 'tracking', 'enforcement', 'outcome', 'collection_status',
   'usage_state', 'policy_description_status', 'binding_state', 'correlation',
   'participant_state', 'configuration_status', 'source_attribution',
+  'source_state', 'context',
 ]);
 const LABELS = {
   collection_status: 'Collection status',
@@ -36,6 +37,15 @@ const LABELS = {
   last_success: 'Last success',
   usage_state: 'Usage state',
   source_attribution: 'Source attribution',
+  source: 'Source',
+  source_state: 'Source detail',
+  context: 'Context',
+  operation: 'Operation',
+  reason: 'Reason',
+  protocol: 'Protocol',
+  first_seen: 'First seen',
+  last_seen: 'Last seen',
+  mechanism: 'Mechanism',
   last_observed_source_ip: 'Last observed source IP',
   last_observed_source_ip_at: 'Last observed from that address',
   first_seen: 'First seen',
@@ -75,6 +85,10 @@ const STYLE = `
 .sp-security-clip { display: inline-block; max-width: min(32rem, 42vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .sp-security-actions { width: 1%; white-space: nowrap; }
 .sp-security-action { padding: 0.2rem 0.5rem; font-size: 0.85rem; }
+.sp-security-filters { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin: 0.5rem 0 0.75rem; }
+.sp-security-filters label { display: flex; flex-direction: column; gap: 0.15rem; color: #526078; font-size: 0.75rem; }
+.sp-security-filters select { font: inherit; color: #1c2430; }
+.sp-security-legacy { background: #f6f7f9; }
 .sp-security-pager { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
 .sp-security-pager span { color: #526078; font-size: 0.88rem; }
 .sp-security-empty { margin: 0.35rem 0 0; color: #526078; }
@@ -105,7 +119,9 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
     ['Access conditions', 'access-conditions', ['action', 'predicate', 'enforcement']],
     ['Active policy source', 'policy-revision', ['policy_description_status', 'active_policy_revision', 'described_policy_revision']],
     ['Policies', 'policies', ['layer', 'action', 'predicate', 'enforcement', 'revision']],
-    ['Audit', 'audit', ['occurred_at', 'kind', 'outcome', 'count']],
+    ['Audit', 'audit', [
+      'service_id', 'protocol', 'kind', 'outcome', 'operation', 'reason', 'source', 'count',
+    ]],
   ];
 
   function clear() {
@@ -317,7 +333,123 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
     });
   }
 
+  const auditFilters = {
+    kind: '', outcome: '', protocol: '', operation: '', reason: '',
+    source_state: '', context: '',
+  };
+  const auditChoices = {
+    kind: ['', 'authentication', 'authorization', 'policy', 'credential'],
+    outcome: ['', 'denied', 'unavailable', 'success'],
+    protocol: ['', 'https', 'mqtt'],
+    source_state: ['', 'recorded', 'unavailable', 'suppressed'],
+    context: ['', 'recorded', 'legacy'],
+    operation: ['', 'hub.api', 'device.desired_firmware.read', 'device.ota_image.read',
+      'session.login', 'session.access', 'peer.access', 'regional.api',
+      'credential.create', 'credential.rotate', 'policy.evaluate', 'operation.other'],
+    reason: ['', 'credential_missing', 'credential_unrecognized', 'credential_rejected',
+      'not_authorized', 'policy_unavailable', 'credential_created', 'credential_rotated',
+      'credential_revoked'],
+  };
+
+  function sourceText(record) {
+    if (record.context === 'legacy') return 'Historical';
+    if (record.source_state === 'suppressed') return 'Additional sources';
+    if (record.source_state === 'unavailable') return 'Unavailable';
+    return record.source || 'Unknown';
+  }
+
+  function renderAudit(content, section, page = 1, snapshot = null) {
+    const current = ++generation;
+    content.replaceChildren();
+    add(content, 'h3', 'Audit');
+    const filters = add(content, 'div', undefined, 'sp-security-filters');
+    for (const [name, choices] of Object.entries(auditChoices)) {
+      const label = add(filters, 'label', labelFor(name));
+      const select = add(label, 'select');
+      select.name = name;
+      for (const choice of choices) {
+        const option = add(select, 'option', choice || 'Any');
+        option.value = choice;
+      }
+      select.value = auditFilters[name] || '';
+      select.addEventListener('change', () => {
+        auditFilters[name] = select.value;
+        renderAudit(content, section, 1, null);
+      });
+    }
+    const query = new URLSearchParams({page: String(page)});
+    if (snapshot) query.set('snapshot_id', snapshot);
+    for (const [key, value] of Object.entries(auditFilters)) {
+      if (value) query.set(key, value);
+    }
+    request(`/api/v1/security/audit?${query}`).then((data) => {
+      if (current !== generation) return;
+      noteRefresh();
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!items.length) {
+        add(content, 'p', 'No entries.', 'sp-security-empty');
+      } else {
+        const wrap = add(content, 'div', undefined, 'sp-security-wrap');
+        const table = add(wrap, 'table');
+        const head = add(add(table, 'thead'), 'tr');
+        for (const field of ['service_id', 'protocol', 'kind', 'outcome', 'operation', 'reason', 'source', 'count']) {
+          add(head, 'th', labelFor(field === 'source' ? 'source' : field));
+        }
+        add(head, 'th', '');
+        const body = add(table, 'tbody');
+        for (const record of items) {
+          const row = add(body, 'tr');
+          if (record.context === 'legacy') row.className = 'sp-security-legacy';
+          for (const field of ['service_id', 'protocol', 'kind', 'outcome', 'operation', 'reason']) {
+            const text = presentField(record, field);
+            const clip = add(add(row, 'td'), 'span', text, 'sp-security-clip');
+            clip.title = text;
+            paint(clip, field, record[field]);
+          }
+          const source = sourceText(record);
+          const sourceCell = add(add(row, 'td'), 'span', source, 'sp-security-clip');
+          sourceCell.title = source;
+          paint(sourceCell, 'source_state', record.source_state);
+          add(add(row, 'td'), 'span', presentField(record, 'count'), 'sp-security-clip');
+          const toggle = add(add(row, 'td'), 'button', 'Details', 'sp-security-action');
+          toggle.type = 'button';
+          const detail = add(body, 'tr');
+          detail.hidden = true;
+          const cell = add(detail, 'td');
+          cell.colSpan = 9;
+          renderMeta(cell, record, [
+            'first_seen', 'last_seen', 'mechanism', 'context', 'source_state',
+            'principal_id', 'credential_id',
+          ]);
+          toggle.addEventListener('click', () => {
+            detail.hidden = !detail.hidden;
+          });
+        }
+      }
+      const pagination = data.pagination || {};
+      if (!(pagination.total_pages > 1)) return;
+      const pager = add(content, 'div', undefined, 'sp-security-pager');
+      if (page > 1) {
+        const previous = add(pager, 'button', 'Previous');
+        previous.type = 'button';
+        previous.addEventListener('click', () => renderAudit(content, section, page - 1, pagination.snapshot_id));
+      }
+      add(pager, 'span', `Page ${page} of ${pagination.total_pages}`);
+      if (page < pagination.total_pages) {
+        const next = add(pager, 'button', 'Next');
+        next.type = 'button';
+        next.addEventListener('click', () => renderAudit(content, section, page + 1, pagination.snapshot_id));
+      }
+    }).catch(() => {
+      if (current === generation) {
+        root.replaceChildren();
+        add(root, 'p', 'Security information is unavailable.');
+      }
+    });
+  }
+
   function showSection(content, section, page = 1, snapshot = null) {
+    if (section[1] === 'audit') return renderAudit(content, section, page, snapshot);
     const [label, path, fields] = section;
     if (path === 'services') {
       const current = ++generation;
@@ -343,6 +475,9 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
           }
           if (data.policy_unavailable_since_start > 0) {
             add(content, 'p', `Policy evaluation unavailable: ${data.policy_unavailable_since_start}`, 'sp-security-warn');
+          }
+          if (data.denial_dropped_since_start > 0 || data.protected_dropped_since_start > 0) {
+            add(content, 'p', `Audit loss: ${data.denial_dropped_since_start || 0} denials, ${data.protected_dropped_since_start || 0} protected events`, 'sp-security-warn');
           }
         } else renderMeta(content, data, fields);
         return;

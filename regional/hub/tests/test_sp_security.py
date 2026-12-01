@@ -16,6 +16,29 @@ def test_bootstrap_principal_id_is_applied_only_when_the_user_is_created(tmp_pat
     db.close()
 
 
+def test_login_failure_does_not_record_the_offered_account(client):
+    from time import sleep
+
+    from app.sp_security import security
+
+    offered = "member-one"
+    assert client.post("/api/v1/auth/login", json={
+        "username": offered, "password": "not-the-account-password",
+    }).status_code == 401
+    for _ in range(50):
+        if security.collector.is_owner:
+            break
+        sleep(0.02)
+    security.collector.flush_ready()
+    rows = list(security.audit.iter_recent(20))
+    login = next(row for row in rows if row.operation == "session.login")
+    assert login.kind == "authentication"
+    assert login.reason == "credential_rejected"
+    assert login.principal_id is None
+    assert login.credential_id is None
+    assert offered not in str(login)
+
+
 def test_security_requires_administrator_and_uses_existing_sessions(client):
     path = "/api/v1/security/credentials"
     assert client.get(path).status_code == 401
