@@ -43,6 +43,29 @@ def test_projection_only_publishes_allowlisted_local_data():
     assert projection["health"] == "degraded"
     assert projection["availability"] == "unavailable"
     assert projection["availability_windows"]["24h"]["percent"] == 70
+    excluded = sync.project_device({
+        **node,
+        "lifecycle_state": "deactivated",
+        "monitoring": {
+            "health": {"state": "unknown"},
+            "availability": {
+                "current_state": "excluded",
+                "windows": {
+                    "24h": {
+                        "percent": None, "state_summary": "unknown", "score_ready": False,
+                        "excluded_seconds": 86400,
+                        "reason": "administratively_disabled",
+                        "explanation": "This window is administratively disabled and has no availability percentage.",
+                    },
+                },
+            },
+        },
+    })
+    assert excluded["lifecycle_state"] == "deactivated"
+    assert excluded["availability"] == "unobserved"
+    assert excluded["availability_windows"]["24h"]["excluded_seconds"] == 86400
+    assert excluded["availability_windows"]["24h"]["reason"] == "administratively_disabled"
+    assert "administratively disabled" in excluded["availability_windows"]["24h"]["explanation"]
     assert "private" not in json.dumps(projection)
     unobserved = sync.project_device({**node, "last_seen_at": None, "monitoring": None})
     assert unobserved["availability"] == "unobserved"

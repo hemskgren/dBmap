@@ -53,13 +53,17 @@ class LocalHubClient:
 
     def request(
         self, path: str, *, method: str = "GET", body: dict | None = None,
-        idempotency_key: str | None = None,
+        idempotency_key: str | None = None, extra_headers: dict[str, str] | None = None,
     ) -> dict:
         if not path.startswith("/api/v1/") or ".." in path.split("/"):
             raise ValueError("Expected a Local API path")
         headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
         if idempotency_key is not None:
             headers["Idempotency-Key"] = idempotency_key
+        for name, value in (extra_headers or {}).items():
+            if name.lower() == "authorization" or any(char in name for char in "\r\n:"):
+                raise ValueError("Unsupported Local API header")
+            headers[name] = value
         if body is not None:
             headers["Content-Type"] = "application/json"
         try:

@@ -228,6 +228,25 @@ class DeviceMetadataBody(BaseModel):
         return self
 
 
+class DeviceLifecycleBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lifecycle_state: Literal["active", "deactivated"]
+
+
+class DeviceInstallationBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    floor: int | None = None
+    height_m: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    height_accuracy_m: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    mount_type: str | None = Field(default=None, max_length=64)
+    environment: str | None = Field(default=None, max_length=64)
+    orientation_deg: float | None = Field(default=None, ge=0, lt=360, allow_inf_nan=False)
+
+
 class InstallationInfo(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -247,6 +266,9 @@ class AvailabilityWindowSummary(BaseModel):
     percent: float | None = Field(ge=0, le=100)
     state_summary: Literal["unknown", "available", "degraded", "unavailable"]
     score_ready: bool
+    excluded_seconds: int | None = Field(default=None, ge=0)
+    reason: str | None = Field(default=None, max_length=64)
+    explanation: str | None = Field(default=None, max_length=400)
 
 
 AvailabilityWindow = Literal["24h", "7d", "30d"]
@@ -1891,6 +1913,166 @@ def update_device_metadata(
     return _device_view(db, device, principal, include_history=True)
 
 
+def _local_operation_error(exc: LocalHubConnectionError) -> HTTPException:
+    status = exc.status
+    if status in (401, 403):
+        return HTTPException(status_code=403, detail="Local Hub denied the operation")
+    if status == 404:
+        return HTTPException(status_code=404, detail="Device was not found on the owning Local Hub")
+    if status == 409:
+        return HTTPException(status_code=409, detail="Local Hub rejected the operation as a conflict")
+    if status == 422:
+        return HTTPException(status_code=422, detail="Local Hub rejected the operation")
+    if status == 503:
+        return HTTPException(status_code=503, detail="Local Hub could not apply the operation")
+    if status is None:
+        return HTTPException(status_code=504, detail="Local Hub is unreachable or timed out")
+    return HTTPException(status_code=502, detail=f"Local Hub returned HTTP {status}")
+
+
+def _require_linked_device(device: Device) -> None:
+    if not device.local_device_id:
+        raise HTTPException(status_code=409, detail="Device is not registered on a Local Hub")
+
+
+def _apply_confirmed_local_device(device: Device, node: dict) -> None:
+    """Copy the Local Hub's confirmed device view. Do not derive availability here."""
+    monitoring = node.get("monitoring") if isinstance(node.get("monitoring"), dict) else {}
+    health_body = monitoring.get("health") if isinstance(monitoring.get("health"), dict) else {}
+    observed = monitoring.get("availability") if isinstance(monitoring.get("availability"), dict) else {}
+    availability = observed.get("current_state")
+    if availability not in ("available", "degraded", "unavailable"):
+        availability = "unobserved"
+    windows = observed.get("windows") if isinstance(observed.get("windows"), dict) else {}
+    summaries = {}
+    for name in ("24h", "7d", "30d"):
+        window = windows.get(name)
+        if not isinstance(window, dict):
+            continue
+        try:
+            summaries[name] = AvailabilityWindowSummary.model_validate(
+                {
+                    "percent": window.get("percent"),
+                    "state_summary": window.get("state_summary"),
+                    "score_ready": window.get("score_ready"),
+                    "excluded_seconds": window.get("excluded_seconds"),
+                    "reason": window.get("reason"),
+                    "explanation": window.get("explanation"),
+                }
+            ).model_dump(exclude_none=True)
+        except ValueError:
+            continue
+    installation = node.get("installation") if isinstance(node.get("installation"), dict) else None
+    lifecycle = node.get("lifecycle_state")
+    if lifecycle in ("active", "deactivated", "unknown"):
+        device.lifecycle_state = lifecycle
+    status = node.get("status")
+    device.local_status = status if node.get("last_seen_at") and status in ("online", "offline", "unknown") else "unknown"
+    health = health_body.get("state")
+    device.health = health if health in ("healthy", "degraded", "unhealthy", "unknown") else "unknown"
+    device.availability = availability
+    device.availability_windows_json = json.dumps(summaries, sort_keys=True) if summaries else None
+    provisioning = node.get("provisioning_state")
+    if isinstance(provisioning, str) and provisioning:
+        device.provisioning_state = provisioning[:32]
+    reported = node.get("reported") if isinstance(node.get("reported"), dict) else {}
+    firmware = reported.get("firmware_version")
+    device.firmware_version = firmware if isinstance(firmware, str) and firmware else None
+    seen = node.get("last_seen_at")
+    if isinstance(seen, str):
+        device.last_seen_at = datetime.fromisoformat(seen).astimezone(UTC)
+    else:
+        device.last_seen_at = None
+    if installation is None:
+        device.installation_json = None
+    else:
+        kept = {
+            field: installation[field]
+            for field in (
+                "latitude", "longitude", "floor", "height_m", "height_accuracy_m",
+                "mount_type", "environment", "orientation_deg",
+            )
+            if installation.get(field) is not None
+        }
+        device.installation_json = json.dumps(kept, sort_keys=True) if kept else None
+    confirmed_at = utcnow()
+    device.last_confirmed_at = confirmed_at
+    device.sync_received_at = confirmed_at
+
+
+def _call_owning_hub(
+    device: Device, path: str, body: dict, actor: str,
+) -> dict:
+    _require_linked_device(device)
+    try:
+        return LocalHubClient(device.hub_id).request(
+            path,
+            method="PUT",
+            body=body,
+            extra_headers={"X-Dbmap-Actor": actor},
+        )
+    except LocalHubConnectionError as exc:
+        raise _local_operation_error(exc) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="Local Hub returned an invalid response") from exc
+
+
+@router.put("/api/v1/devices/{device_id}/lifecycle")
+def update_device_lifecycle(
+    device_id: UUID,
+    body: DeviceLifecycleBody,
+    principal: Principal = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    device = db.get(Device, str(device_id))
+    if device is None:
+        raise HTTPException(status_code=404, detail="device not found")
+    _require_action(principal, "device.lifecycle.update", _device_resource(db, device))
+    confirmed = _call_owning_hub(
+        device,
+        f"/api/v1/nodes/{quote(device.local_device_id or '', safe='')}/lifecycle",
+        {"lifecycle_state": body.lifecycle_state},
+        principal.user_id,
+    )
+    if confirmed.get("lifecycle_state") != body.lifecycle_state:
+        raise HTTPException(status_code=502, detail="Local Hub did not confirm the lifecycle change")
+    _apply_confirmed_local_device(device, confirmed)
+    db.commit()
+    return _device_view(db, device, principal, include_history=True)
+
+
+@router.put("/api/v1/devices/{device_id}/installation")
+def update_device_installation(
+    device_id: UUID,
+    body: DeviceInstallationBody,
+    principal: Principal = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    device = db.get(Device, str(device_id))
+    if device is None:
+        raise HTTPException(status_code=404, detail="device not found")
+    _require_action(principal, "device.installation.update", _device_resource(db, device))
+    payload = body.model_dump(mode="json")
+    confirmed = _call_owning_hub(
+        device,
+        f"/api/v1/nodes/{quote(device.local_device_id or '', safe='')}/installation",
+        payload,
+        principal.user_id,
+    )
+    installation = confirmed.get("installation")
+    if not isinstance(installation, dict):
+        raise HTTPException(status_code=502, detail="Local Hub did not confirm the installation")
+    for field in ("latitude", "longitude"):
+        confirmed_value = installation.get(field)
+        if not isinstance(confirmed_value, (int, float)) or isinstance(confirmed_value, bool):
+            raise HTTPException(status_code=502, detail="Local Hub did not confirm the installation")
+        if abs(float(confirmed_value) - float(payload[field])) > 1e-5:
+            raise HTTPException(status_code=502, detail="Local Hub did not confirm the installation")
+    _apply_confirmed_local_device(device, confirmed)
+    db.commit()
+    return _device_view(db, device, principal, include_history=True)
+
+
 @router.get("/api/v1/registration-requests")
 def list_registration_requests(
     principal: Principal = Depends(require_user), db: Session = Depends(get_db)
@@ -2090,8 +2272,26 @@ def list_sync_source_state(
     }
 
 
+_OPTIONAL_WINDOW_FIELDS = ("excluded_seconds", "reason", "explanation")
+
+
+def _published_window(window: dict) -> dict:
+    """Keep the original window fields. Omit new fields when they were not provided."""
+    return {
+        key: value
+        for key, value in window.items()
+        if key not in _OPTIONAL_WINDOW_FIELDS or value is not None
+    }
+
+
 def _sync_device_payload(incoming: DeviceSync) -> dict:
     payload = incoming.model_dump(mode="json")
+    windows = payload.get("availability_windows")
+    if isinstance(windows, dict):
+        payload["availability_windows"] = {
+            name: _published_window(window) if isinstance(window, dict) else window
+            for name, window in windows.items()
+        }
     for optional_field in ("display_name", "availability_windows", "management_source", "regional_hub_id"):
         if optional_field not in incoming.model_fields_set:
             payload.pop(optional_field)

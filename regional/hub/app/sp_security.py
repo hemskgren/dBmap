@@ -177,6 +177,8 @@ def policies():
         "device.member_reference.read": "Member is the direct owner or a member of the owning group",
         "device.registration.request": "Proposed owner is the member or an editable group",
         "device.metadata.update": "Member owns the device and can manage its current owner",
+        "device.lifecycle.update": "Member owns the device and can manage its current owner; Local Hub remains authoritative",
+        "device.installation.update": "Member owns the device and can manage its current owner; Local Hub remains authoritative",
         "device.ownership.update": "Member can manage the current owner and the proposed owner is self or editable group",
     }
     for action, predicate in member_actions.items():
@@ -207,7 +209,7 @@ def conditions():
 def policy_revision():
     return read_policy_revision(
         settings.opa_decision_url, settings.opa_ca_file, settings.opa_timeout_s,
-        "regional.authz", "a054f183365b2f18d9edbb589d76197391474c9746afaa8a7725796737d8ef45",
+        "regional.authz", "4991c2d7f2831129173662b1c95022aff87d28f65b612bdfb3db9a6c74a6407a",
     )
 
 

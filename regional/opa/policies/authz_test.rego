@@ -183,6 +183,23 @@ test_members_can_read_but_not_upload_or_flash_candidate_firmware if {
 	}
 }
 
+test_device_manager_can_update_lifecycle_and_installation if {
+	owned := {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"resource": {"type": "device", "owner_type": "user", "owner_id": "member-1"},
+		"context": {},
+	}
+	every action in ["device.lifecycle.update", "device.installation.update"] {
+		authz.allow with input as object.union(owned, {"action": action})
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-2", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "device.lifecycle.update",
+		"resource": {"type": "device", "owner_type": "user", "owner_id": "member-1"},
+		"context": {},
+	}
+}
+
 test_manual_registration_is_admin_only if {
 	request := {
 		"subject": {"id": "owner-one", "role": "member", "authenticated": true},

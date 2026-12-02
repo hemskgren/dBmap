@@ -2400,6 +2400,12 @@ paths:
           schema:
             type: string
             title: Node Id
+        - name: X-Dbmap-Actor
+          in: header
+          required: false
+          description: Regional user id when the caller is the Regional service. Ignored for local admin and viewer tokens.
+          schema:
+            type: string
       requestBody:
         required: true
         content:

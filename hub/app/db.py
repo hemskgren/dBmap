@@ -2,6 +2,11 @@ import logging
 from collections.abc import Generator
 from datetime import UTC, datetime
 
+from sensor_platform.device_monitor.migrate import (
+    migrate_checkpoint_diagnostics,
+    migrate_excluded_state,
+    migrate_gap_watermark,
+)
 from sqlalchemy import MetaData, create_engine, inspect, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -67,6 +72,9 @@ def init_db() -> None:
     _migrate_device_diag_pending_ota()
     _migrate_node_chip_identity()
     _migrate_observations_report_identity()
+    _migrate_device_monitor_excluded_state()
+    _migrate_device_monitor_checkpoint_diagnostics()
+    _migrate_device_monitor_gap_watermark()
     cleanup_legacy_monitor_tables(force=True)
 
 
@@ -112,6 +120,14 @@ def _migrate_management_sources() -> None:
             raise
         finally:
             connection.exec_driver_sql(f"PRAGMA foreign_keys={foreign_keys}")
+
+
+def _migrate_device_monitor_checkpoint_diagnostics() -> None:
+    migrate_checkpoint_diagnostics(engine)
+
+
+def _migrate_device_monitor_gap_watermark() -> None:
+    migrate_gap_watermark(engine)
 
 
 def _valid_monitor_checkpoint(value: object, now: datetime) -> bool:
@@ -432,6 +448,10 @@ def _migrate_regional_ownership() -> None:
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_device_ownership_regional_assignment "
             "ON device_ownership(node_id, regional_assignment_id)"
         )
+
+
+def _migrate_device_monitor_excluded_state() -> None:
+    migrate_excluded_state(engine)
 
 
 def lock_device_writes(db: Session) -> None:

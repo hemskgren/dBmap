@@ -343,7 +343,9 @@ Start with Ear A:
 ## Layout and tests
 
 ```text
-hub          Hub API, device management, Observation ingest, Device Monitor
+hub                   Hub API, device host, Observation ingest
+packages/             sp-device-monitor, sp-device-management, sp-security
+                      (loaded by the Hub process; not separate services)
 operations/            Optional infrastructure monitoring / diagnostics API
 observations/         Observations service and analysis scratch storage
 mqtt                   Mosquitto + Dynamic Security

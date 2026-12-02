@@ -2,6 +2,7 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -23,6 +24,12 @@ from app.pagination import (
 )
 
 log = logging.getLogger("hub-bootstrap.service")
+from sensor_platform.device_management import (
+    apply_administrative_lifecycle,
+    assign_installation,
+    reconcile_administrative_lifecycle,
+)
+
 from app.ids import (
     allocate_node_id,
     isoformat,
@@ -52,8 +59,10 @@ from app.models import (
 )
 from app.mqtt_security import (
     MqttSecurityError,
+    broker_lifecycle_matches,
     ensure_node_security,
     remove_node_security,
+    restore_node_security,
     set_node_security_active,
 )
 from app.ownership_service import add_initial_owner, get_current_owner
@@ -648,26 +657,43 @@ def set_node_lifecycle(
     db: Session,
     node_id: str,
     body: NodeLifecycleBody,
+    *,
+    actor: str | None = None,
 ) -> NodeView:
     lock_device_writes(db)
     node = db.get(Node, node_id.upper(), with_for_update=True)
     if node is None:
         raise KeyError(node_id)
 
-    if body.lifecycle_state == "deactivated" and settings.mqtt_enabled:
-        set_node_security_active(node.node_type, node.node_id, active=False)
-
-    node.lifecycle_state = body.lifecycle_state
-    if body.lifecycle_state == "active" and settings.mqtt_enabled:
-        try:
-            set_node_security_active(node.node_type, node.node_id, active=True)
-        except MqttSecurityError:
-            # Preserve the established partial-reactivation behavior.
-            db.commit()
-            raise
-    db.commit()
-
+    apply_administrative_lifecycle(
+        db,
+        node,
+        body.lifecycle_state,
+        actor=actor,
+        mqtt_enabled=settings.mqtt_enabled,
+        record_boundary=device_monitor.record_administrative_lifecycle,
+        set_security_active=set_node_security_active,
+        restore_security=restore_node_security,
+        security_error=MqttSecurityError,
+        now=datetime.now(UTC),
+    )
     return node_view(db, node)
+
+
+def reconcile_broker_lifecycle(db: Session) -> list[dict[str, Any]]:
+    """Make broker access match persisted lifecycle. Idempotent and read-back confirmed.
+
+    A crash after MQTT suspension and before the lifecycle commit is repaired here
+    on the next Hub start. A missing or unusable broker response is reported and
+    is not treated as a successful restore.
+    """
+    nodes = db.scalars(select(Node).order_by(Node.node_id)).all()
+    return reconcile_administrative_lifecycle(
+        nodes,
+        matches=broker_lifecycle_matches,
+        restore=restore_node_security,
+        security_error=MqttSecurityError,
+    )
 
 
 def set_hardware_revision(
@@ -694,9 +720,7 @@ def set_installation(
     if installation is None:
         installation = InstallationMetadata(node_id=node.node_id, first_completed_at=now)
         db.add(installation)
-    for field, value in body.model_dump().items():
-        setattr(installation, field, value)
-    installation.updated_at = now
+    assign_installation(installation, body.model_dump(), now=now)
     db.commit()
     return node_view(db, node)
 

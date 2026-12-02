@@ -234,6 +234,7 @@ def policies():
     for action, scope in (
         ("regional.integration.read", "regional integration"),
         ("nodes.lookup_chip", "nodes"), ("nodes.create", "nodes"),
+        ("nodes.update_lifecycle", "nodes"), ("nodes.update_installation", "nodes"),
         ("identities.import_regional", "users"),
     ):
         yield PolicyDescription(
@@ -281,7 +282,7 @@ def conditions():
 def policy_revision():
     return read_policy_revision(
         settings.opa_decision_url, settings.opa_ca_file, settings.opa_timeout_s,
-        "dbmap.authz", "83e5b9e74bdaef386009938367ad4802c8603d5e2419d93f80a4d7a5fd1a6eef",
+        "dbmap.authz", "4337ec8148cbfb85d9f15b0c5e921915aca1af08e1b567ad9b5b5ff550aac2ff",
     )
 
 

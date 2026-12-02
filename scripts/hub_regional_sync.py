@@ -235,10 +235,23 @@ def project_device(node):
     if availability not in ("available", "degraded", "unavailable"):
         availability = "unobserved"
     windows = observed.get("windows") or {}
-    summaries = {
-        name: {field: windows[name][field] for field in ("percent", "state_summary", "score_ready")}
-        for name in AVAILABILITY_WINDOWS if name in windows
-    }
+    summaries = {}
+    for name in AVAILABILITY_WINDOWS:
+        if name not in windows:
+            continue
+        summary = {
+            field: windows[name][field] for field in ("percent", "state_summary", "score_ready")
+        }
+        excluded = windows[name].get("excluded_seconds")
+        if isinstance(excluded, int) and not isinstance(excluded, bool):
+            summary["excluded_seconds"] = excluded
+        reason = windows[name].get("reason")
+        if isinstance(reason, str) and reason:
+            summary["reason"] = reason
+        explanation = windows[name].get("explanation")
+        if isinstance(explanation, str) and explanation:
+            summary["explanation"] = explanation
+        summaries[name] = summary
     installation = node.get("installation")
     return {
         "local_device_id": local_id,

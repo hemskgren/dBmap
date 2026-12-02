@@ -2239,6 +2239,10 @@
 
       function formatAvailabilityWindow(window) {
         if (!window) return 'Not reported';
+        if (window.reason === 'administratively_disabled') {
+          return 'Excluded (administratively disabled)';
+        }
+        if (window.explanation) return window.explanation;
         if (window.insufficient_data || window.percent === null || window.percent === undefined) {
           return 'Insufficient data';
         }
@@ -2247,17 +2251,21 @@
         const unavailableLabel = unavailable > 0
           ? `; unavailable ${formatDurationSeconds(unavailable)}`
           : '';
+        const excluded = Number(window.excluded_seconds) || 0;
+        const excludedLabel = excluded > 0
+          ? `; administratively disabled ${formatDurationSeconds(excluded)}`
+          : '';
         const notRunning = Number(window.not_running_seconds) || 0;
         const notRunningLabel = notRunning > 0
           ? `; hub not running ${formatDurationSeconds(notRunning)}`
           : '';
         if (window.score_ready === false) {
-          return `Incomplete (${observed} observed${unavailableLabel}${notRunningLabel})`;
+          return `Incomplete (${observed} observed${unavailableLabel}${excludedLabel}${notRunningLabel})`;
         }
         if (window.low_coverage) {
-          return `${window.percent}% of ${observed} observed${unavailableLabel}${notRunningLabel}`;
+          return `${window.percent}% of ${observed} observed${unavailableLabel}${excludedLabel}${notRunningLabel}`;
         }
-        return `${window.percent}% (eligible ${observed}${unavailableLabel}${notRunningLabel})`;
+        return `${window.percent}% (eligible ${observed}${unavailableLabel}${excludedLabel}${notRunningLabel})`;
       }
 
       function monitoringSourceLabel(source) {
@@ -2291,13 +2299,25 @@
         const healthLabel = health.score === null || health.score === undefined
           ? (health.state || 'unknown')
           : `${health.state || 'unknown'} (${health.score})`;
+        const day = windows['24h'] || {};
+        const coverage = [
+          `eligible ${formatDurationSeconds(day.eligible_seconds)}`,
+          `unobserved ${formatDurationSeconds(day.unobserved_seconds)}`,
+          `disabled ${formatDurationSeconds(day.excluded_seconds)}`,
+        ].join(', ');
         for (const [label, value] of [
+          ['Administrative lifecycle', device.lifecycle_state === 'deactivated'
+            ? 'Administratively disabled'
+            : (device.lifecycle_state || 'unknown')],
           ['Health', healthLabel],
           ['Health reason', health.reason || '—'],
-          ['Observed connectivity', availability.current_state || 'unknown'],
+          ['Observed connectivity', availability.current_state === 'excluded'
+            ? 'Not evaluated while administratively disabled'
+            : (availability.current_state || 'unknown')],
           ['Availability 24h', formatAvailabilityWindow(windows['24h'])],
           ['Availability 7d', formatAvailabilityWindow(windows['7d'])],
           ['Availability 30d', formatAvailabilityWindow(windows['30d'])],
+          ['Monitoring coverage (24h)', day.eligible_seconds == null ? 'Not reported' : coverage],
           ['Online window', `${availability.online_window_seconds || '—'}s`],
           ['Diag events retained', `${health.diag_event_count ?? 0} / ${health.diag_event_cap ?? 30}`],
         ]) addDetailField(meta, label, value);
@@ -2316,7 +2336,7 @@
         const incomplete = Object.values(windows).some((window) => window && window.score_ready === false);
         const parts = [];
         if (monitoring.eligibility === 'excluded') {
-          parts.push('This device is deactivated and excluded from further availability sampling.');
+          parts.push('This device is administratively disabled. Disabled time is neither uptime nor downtime.');
         }
         if (availability.insufficient_data || incomplete) {
           parts.push('Some availability windows lack enough confirmed observation time.');
@@ -2335,12 +2355,12 @@
           eventsList.replaceChildren(el('li', 'Loading…', 'notice'));
           try {
             const payload = await api(
-              `/api/v1/nodes/${encodeURIComponent(device.node_id)}/monitoring/events?limit=15`,
+              `/api/v1/nodes/${encodeURIComponent(device.node_id)}/monitoring/events?limit=30`,
             );
             eventsList.replaceChildren();
             const events = payload.events || [];
             if (!events.length) {
-              eventsList.append(el('li', 'No monitoring events yet.', 'notice'));
+              eventsList.append(el('li', 'No recent monitoring events. A stable device may have none.', 'notice'));
             } else {
               for (const event of events) {
                 eventsList.append(el('li', formatMonitoringEvent(event)));
@@ -3548,7 +3568,9 @@
           row.append(el('td', device.node_id), el('td', device.node_type.toUpperCase()));
           row.append(el('td', device.status, device.status));
           row.append(el('td', device.provisioning_state));
-          row.append(el('td', device.lifecycle_state));
+          row.append(el('td', device.lifecycle_state === 'deactivated'
+            ? 'deactivated · administratively disabled'
+            : device.lifecycle_state));
           row.append(el('td', sourceLabel(device.management_source)));
           row.append(el('td', deviceOwnerLabel(device)));
           row.append(el('td', device.installation
@@ -4054,7 +4076,7 @@
             }
           });
           management.append(el('summary', 'Change management source'),
-            el('p', 'Changing the source controls publication eligibility. Regional device operations are pending integration.', 'notice'),
+            el('p', 'Changing the source controls whether Regional publishes this device. Installation and lifecycle changes made in Regional are applied by the owning Local Hub.', 'notice'),
             managementForm);
           detail.append(management);
           const editor = el('details');

@@ -94,6 +94,8 @@ jobs:
       - name: Build the SP Security artifacts
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/sp-artifacts" packages/sp-security
+          uv build --wheel --out-dir "$RUNNER_TEMP/sp-monitor-artifacts" packages/sp-device-monitor
+          uv build --wheel --out-dir "$RUNNER_TEMP/sp-management-artifacts" packages/sp-device-management
           sh packages/sp-security-web/build.sh "$RUNNER_TEMP/sp-artifacts"
 
       - name: Verify the artifacts from a neutral directory
@@ -120,7 +122,10 @@ jobs:
             profile_env=$(mktemp -d "$RUNNER_TEMP/sp-hub.XXXXXX")
             uv venv --python 3.14 "$profile_env/venv"
             uv pip install --no-sources --python "$profile_env/venv/bin/python" \
-              "$RUNNER_TEMP"/sp-artifacts/*.whl "./$profile" httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
+              "$RUNNER_TEMP"/sp-artifacts/*.whl \
+              "$RUNNER_TEMP"/sp-monitor-artifacts/*.whl \
+              "$RUNNER_TEMP"/sp-management-artifacts/*.whl \
+              "./$profile" httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
             (
               cd "$profile"
               "$profile_env/venv/bin/python" -c 'import pytest, uvloop; uvloop.install(); raise SystemExit(pytest.main(["-q", "tests/test_sp_security.py"]))'
@@ -130,8 +135,12 @@ jobs:
       - name: Build both image pairs from the verified artifacts
         run: |
           artifact_context="$RUNNER_TEMP/sp-image-context"
-          mkdir -p "$artifact_context/sp-security/wheels" "$artifact_context/sp-security-web/src"
+          mkdir -p "$artifact_context/sp-security/wheels" "$artifact_context/sp-security-web/src" \
+            "$artifact_context/sp-device-monitor/wheels" \
+            "$artifact_context/sp-device-management/wheels"
           cp "$RUNNER_TEMP"/sp-artifacts/*.whl "$artifact_context/sp-security/wheels/"
+          cp "$RUNNER_TEMP"/sp-monitor-artifacts/*.whl "$artifact_context/sp-device-monitor/wheels/"
+          cp "$RUNNER_TEMP"/sp-management-artifacts/*.whl "$artifact_context/sp-device-management/wheels/"
           cp "$RUNNER_TEMP/sp-artifacts/security.js" "$artifact_context/sp-security-web/src/"
           for profile in hub regional/hub web regional/web; do
             tag="sp-security-check:${profile//\//-}"

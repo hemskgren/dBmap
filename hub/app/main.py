@@ -8,12 +8,13 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.api import Principal, require_policy, router
 from app.config import settings
-from app.db import init_db
+from app.db import SessionLocal, init_db
 from app.device_monitor import start_monitor_thread as start_device_monitor_thread
 from app.logging_config import configure_logging
 from app.mqtt_listener import start_mqtt_thread
 from app.mqtt_security import ensure_broker_security
 from app.regional_environment import start_weather_worker
+from app.service import reconcile_broker_lifecycle
 from app.sp_security import inventory, local_outbound, security
 
 
@@ -58,6 +59,11 @@ def create_app() -> FastAPI:
     if settings.mqtt_enabled:
         _validate_security_settings()
         ensure_broker_security()
+        db = SessionLocal()
+        try:
+            reconcile_broker_lifecycle(db)
+        finally:
+            db.close()
         start_mqtt_thread()
     app = FastAPI(title="dBmap hub", version="0.1.0", lifespan=_lifespan)
     app.include_router(router)

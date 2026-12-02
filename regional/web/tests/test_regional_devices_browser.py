@@ -162,7 +162,10 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
         expect(!$('#device-detail [name=admin_reference_url]'), 'Admin field hidden from member');
         expect($('#device-detail [name=member_reference_url]').value.includes('member.example'),
           'Member reference is visible');
-        expect(!$('#device-detail .actions button:not(:disabled)'), 'Local mutations are pending');
+        const deactivate = Array.from($('#device-detail').querySelectorAll('button'))
+          .find((button) => button.textContent === 'Deactivate');
+        expect(deactivate && !deactivate.disabled, 'Deactivate is sent to the owning Local Hub');
+        expect($('#device-detail').textContent.includes('owning Local Hub'), 'Local Hub remains authoritative');
         const owner = Array.from($('#device-detail').querySelectorAll('details'))
           .find((details) => details.querySelector('summary').textContent === 'Manage ownership');
         owner.open = true;

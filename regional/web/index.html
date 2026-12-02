@@ -2153,7 +2153,8 @@
           const row = body.insertRow();
           for (const value of [
             deviceTitle(device), device.node_type, device.status, device.provisioning_state,
-            device.lifecycle_state, sourceLabel(device.management_source), deviceOwnerLabel(device), deviceLocation(device),
+            device.lifecycle_state === 'deactivated' ? 'deactivated · administratively disabled' : device.lifecycle_state,
+            sourceLabel(device.management_source), deviceOwnerLabel(device), deviceLocation(device),
             device.hub_name || device.hub_id, device.health, device.availability, device.sync_state,
           ]) row.append(element('td', value));
           const show = element('button', 'Show device', 'secondary');
@@ -2288,24 +2289,36 @@
         ['Regional device ID', device.device_id], ['Local device ID', device.local_device_id],
         ['Type', device.node_type], ['Assigned owner', deviceOwnerLabel(device)],
         ['Registration', device.registration_state], ['Provisioning', device.provisioning_state],
-        ['Lifecycle', device.lifecycle_state], ['Firmware', device.firmware_version],
+        ['Administrative lifecycle', device.lifecycle_state === 'deactivated' ? 'Administratively disabled' : device.lifecycle_state],
+        ['Firmware', device.firmware_version],
         ['Management source', sourceLabel(device.management_source)], ['Regional Hub ID', device.regional_hub_id],
       ]);
       const connection = element('section');
       const hubWord = state.user?.role === 'admin' ? 'Local Hub' : 'Hub';
       connection.append(element('h3', hubWord));
       addFields(connection, [
-        [hubWord, device.hub_name || device.hub_id], ['Status', device.status],
-        ['Health', device.health], ['Availability', device.availability],
+        [hubWord, device.hub_name || device.hub_id],
+        ['Observed connectivity', device.lifecycle_state === 'deactivated'
+          ? `${device.status} · not counted while administratively disabled`
+          : device.status],
+        ['Health', device.health],
+        ['Local availability', device.availability],
         ['Synchronization', device.sync_state], ['Source revision', device.source_revision],
         ['Last seen', device.last_seen_at], ['Source updated', device.source_updated_at],
         ['Sync received', device.sync_received_at], ['Last confirmation', device.last_confirmed_at],
       ]);
+      if (device.lifecycle_state === 'deactivated') {
+        connection.append(element(
+          'p',
+          'Administratively disabled on the owning Local Hub. Connectivity, health, and availability are that Hub’s confirmed monitoring results. Disabled time is neither uptime nor downtime.',
+          'notice',
+        ));
+      }
       const windows = Object.entries(device.availability_windows || {});
       if (windows.length) {
         addFields(connection, windows.map(([window, summary]) => [
           `Availability · ${window}`,
-          summary.score_ready && summary.percent != null ? `${summary.percent}%` : 'Insufficient coverage',
+          formatRegionalAvailability(summary),
         ]));
       }
       const installation = element('section');
@@ -2318,16 +2331,7 @@
         ['Orientation (°)', device.installation?.orientation_deg],
       ]);
       if (device.can_manage) {
-        const actions = element('div', undefined, 'actions');
-        for (const label of [
-          deviceLocation(device) === '—' ? 'Complete installation' : 'Edit installation',
-          device.lifecycle_state === 'deactivated' ? 'Activate' : 'Deactivate',
-        ]) {
-          const button = element('button', label, 'secondary');
-          button.disabled = true;
-          actions.append(button);
-        }
-        installation.append(actions, element('p', 'Regional installation and lifecycle controls are pending Local Hub integration.', 'notice'));
+        installation.append(renderRegionalInstallation(device));
       }
       const metadata = element('section');
       metadata.append(element('h3', 'Device metadata'));
@@ -2389,6 +2393,106 @@
         });
         panel.append(editor);
       }
+    }
+
+    function formatRegionalAvailability(summary) {
+      if (!summary) return 'Not reported by Local Hub';
+      const disabled = Number(summary.excluded_seconds) || 0;
+      if (summary.score_ready && summary.percent != null) {
+        return disabled > 0 ? `${summary.percent}% (disabled time excluded)` : `${summary.percent}%`;
+      }
+      if (summary.explanation) return summary.explanation;
+      if (summary.percent == null && disabled > 0) return 'Excluded (administratively disabled)';
+      return 'Insufficient coverage';
+    }
+
+    function renderRegionalInstallation(device) {
+      const section = element('div');
+      const fields = [
+        ['latitude', 'Latitude', 'number', 'any'],
+        ['longitude', 'Longitude', 'number', 'any'],
+        ['floor', 'Floor', 'number', '1'],
+        ['height_m', 'Height (m)', 'number', '0.1'],
+        ['height_accuracy_m', 'Height accuracy (m)', 'number', '0.1'],
+        ['mount_type', 'Mount type', 'text'],
+        ['environment', 'Environment', 'text'],
+        ['orientation_deg', 'Orientation (°)', 'number', '0.1'],
+      ];
+      const form = element('form');
+      for (const [name, label, type, step] of fields) {
+        const wrapper = element('label', label);
+        const input = element('input');
+        input.name = name;
+        input.type = type;
+        if (step) input.step = step;
+        if (name === 'latitude') { input.min = '-90'; input.max = '90'; input.required = true; }
+        if (name === 'longitude') { input.min = '-180'; input.max = '180'; input.required = true; }
+        if (name === 'height_m' || name === 'height_accuracy_m') input.min = '0';
+        if (name === 'orientation_deg') { input.min = '0'; input.max = '359.999999'; }
+        const current = device.installation?.[name];
+        input.value = current == null ? '' : String(current);
+        wrapper.append(input);
+        form.append(wrapper);
+      }
+      const save = element('button', deviceLocation(device) === '—' ? 'Complete installation' : 'Save installation');
+      save.type = 'submit';
+      const output = element('output');
+      output.setAttribute('aria-live', 'polite');
+      form.append(save, output);
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const values = {};
+        for (const [name, , type] of fields) {
+          const raw = form.elements.namedItem(name).value.trim();
+          values[name] = raw === '' ? null : (type === 'number' ? Number(raw) : raw);
+        }
+        save.disabled = true;
+        output.classList.remove('error');
+        output.textContent = '';
+        try {
+          const updated = await api(`/api/v1/devices/${encodeURIComponent(device.device_id)}/installation`, {
+            method: 'PUT', body: JSON.stringify(values),
+          });
+          const panel = $('#device-detail');
+          renderDeviceDetail(panel, updated);
+          panel.prepend(element('p', 'Installation saved on the owning Local Hub.', 'notice'));
+          await loadDevices();
+        } catch (error) {
+          showError(output, error);
+          save.disabled = false;
+        }
+      });
+      const lifecycle = element('div', undefined, 'actions');
+      const active = device.lifecycle_state === 'active';
+      const toggle = element('button', active ? 'Deactivate' : 'Reactivate', active ? 'danger' : 'secondary');
+      toggle.type = 'button';
+      const lifecycleStatus = element('output');
+      lifecycleStatus.setAttribute('aria-live', 'polite');
+      toggle.addEventListener('click', async () => {
+        toggle.disabled = true;
+        lifecycleStatus.classList.remove('error');
+        lifecycleStatus.textContent = '';
+        try {
+          const updated = await api(`/api/v1/devices/${encodeURIComponent(device.device_id)}/lifecycle`, {
+            method: 'PUT',
+            body: JSON.stringify({lifecycle_state: active ? 'deactivated' : 'active'}),
+          });
+          const panel = $('#device-detail');
+          renderDeviceDetail(panel, updated);
+          panel.prepend(element('p', 'Lifecycle updated on the owning Local Hub.', 'notice'));
+          await loadDevices();
+        } catch (error) {
+          showError(lifecycleStatus, error);
+          toggle.disabled = false;
+        }
+      });
+      lifecycle.append(toggle, lifecycleStatus);
+      section.append(
+        form,
+        lifecycle,
+        element('p', 'The owning Local Hub applies installation and lifecycle changes. This page shows that Hub’s confirmed result.', 'notice'),
+      );
+      return section;
     }
 
     async function saveDeviceMetadata(deviceId, fields, output, button) {

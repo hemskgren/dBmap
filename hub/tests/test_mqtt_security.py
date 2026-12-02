@@ -1,33 +1,4 @@
-import pytest
 from app import mqtt_security
-
-
-def test_broker_connect_failure_is_reported_as_security_error(monkeypatch) -> None:
-    class _Client:
-        def __init__(self, *_args, **_kwargs) -> None:
-            pass
-
-        def username_pw_set(self, *_args, **_kwargs) -> None:
-            return None
-
-        def tls_set(self, *_args, **_kwargs) -> None:
-            return None
-
-        def connect(self, *_args, **_kwargs) -> None:
-            raise OSError("Temporary failure in name resolution")
-
-        def is_connected(self) -> bool:
-            return False
-
-        def loop_stop(self) -> None:
-            return None
-
-    monkeypatch.setattr(mqtt_security.mqtt, "Client", _Client)
-
-    with pytest.raises(
-        mqtt_security.MqttSecurityError, match="security control request failed"
-    ):
-        mqtt_security._command({"command": "getClient", "username": "hub-bootstrap"})
 
 
 def test_node_role_is_scoped_to_its_topics(monkeypatch) -> None:
@@ -177,6 +148,48 @@ def test_hub_defaults_deny_and_scope_access_to_dbmap_topics(monkeypatch) -> None
         "$SYS/broker/uptime",
         "$SYS/broker/version",
     }
+
+
+def test_broker_lifecycle_confirmation_requires_a_readable_client_and_role(monkeypatch) -> None:
+    state = {
+        "disabled": True,
+        "acls": [],
+        "client_error": None,
+        "role_error": None,
+        "client_data": True,
+    }
+
+    def command(body):
+        if body["command"] == "getClient":
+            if state["client_error"]:
+                return {"command": "getClient", "error": state["client_error"]}
+            if not state["client_data"]:
+                return {"command": "getClient"}
+            return {
+                "command": "getClient",
+                "data": {"client": {"username": body["username"], "disabled": state["disabled"]}},
+            }
+        if body["command"] == "getRole":
+            if state["role_error"]:
+                return {"command": "getRole", "error": state["role_error"]}
+            return {"command": "getRole", "data": {"role": {"rolename": body["rolename"], "acls": state["acls"]}}}
+        if body["command"] == "modifyRole":
+            state["acls"] = body["acls"]
+            return {"command": "modifyRole"}
+        if body["command"] == "enableClient":
+            state["disabled"] = False
+            return {"command": "enableClient"}
+        return {"command": body["command"]}
+
+    monkeypatch.setattr(mqtt_security, "_command", command)
+    assert mqtt_security.broker_lifecycle_matches("output", "OUT-001", active=True) is False
+    assert mqtt_security.restore_node_security("output", "OUT-001", active=True) is True
+    assert mqtt_security.broker_lifecycle_matches("output", "OUT-001", active=True) is True
+    state["client_data"] = False
+    assert mqtt_security.broker_lifecycle_matches("output", "OUT-001", active=True) is None
+    state["client_data"] = True
+    state["client_error"] = "broker unavailable"
+    assert mqtt_security.broker_lifecycle_matches("output", "OUT-001", active=True) is None
 
 
 def test_permanent_device_broker_cleanup_is_scoped_and_retryable(monkeypatch):

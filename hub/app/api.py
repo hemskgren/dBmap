@@ -1,4 +1,5 @@
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,6 +18,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, Response
 from pydantic import AwareDatetime
+from sensor_platform.device_management import LifecycleBrokerCompensationError
 from sensor_platform.security.instrumentation import note_audit, note_principal
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
@@ -100,6 +102,18 @@ MAX_METADATA_BYTES = firmware_catalog.MAX_METADATA_BYTES
 class Principal:
     subject_id: str
     role: str
+
+
+_ACTOR_ID = re.compile(r"^[A-Za-z0-9_.:@-]{1,64}$")
+
+
+def _lifecycle_actor(principal: Principal, originating_actor: str | None) -> str:
+    """Keep the Local principal, and the Regional user when that call is proxied."""
+    if principal.subject_id != "regional-service":
+        return principal.subject_id
+    if originating_actor and _ACTOR_ID.fullmatch(originating_actor):
+        return f"regional-service:{originating_actor}"
+    return "regional-service"
 
 
 @router.get("/health")
@@ -1404,7 +1418,7 @@ def delete_node(node_id: str, db: Session = Depends(get_db)) -> Response:
 )
 def get_node_monitoring_events(
     node_id: str,
-    limit: int = Query(default=15, ge=1, le=50),
+    limit: int = Query(default=30, ge=1, le=50),
     db: Session = Depends(get_db),
 ) -> dict:
     """Newest Hub-observed device monitoring events for one node."""
@@ -1518,17 +1532,25 @@ def put_node_management_source(
 @router.put(
     "/api/v1/nodes/{node_id}/lifecycle",
     response_model=NodeView,
-    dependencies=[Depends(require_policy("nodes.update_lifecycle", "nodes"))],
 )
 def put_node_lifecycle(
     node_id: str,
     body: NodeLifecycleBody,
+    principal: Principal = Depends(require_policy("nodes.update_lifecycle", "nodes")),
+    originating_actor: str | None = Header(default=None, alias="X-Dbmap-Actor"),
     db: Session = Depends(get_db),
 ) -> NodeView:
     try:
-        return service.set_node_lifecycle(db, node_id, body)
+        return service.set_node_lifecycle(
+            db,
+            node_id,
+            body,
+            actor=_lifecycle_actor(principal, originating_actor),
+        )
     except KeyError:
         raise HTTPException(status_code=404, detail="unknown node") from None
+    except LifecycleBrokerCompensationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except MqttSecurityError as exc:
         if body.lifecycle_state == "active":
             detail = (

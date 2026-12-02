@@ -335,6 +335,29 @@ test_only_authenticated_admin_can_delete_local_device if {
 	}
 }
 
+test_regional_service_can_update_lifecycle_and_installation if {
+	every action in ["nodes.update_lifecycle", "nodes.update_installation"] {
+		authz.allow with input as {
+			"subject": {"id": "regional-service", "role": "regional_service", "authenticated": true},
+			"action": action,
+			"resource": {"type": "nodes", "id": "EAR-001"},
+			"context": {},
+		}
+	}
+	not authz.allow with input as {
+		"subject": {"id": "regional-service", "role": "regional_service", "authenticated": true},
+		"action": "nodes.delete",
+		"resource": {"type": "nodes", "id": "EAR-001"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
+		"action": "nodes.update_lifecycle",
+		"resource": {"type": "nodes", "id": "EAR-001"},
+		"context": {},
+	}
+}
+
 test_regional_ownership_import_is_local_admin_only if {
 	request := {
 		"subject": {"id": "local-admin", "role": "admin", "authenticated": true},
