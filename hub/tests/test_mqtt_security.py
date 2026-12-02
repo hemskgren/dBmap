@@ -1,4 +1,3 @@
-import pytest
 from app import mqtt_security
 
 
