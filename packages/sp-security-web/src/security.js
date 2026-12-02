@@ -1,7 +1,8 @@
 // Sensor Platform Security view integration.
 const TIME_FIELDS = new Set([
   'last_flush', 'created_at', 'rotated_at', 'expires_at', 'rotation_due_at',
-  'last_success', 'first_seen', 'last_seen', 'last_used', 'occurred_at', 'last_observed_source_ip_at',
+  'last_success', 'first_seen', 'last_seen', 'last_used', 'occurred_at', 'established_at',
+  'last_observed_source_ip_at',
   'collection_started_at',
 ]);
 const TONE_FIELDS = new Set([
@@ -31,6 +32,7 @@ const LABELS = {
   role_id: 'Role ID',
   created_at: 'Created',
   created_by: 'Created by',
+  established_at: 'Established',
   rotated_at: 'Rotated',
   expires_at: 'Expires',
   rotation_due_at: 'Rotation due',
@@ -308,7 +310,7 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
       const groups = add(content, 'div', undefined, 'sp-security-groups');
       for (const [title, fields] of [
         ['Credential', ['purpose', 'method', 'direction', 'status']],
-        ['Lifecycle', ['created_at', 'created_by', 'rotated_at', 'expires_at', 'rotation_due_at']],
+        ['Lifecycle', ['created_at', 'created_by', 'established_at', 'rotated_at', 'expires_at', 'rotation_due_at']],
         ['Usage', [
           'last_success', 'tracking', 'usage_state', 'source_attribution',
           'last_observed_source_ip', 'last_observed_source_ip_at',

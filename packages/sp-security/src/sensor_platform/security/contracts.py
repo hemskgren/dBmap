@@ -32,6 +32,7 @@ class Credential(BaseModel):
     status: str
     created_at: datetime | None = None
     created_by: str | None = None
+    established_at: datetime | None = None
     rotated_at: datetime | None = None
     expires_at: datetime | None = None
     rotation_due_at: datetime | None = None
@@ -41,7 +42,7 @@ class Credential(BaseModel):
     binding_state: Literal["established", "initialized", "mismatch", "unavailable"] | None = None
     correlation: Literal["unverified"] | None = None
 
-    @field_validator("created_at", "rotated_at", "expires_at", "rotation_due_at")
+    @field_validator("created_at", "established_at", "rotated_at", "expires_at", "rotation_due_at")
     @classmethod
     def normalize_time(cls, value: datetime | None) -> datetime | None:
         if value is None:

@@ -383,6 +383,34 @@ class AuditStore:
                 found[event.credential_id] = event
             return found
 
+    def credential_lifecycle(self) -> dict[str, tuple[AuditEvent | None, AuditEvent | None]]:
+        """Return the persisted creation and the latest rotation for each credential.
+
+        A rotation event is not used as the creation time. A credential with only
+        a rotation event has an unknown creation time.
+        """
+        with self.engine.connect() as db:
+            events = db.execute(text("""
+                SELECT * FROM sp_security_audit
+                WHERE (
+                    kind IN ('credential_created', 'credential_rotated')
+                    OR reason IN ('credential_created', 'credential_rotated')
+                ) AND credential_id IS NOT NULL
+                ORDER BY occurred_at, id
+            """))
+            grouped: dict[str, tuple[AuditEvent | None, AuditEvent | None]] = {}
+            for row in events.mappings():
+                event = self._event(row)
+                if event.credential_id is None:
+                    continue
+                created, rotated = grouped.get(event.credential_id, (None, None))
+                if event.kind == "credential_rotated" or event.reason == "credential_rotated":
+                    rotated = event
+                elif event.kind == "credential_created" or event.reason == "credential_created":
+                    created = created or event
+                grouped[event.credential_id] = (created, rotated)
+            return grouped
+
     def recent(self, limit: int) -> list[AuditEvent]:
         return list(self.iter_recent(max(0, min(limit, 500))))
 

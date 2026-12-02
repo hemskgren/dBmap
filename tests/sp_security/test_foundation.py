@@ -187,6 +187,44 @@ def test_rotation_and_rollback_keep_separate_usage(tmp_path, monkeypatch):
     assert store.get_generation("local.admin", 2, "epoch-2")["last_success"] is not None
 
 
+def test_established_at_follows_the_generation_and_not_creation(tmp_path, monkeypatch):
+    host, path, _secret = host_for(tmp_path, "hub", "synthetic-administrator")
+    activate(monkeypatch, path, "hub", "synthetic-administrator")
+    with host.run():
+        view = host.configured_view(host.configured_credentials()[0])
+        assert view.binding_state == "initialized"
+        assert view.created_at is None
+        assert view.rotated_at is None
+        assert view.established_at is not None
+        first = view.established_at
+    restarted = SecurityHost(host.engine)
+    with restarted.run():
+        view = restarted.configured_view(restarted.configured_credentials()[0])
+        assert view.binding_state == "established"
+        assert view.established_at == first
+        assert view.created_at is None
+    monkeypatch.setenv("DBMAP_ADMIN_TOKEN", "replacement-secret")
+    mismatched = SecurityHost(host.engine)
+    with mismatched.run():
+        view = mismatched.configured_view(mismatched.configured_credentials()[0])
+        assert view.binding_state == "mismatch"
+        assert view.established_at is None
+        assert view.created_at is None
+    loaded = json.loads(path.read_text())
+    loaded["credentials"][0]["generation"] = 2
+    loaded["credentials"][0]["epoch"] = "epoch-2"
+    path.write_text(json.dumps(loaded))
+    monkeypatch.setenv("DBMAP_ADMIN_TOKEN", "generation-two")
+    rotated = SecurityHost(host.engine)
+    with rotated.run():
+        view = rotated.configured_view(rotated.configured_credentials()[0])
+        assert view.binding_state == "initialized"
+        assert view.established_at is not None
+        assert view.established_at != first
+        assert view.created_at is None
+        assert view.rotated_at is None
+
+
 def test_database_replacement_initializes_without_claiming_history(tmp_path, monkeypatch):
     host, path, _secret = host_for(tmp_path, "hub", "synthetic-administrator")
     activate(monkeypatch, path, "hub", "synthetic-administrator")
