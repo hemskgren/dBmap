@@ -1,7 +1,9 @@
 """Shared read-only routes for an explicitly authorized host."""
 
 from collections.abc import Callable, Iterable
+from time import monotonic
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
@@ -114,9 +116,60 @@ def security_router(
         ("role-bindings", inventory.bindings),
         ("policies", inventory.policies),
         ("access-conditions", inventory.conditions),
-        ("audit", audit.iter_recent),
         ("telemetry", telemetry or (lambda: ())),
     ):
         register_list(name, rows)
+
+    @router.get("/audit", name="security_audit")
+    def audit_page(
+        page: Annotated[int, Query(ge=1)] = 1,
+        page_size: Annotated[int, Query(ge=1, le=500)] = 50,
+        order: Literal["newest", "oldest"] = "newest",
+        snapshot_id: Annotated[str | None, Query(max_length=36)] = None,
+        kind: Annotated[str | None, Query(max_length=32)] = None,
+        outcome: Annotated[str | None, Query(max_length=32)] = None,
+        protocol: Annotated[str | None, Query(max_length=16)] = None,
+        operation: Annotated[str | None, Query(max_length=64)] = None,
+        reason: Annotated[str | None, Query(max_length=64)] = None,
+        source_state: Annotated[str | None, Query(max_length=32)] = None,
+        context: Annotated[str | None, Query(max_length=16)] = None,
+        service_id: Annotated[str | None, Query(max_length=128)] = None,
+    ) -> dict:
+        filters = {
+            "kind": kind, "outcome": outcome, "protocol": protocol,
+            "operation": operation, "reason": reason, "source_state": source_state,
+            "context": context, "service_id": service_id,
+        }
+        scope = ("audit", page_size, order, tuple(sorted(filters.items())))
+        now = monotonic()
+        if snapshot_id:
+            with snapshots.lock:
+                entry = snapshots.entries.get(snapshot_id)
+            if entry is None or entry[0] != scope or entry[1] < now:
+                raise HTTPException(409, "Security snapshot expired or mismatched; restart at page 1")
+            identifiers = entry[2]
+        else:
+            if page != 1:
+                raise HTTPException(422, "snapshot_id is required after page 1")
+            try:
+                identifiers = audit.matching_ids(filters, order)
+            except ValueError as exc:
+                raise HTTPException(422, "unsupported audit filter") from exc
+            snapshot_id = str(uuid4()) if identifiers else None
+            if snapshot_id:
+                with snapshots.lock:
+                    while len(snapshots.entries) >= 4:
+                        snapshots.entries.popitem(last=False)
+                    snapshots.entries[snapshot_id] = (scope, now + 120, identifiers)
+        total = len(identifiers)
+        offset = (page - 1) * page_size
+        return {
+            "items": audit.fetch(identifiers[offset:offset + page_size]),
+            "pagination": {
+                "page": page, "page_size": page_size, "order": order,
+                "snapshot_id": snapshot_id, "total_count": total,
+                "total_pages": (total + page_size - 1) // page_size if page_size else 0,
+            },
+        }
 
     return router

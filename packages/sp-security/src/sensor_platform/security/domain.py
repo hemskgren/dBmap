@@ -40,6 +40,8 @@ class DomainCollector(UsageCollector):
         self.socket_path = str(database.parent / f".sp-{stem}.sock")
         self.status_path = database.parent / f".sp-{stem}.status"
         self.relay: Queue[Packet] = Queue(maxsize=self.queue.maxsize)
+        self.denial_relay: Queue[Packet] = Queue(maxsize=self.denial.maxsize)
+        self.protected_relay: Queue[Packet] = Queue(maxsize=self.protected.maxsize)
         self.relay_stop = Event()
         self.relay_thread: Thread | None = None
         self.is_owner = False
@@ -54,9 +56,24 @@ class DomainCollector(UsageCollector):
             if count:
                 self.loss_observed = True
 
+    def flush_ready(self) -> None:
+        if self.is_owner:
+            while True:
+                event = self._next_relay_event()
+                if event is None:
+                    break
+                UsageCollector.submit(self, event)
+        UsageCollector.flush_ready(self)
+
     def submit(self, event: Packet) -> None:
+        if isinstance(event, Failure):
+            target = self.denial_relay
+        elif isinstance(event, (AuditEvent, PolicyGap)):
+            target = self.protected_relay
+        else:
+            target = self.relay
         try:
-            self.relay.put_nowait(event)
+            target.put_nowait(event)
         except Full:
             self._drop()
 
@@ -75,9 +92,16 @@ class DomainCollector(UsageCollector):
         if isinstance(event, AuditEvent):
             value = ["audit", event.model_dump(mode="json")]
         elif isinstance(event, Failure):
-            value = ["failure", asdict(event)]
+            payload = asdict(event)
+            if event.occurred_at is not None:
+                payload["occurred_at"] = event.occurred_at.isoformat()
+            value = ["failure", payload]
         elif isinstance(event, PolicyGap):
-            value = ["policy", {}]
+            value = ["policy", {
+                "occurred_at": event.occurred_at.isoformat() if event.occurred_at else None,
+                "principal_id": event.principal_id,
+                "credential_id": event.credential_id,
+            }]
         else:
             value = ["use", asdict(event)]
         data = json.dumps(value, separators=(",", ":")).encode()
@@ -115,10 +139,27 @@ class DomainCollector(UsageCollector):
                         )
                     else:
                         continue
-                elif kind == "failure" and fields["status"] in {401, 403}:
-                    event = Failure(fields["status"])
-                elif kind == "policy" and fields == {}:
-                    event = PolicyGap()
+                elif kind == "failure" and fields.get("status") in {401, 403}:
+                    when = fields.get("occurred_at")
+                    denied = fields["status"] == 403
+                    event = Failure(
+                        fields["status"],
+                        datetime.fromisoformat(when) if isinstance(when, str) else None,
+                        fields.get("protocol") or "https",
+                        fields.get("mechanism"),
+                        fields.get("operation") or "operation.other",
+                        fields.get("reason"),
+                        fields.get("source"),
+                        fields.get("principal_id") if denied else None,
+                        fields.get("credential_id") if denied else None,
+                        fields.get("service_id"),
+                    )
+                elif kind == "policy" and isinstance(fields, dict):
+                    when = fields.get("occurred_at")
+                    event = PolicyGap(
+                        datetime.fromisoformat(when) if isinstance(when, str) else None,
+                        fields.get("principal_id"), fields.get("credential_id"),
+                    )
                 elif kind == "audit":
                     event = AuditEvent.model_validate(fields)
                 else:
@@ -182,20 +223,32 @@ class DomainCollector(UsageCollector):
             log.warning("SP Security collector relay unavailable")
         finally:
             self.is_owner = False
-            self._drop(self.relay.qsize() + int(pending is not None))
-            while True:
-                try:
-                    self.relay.get_nowait()
-                except Empty:
-                    break
+            self._drop(
+                self.relay.qsize() + self.denial_relay.qsize()
+                + self.protected_relay.qsize() + int(pending is not None)
+            )
+            for target in (self.protected_relay, self.relay, self.denial_relay):
+                while True:
+                    try:
+                        target.get_nowait()
+                    except Empty:
+                        break
+
+    def _next_relay_event(self) -> Packet | None:
+        for target in (self.protected_relay, self.relay, self.denial_relay):
+            try:
+                return target.get_nowait()
+            except Empty:
+                continue
+        return None
 
     def _forward(self, sender, receiver, pending, *, stopping=False):
         for _ in range(128 if not stopping else self.relay.maxsize + 1):
             if pending is None:
-                try:
-                    pending = (self.relay.get_nowait(), time.monotonic() + _RELAY_TIMEOUT)
-                except Empty:
+                pending_event = self._next_relay_event()
+                if pending_event is None:
                     return None
+                pending = (pending_event, time.monotonic() + _RELAY_TIMEOUT)
             event, deadline = pending
             if receiver is not None:
                 super().submit(event)

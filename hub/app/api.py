@@ -17,6 +17,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, Response
 from pydantic import AwareDatetime
+from sensor_platform.security.instrumentation import note_audit, note_principal
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -119,6 +120,11 @@ def _authenticate(authorization: str | None) -> Principal:
                 return Principal(subject_id="local-admin", role="admin")
             if settings.viewer_token and timing_safe_eq(token, settings.viewer_token):
                 return Principal(subject_id="local-viewer", role="viewer")
+            note_audit(operation="hub.api", reason="credential_unrecognized", mechanism="bearer")
+            raise HTTPException(status_code=401, detail="valid local access token required")
+        note_audit(operation="hub.api", reason="credential_missing", mechanism="bearer")
+    else:
+        note_audit(operation="hub.api", reason="credential_missing", mechanism="bearer")
     raise HTTPException(status_code=401, detail="valid local access token required")
 
 
@@ -129,6 +135,8 @@ def require_policy(action: str, resource_type: str):
         db: Session = Depends(get_db),
     ) -> Principal:
         principal = _authenticate(authorization)
+        note_principal(principal.subject_id)
+        track_configured(principal.subject_id)
         resource = {"type": resource_type}
         resource_id = request.path_params.get("node_id") or request.path_params.get(
             "user_id"
@@ -156,8 +164,8 @@ def require_policy(action: str, resource_type: str):
             security.note_policy_unavailable()
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         if not allowed:
+            note_audit(operation="hub.api", reason="not_authorized", mechanism="bearer")
             raise HTTPException(status_code=403, detail="access denied by policy")
-        track_configured(principal.subject_id)
         return principal
 
     return dependency
@@ -1661,11 +1669,13 @@ def list_observations(
     )
 
 
-def _device_api_token(authorization: str | None) -> str:
+def _device_api_token(authorization: str | None, operation: str) -> str:
     if authorization is None or not authorization.lower().startswith("bearer "):
+        note_audit(operation=operation, reason="credential_missing", mechanism="bearer")
         raise HTTPException(status_code=401, detail="device API token required")
     token = authorization[7:].strip()
     if not token:
+        note_audit(operation=operation, reason="credential_missing", mechanism="bearer")
         raise HTTPException(status_code=401, detail="device API token required")
     return token
 
@@ -1677,13 +1687,17 @@ def get_device_desired_firmware(
     db: Session = Depends(get_db),
 ) -> DeviceDesiredFirmware:
     """Device-scoped read. Identity comes from the device API token, not a path id or OPA role."""
-    token = _device_api_token(authorization)
+    operation = "device.desired_firmware.read"
+    token = _device_api_token(authorization, operation)
     try:
         node = service.node_for_device_api_token(db, token)
         track("device", token_hash(token))
     except service.DeviceAuthError as exc:
+        note_audit(operation=operation, reason="credential_unrecognized", mechanism="bearer")
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except service.DeviceForbidden as exc:
+        note_principal(getattr(exc, "node_id", None))
+        note_audit(operation=operation, reason="not_authorized", mechanism="bearer")
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     response.headers["Cache-Control"] = "no-store"
     return service.device_desired_firmware(db, node)
@@ -1695,13 +1709,17 @@ def get_device_ota_image(
     db: Session = Depends(get_db),
 ) -> Response:
     """Serve the Desired app binary (esp-output.bin or esp-ear.bin) for this node only."""
-    token = _device_api_token(authorization)
+    operation = "device.ota_image.read"
+    token = _device_api_token(authorization, operation)
     try:
         node = service.node_for_device_api_token(db, token)
         track("device", token_hash(token))
     except service.DeviceAuthError as exc:
+        note_audit(operation=operation, reason="credential_unrecognized", mechanism="bearer")
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except service.DeviceForbidden as exc:
+        note_principal(getattr(exc, "node_id", None))
+        note_audit(operation=operation, reason="not_authorized", mechanism="bearer")
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
     desired = db.get(DesiredState, node.node_id)

@@ -5,6 +5,7 @@ import hmac
 import logging
 import os
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from secrets import token_bytes
 from uuid import UUID
 
@@ -160,7 +161,11 @@ class SecurityHost:
         return True
 
     def note_policy_unavailable(self) -> None:
-        self.collector.submit(PolicyGap())
+        from .instrumentation import _active
+        attribution = _active.get()
+        principal = attribution.principal_id if attribution is not None else None
+        credential = attribution.credential_id if attribution is not None else None
+        self.collector.submit(PolicyGap(datetime.now(UTC), principal, credential))
 
     def bootstrap_principal_ids(self) -> dict[str, str]:
         self.refresh()
@@ -237,6 +242,7 @@ class SecurityHost:
 
     def mount(self, app, inventory, authorize):
         self.refresh()
+        self.collector.service_id = self.public_identity().get("service_id")
         peers = frozenset(
             canonical_address(value.strip())
             for value in os.getenv("SP_SECURITY_TRUSTED_PROXY_IPS", "").split(",")

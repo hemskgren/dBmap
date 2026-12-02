@@ -2,6 +2,7 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
+from sensor_platform.security.instrumentation import note_audit
 from sensor_platform.security.source import CaptureOriginalPeer
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
@@ -13,6 +14,7 @@ from app.sp_security import inventory, security
 
 def require_security_admin(principal: Principal = Depends(require_user)) -> None:
     if principal.role != "admin":
+        note_audit(operation="regional.api", reason="not_authorized", mechanism="session")
         raise HTTPException(403, "administrator required")
     _require_action(principal, "security.read", {"type": "security"})
 

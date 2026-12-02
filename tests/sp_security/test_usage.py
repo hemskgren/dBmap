@@ -94,7 +94,9 @@ def test_concurrent_queue_is_bounded_and_flushes_on_stop(tmp_path):
 def test_audit_age_and_count_limits(tmp_path):
     from sensor_platform.security.audit import AuditEvent, AuditStore
 
-    store = AuditStore(create_engine(f"sqlite:///{tmp_path / 'audit.db'}"), cap=2)
+    store = AuditStore(
+        create_engine(f"sqlite:///{tmp_path / 'audit.db'}"), denial_cap=1, protected_cap=2,
+    )
     store.migrate()
     now = datetime(2026, 1, 1, tzinfo=UTC)
     store.append(tuple(
@@ -225,4 +227,7 @@ def test_audit_retry_is_idempotent(tmp_path):
     event = AuditEvent(occurred_at=now, kind="authentication", outcome="denied", count=7)
     store.append((event,), now, "batch")
     store.append((event,), now, "batch")
-    assert store.recent(10) == [event]
+    stored = store.recent(10)
+    assert len(stored) == 1
+    assert stored[0].count == 7
+    assert stored[0].kind == "authentication"

@@ -2,6 +2,7 @@
 
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -15,9 +16,33 @@ class Attribution:
     credential_id: str | None = None
     generation: int | None = None
     epoch: str | None = None
+    principal_id: str | None = None
+    operation: str | None = None
+    reason: str | None = None
+    mechanism: str | None = None
 
 
 _active: ContextVar[Attribution | None] = ContextVar("sp_security_attribution", default=None)
+
+
+def note_audit(*, operation: str, reason: str, mechanism: str | None = None) -> None:
+    """Record the closed operation and reason for the denial this request may return."""
+    attribution = _active.get()
+    if attribution is None:
+        return
+    attribution.operation = operation
+    attribution.reason = reason
+    attribution.mechanism = mechanism
+
+
+def note_principal(principal_id: str | None, credential_id: str | None = None) -> None:
+    """Attach identity only after authentication has established it."""
+    attribution = _active.get()
+    if attribution is None or not principal_id:
+        return
+    attribution.principal_id = principal_id
+    if credential_id:
+        attribution.credential_id = credential_id
 
 
 def authorize_current(
@@ -83,7 +108,15 @@ class TrackUsage:
                 and not counted
                 and status in {401, 403}
             ):
-                self.collector.submit(Failure(status))
+                denied = status == 403
+                self.collector.submit(Failure(
+                    status, datetime.now(UTC), "https", attribution.mechanism,
+                    attribution.operation or "operation.other", attribution.reason,
+                    address,
+                    attribution.principal_id if denied else None,
+                    attribution.credential_id if denied else None,
+                    getattr(self.collector, "service_id", None),
+                ))
                 counted = True
 
         context = _active.set(attribution)

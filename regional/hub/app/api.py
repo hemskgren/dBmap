@@ -32,6 +32,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from sensor_platform.security.instrumentation import note_audit, note_principal
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -323,11 +324,14 @@ def require_user(
     db: Session = Depends(get_db),
 ) -> Principal:
     if not authorization or not authorization.lower().startswith("bearer "):
+        note_audit(operation="session.access", reason="credential_missing", mechanism="session")
         raise HTTPException(status_code=401, detail="Regional access token required")
     token = authorization[7:].strip()
     user = resolve_session(db, token)
     if user is None:
+        note_audit(operation="session.access", reason="credential_unrecognized", mechanism="session")
         raise HTTPException(status_code=401, detail="invalid or expired Regional session")
+    note_principal(user.user_id)
     track("session", token_digest(token))
     return Principal(
         user_id=user.user_id,
@@ -389,6 +393,7 @@ def _require_action(
     context: dict | None = None,
 ) -> None:
     if not _policy_decision(principal, action, resource, context):
+        note_audit(operation="regional.api", reason="not_authorized", mechanism="session")
         raise HTTPException(status_code=403, detail="access denied by policy")
 
 
@@ -723,6 +728,7 @@ def verify_local_hub_connection(
 
 def _require_hub(auth: str | None, hub_id: str, db: Session) -> LocalHub:
     if not auth or not auth.lower().startswith("bearer "):
+        note_audit(operation="peer.access", reason="credential_missing", mechanism="bearer")
         raise HTTPException(status_code=401, detail="Local Hub credential required")
     hub = db.get(LocalHub, hub_id)
     token_hash = hashlib.sha256(auth[7:].strip().encode()).hexdigest()
@@ -731,7 +737,9 @@ def _require_hub(auth: str | None, hub_id: str, db: Session) -> LocalHub:
         or hub.status != "active"
         or not hmac.compare_digest(token_hash, hub.api_token_hash)
     ):
+        note_audit(operation="peer.access", reason="credential_unrecognized", mechanism="bearer")
         raise HTTPException(status_code=401, detail="invalid or revoked Local Hub credential")
+    note_principal(hub.hub_id)
     track_enrollment(hub)
     return hub
 
@@ -745,6 +753,7 @@ def health() -> dict:
 def login(body: LoginBody, db: Session = Depends(get_db)) -> dict:
     user = authenticate_password(db, body.username, body.password)
     if user is None:
+        note_audit(operation="session.login", reason="credential_rejected", mechanism="password")
         raise HTTPException(status_code=401, detail="invalid username or password")
     token = create_session(db, user)
     track("password", user.password_hash)
@@ -803,6 +812,7 @@ def list_users(
     _require_action(principal, "users.read", {"type": "users"})
     if exclude_group_id is not None:
         if principal.role != "admin":
+            note_audit(operation="regional.api", reason="not_authorized", mechanism="session")
             raise HTTPException(status_code=403, detail="administrator access required")
         if db.get(Group, exclude_group_id) is None:
             raise HTTPException(status_code=404, detail="group not found")
@@ -1062,6 +1072,7 @@ def create_group(
         owner_user_id = body.owner_user_id
     else:
         if body.owner_user_id not in (None, principal.user_id):
+            note_audit(operation="regional.api", reason="not_authorized", mechanism="session")
             raise HTTPException(status_code=403, detail="members can only own their groups")
         owner_user_id = principal.user_id
     try:
