@@ -50,3 +50,14 @@ The separate fault run sent traffic from eight distinct Docker source containers
 When `SP_BROWSER_ASSET` points to the built module, the peer runner also exercises actual login and credential-detail rendering in Chrome, using both real Hub APIs and temporary loopback port mappings. Its loopback fixture serves the repository Web shells and relays API requests without replacing Hub responses.
 
 The existing `hub_event_track.py --help` assertion for `{list,watch,summary}` failed on both the implementation branch and an archive of `main`. No Event & Track files were changed.
+
+### Audit aggregate acceptance
+
+`tests/sp_security/audit_acceptance.py` builds the current and previous Hub images and runs them with `--network none` against temporary databases. It does not select the running installation. The driver is `tests/sp_security/audit_drive.py`. It disables MQTT, Device Monitor, and the weather worker for the disposable process, substitutes a policy shim for OPA, and holds the collector interval so a burst can fill the production queue sizes before flushing. The numbers are in [Audit](../../docs/architecture/security-audit.md).
+
+The run checks four things for both Local and Regional:
+
+- The shared request mix on an empty database, compared with the previous image.
+- A store seeded to the production denial cap, including suppression, credential rows, policy attempts, and the legacy row.
+- Queue saturation, reported loss, and a later flush that still accepts usage and protected events.
+- Startup of the previous image on the migrated database, its six-column audit write and usage update, then a forward start that marks those rows legacy.

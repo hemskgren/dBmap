@@ -41,7 +41,7 @@ One process owns the collector for each file-backed SQLite database. Its peers u
 
 The defaults are a 10-second flush interval, a 4,096-event queue capacity, a 15-second relay retry window and a 30-second storage retry window. A short SQLite lock can delay a batch and its retry is idempotent. Sustained overload can exhaust the queue or retry window. **Security & Access** reports unavailable storage, observed drops and partial coverage. An unclean owner handoff can leave a continuity gap with an unknown number of unpersisted events. Worker-drop counters apply to the worker serving the request. A successful business response remains valid if telemetry is lost.
 
-Each credential retains up to five trusted IP records, evicting the least recently used address. IP records and last-success summaries expire after 30 days without use. Audit retains up to 50,000 events or 30 days, whichever removes older entries first. Retention runs with the collector, and SQLite may reuse freed pages without shrinking its file. The API and Web UI exclude plaintext secrets, hashes, token digests and private comparison material.
+Each credential retains up to five trusted IP records, evicting the least recently used address. IP records and last-success summaries expire after 30 days without use. Audit retains rows for 30 days. It also keeps at most 45,000 authentication and authorization denial rows and 5,000 credential and policy rows. Denial eviction does not remove credential or policy rows. Retention runs with the collector, and SQLite may reuse freed pages without shrinking its file. The API and Web UI exclude plaintext secrets, hashes, token digests and private comparison material.
 
 ## Active policy evidence
 

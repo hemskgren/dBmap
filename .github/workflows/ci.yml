@@ -104,7 +104,9 @@ jobs:
           cp tests/sp_security/*.py "$RUNNER_TEMP/sp-consumer/"
           cd "$RUNNER_TEMP/sp-consumer"
           bin/python -c 'import runpy, uvloop; uvloop.install(); runpy.run_path("clean_consumer.py", run_name="__main__")'
-          bin/python -m pytest -q test_usage.py test_domain.py test_foundation.py
+          # Discover every installed-wheel test. The browser module needs the
+          # repository shells and is run later against the built artifact.
+          bin/python -m pytest -q --ignore=test_web_browser.py
           node --input-type=module - "$RUNNER_TEMP/sp-artifacts/security.js" <<'JS'
           import {pathToFileURL} from 'node:url';
           const {createSecurityView} = await import(pathToFileURL(process.argv[2]));
