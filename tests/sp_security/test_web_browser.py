@@ -53,7 +53,8 @@ window.fetch = async (path) => {{
   }});
   if (path.endsWith('/credentials/fixture-id')) return Response.json({{
     purpose: 'Peer access', method: 'bearer', direction: 'inbound', status: 'active',
-    created_at: '2026-07-01T10:00:00+00:00', expires_at: null, tracking: 'unavailable',
+    created_at: '2026-07-01T10:00:00+00:00', established_at: '2026-12-01T08:15:00+00:00',
+    expires_at: null, tracking: 'unavailable',
     usage_state: 'unavailable', recent_source_ips: [{{
       address: '203.0.113.4', first_seen: null, last_used: 'not-a-date', request_count: 2,
     }}],
@@ -89,6 +90,8 @@ function textIncludes(selector, text) {{
   (await until('#tab-security button', 'View credential')).click();
   await until('#tab-security td', '203.0.113.4');
   if (!textIncludes('#tab-security dd', '2026-07-01 12:00:00')) throw Error('summer timestamp');
+  if (!textIncludes('#tab-security dt', 'Established')) throw Error('established label');
+  if (!textIncludes('#tab-security dd', '2026-12-01 09:15:00')) throw Error('established timestamp');
   if (!textIncludes('#tab-security dd', 'Unknown')) throw Error('unknown timestamp');
   if (!textIncludes('#tab-security dd', 'unavailable')) throw Error('unavailable state');
   (await until('#tab-security button', 'Active policy source')).click();

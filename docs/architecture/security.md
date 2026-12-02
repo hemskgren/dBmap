@@ -21,7 +21,9 @@ Configured credentials use schema version 1. A row names a stable id, principal,
 
 An epoch is unique in one configuration file. A stored generation and a stored epoch each belong to one identity. A later file that pairs a stored generation with a different epoch, or a stored epoch with a different generation, does not create a binding. The state is `unavailable`, usage is not attributed to the new pair, and the earlier row stays. Restarting the same generation, epoch, and secret remains `established`. A rotation uses a new generation and a new epoch together.
 
-Database-backed users, sessions, enrolled Hubs, and device credentials stay in their current tables. Without the configuration file, credential ids remain MAC UUIDs. Enrollment and backfill times are not credential creation or rotation times. Missing lifecycle values stay unknown.
+`established_at` is the time this database first bound that generation and epoch to the secret loaded for it. It is kept on later starts. A new generation and epoch receive a new timestamp. It is not the time the secret was created, the first successful authentication, or a rotation. `created_at` stays empty unless the product recorded credential creation separately. A secret that does not match the stored digest does not receive the existing timestamp.
+
+Database-backed users, sessions, enrolled Hubs, and device credentials stay in their current tables. Without the configuration file, credential ids remain MAC UUIDs. A Regional password account uses the account row's creation time. An enrolled Hub uses its persisted credential-created audit event for creation and its credential-rotated event for rotation. A rotation does not replace the creation time. When that creation event is absent, creation stays unknown. Enrollment and backfill times are not credential creation or rotation times. Missing lifecycle values stay unknown.
 
 Usage from two services is not added together. `correlation` is `unverified`. Matching ids, generations, and epochs are not evidence that the secrets are the same.
 

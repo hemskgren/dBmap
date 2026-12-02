@@ -36,6 +36,7 @@ class SecurityHost:
         self.bindings = BindingStore(engine)
         self.loaded = load_security_config()
         self.binding_states: dict[str, str] = {}
+        self.binding_established: dict[str, datetime] = {}
         self.configuration_warnings: list[str] = []
         self._key = None
 
@@ -59,11 +60,15 @@ class SecurityHost:
             self.binding_states = self.bindings.states_for(
                 self._key, self.loaded.config.domain, self.loaded.config,
             )
+            self.binding_established = {
+                credential_id: moment for credential_id, moment in self.bindings.established_at.items()
+            }
             self.configuration_warnings = list(self.bindings.warnings)
             for warning in self.configuration_warnings:
                 logger.warning("SP Security %s", warning)
         else:
             self.binding_states = {}
+            self.binding_established = {}
             self.configuration_warnings = []
         if isinstance(self.collector, DomainCollector):
             self.collector.relay_key = hmac.digest(self._key, b"sp-security/relay", "sha256")
@@ -121,6 +126,7 @@ class SecurityHost:
             method=row.method, direction=row.direction,
             status="active" if not row.optional else "configured",
             generation=row.generation, epoch=row.epoch, binding_state=state,
+            established_at=self.binding_established.get(row.id) if attributable else None,
             correlation="unverified",
             tracking="available" if connected and attributable else "unavailable",
         )

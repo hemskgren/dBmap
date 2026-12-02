@@ -318,3 +318,35 @@ def test_sustained_denials_stay_bounded(tmp_path):
         f"journal_bytes={sizes['journal']} wal_bytes={sizes['wal']} "
         f"flush_seconds={elapsed:.3f} submit_1000_seconds={submit_elapsed:.4f}"
     )
+
+
+def test_rotation_event_does_not_replace_creation(tmp_path):
+    store = _store(tmp_path, "lifecycle.db")
+    created = datetime(2026, 11, 20, tzinfo=UTC)
+    rotated = datetime(2026, 12, 1, tzinfo=UTC)
+    store.append((
+        AuditEvent(
+            occurred_at=rotated, kind="credential", outcome="success",
+            credential_id="regional.inbound.hub", reason="credential_rotated",
+            principal_id="admin-2", operation="credential.rotate",
+        ),
+        AuditEvent(
+            occurred_at=created, kind="credential", outcome="success",
+            credential_id="regional.inbound.hub", reason="credential_created",
+            principal_id="admin-1", operation="credential.create",
+        ),
+    ), rotated)
+    creation, rotation = store.credential_lifecycle()["regional.inbound.hub"]
+    assert creation.occurred_at == created
+    assert creation.principal_id == "admin-1"
+    assert rotation.occurred_at == rotated
+    assert rotation.principal_id == "admin-2"
+    only_rotation = _store(tmp_path, "rotation-only.db")
+    only_rotation.append((AuditEvent(
+        occurred_at=rotated, kind="credential", outcome="success",
+        credential_id="regional.inbound.hub", reason="credential_rotated",
+        principal_id="admin-2", operation="credential.rotate",
+    ),), rotated)
+    creation, rotation = only_rotation.credential_lifecycle()["regional.inbound.hub"]
+    assert creation is None
+    assert rotation.occurred_at == rotated

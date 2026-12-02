@@ -87,8 +87,17 @@ def _configured_outbound_principals() -> set[str]:
     return {row.principal_id for row in rows if row.direction == "outbound"}
 
 
+def _recorded_lifecycle(credential_id: str, marks: dict) -> tuple:
+    created, rotated = marks.get(credential_id, (None, None))
+    return (
+        created.occurred_at if created is not None else None,
+        created.principal_id if created is not None else None,
+        rotated.occurred_at if rotated is not None else None,
+    )
+
+
 def credentials():
-    generations = security.audit.generations()
+    marks = security.audit.credential_lifecycle()
     rows = security.configured_credentials()
     if rows is not None:
         for row in rows:
@@ -99,7 +108,7 @@ def credentials():
             yield Credential(
                 id=security.handle("password", row.password_hash), principal_id=row.user_id,
                 purpose="sign in", method="password", direction="inbound", status=row.status,
-                tracking="available",
+                created_at=row.created_at, tracking="available",
             )
         for row in db.scalars(select(LoginSession)):
             expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
@@ -120,28 +129,20 @@ def credentials():
                     direction="outbound", status="configured", tracking="available",
                 )
             if row.security_credential_id and row.security_generation and row.security_epoch:
-                event = generations.get(row.security_credential_id)
+                created_at, created_by, rotated_at = _recorded_lifecycle(row.security_credential_id, marks)
                 yield Credential(
                     id=row.security_credential_id, principal_id=row.hub_id,
-                    created_at=event.occurred_at if event else None,
-                    created_by=event.principal_id if event else None,
-                    rotated_at=event.occurred_at if event and (
-                        event.kind == "credential_rotated" or event.reason == "credential_rotated"
-                    ) else None,
+                    created_at=created_at, created_by=created_by, rotated_at=rotated_at,
                     purpose="peer synchronization", method="bearer", direction="inbound",
                     status=row.status, generation=row.security_generation, epoch=row.security_epoch,
                     binding_state="established", correlation="unverified", tracking="available",
                 )
                 continue
             credential_id = security.handle("peer", row.api_token_hash)
-            event = generations.get(credential_id)
+            created_at, created_by, rotated_at = _recorded_lifecycle(credential_id, marks)
             yield Credential(
                 id=credential_id, principal_id=row.hub_id,
-                created_at=event.occurred_at if event else None,
-                created_by=event.principal_id if event else None,
-                rotated_at=event.occurred_at if event and (
-                    event.kind == "credential_rotated" or event.reason == "credential_rotated"
-                ) else None,
+                created_at=created_at, created_by=created_by, rotated_at=rotated_at,
                 purpose="peer synchronization", method="bearer", direction="inbound",
                 status=row.status, tracking="available",
             )

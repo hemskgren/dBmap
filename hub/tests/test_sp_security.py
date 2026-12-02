@@ -1,3 +1,5 @@
+import json
+from datetime import datetime
 from time import sleep
 
 from app.config import settings
@@ -64,6 +66,49 @@ def test_authentication_and_authorization_denials_stay_distinct(monkeypatch):
     assert denied[0]["principal_id"] == "local-viewer"
     assert denied[0]["reason"] == "not_authorized"
     assert "198.51.100.50" not in {row.get("source") for row in listed.json()["items"]}
+
+
+def test_configured_credential_reports_establishment_without_a_creation_time(monkeypatch, tmp_path):
+    config = {
+        "schema_version": 1,
+        "domain": "local-01",
+        "participants": [{"service": "hub", "base_path": "/api/v1/security"}],
+        "credentials": [{
+            "id": "local.admin",
+            "principal_id": "local-admin",
+            "generation": 1,
+            "epoch": "local-admin-1",
+            "secret_env": "DBMAP_ADMIN_TOKEN",
+            "purpose": "administration",
+            "method": "bearer",
+            "direction": "inbound",
+        }],
+    }
+    path = tmp_path / "sp-security.json"
+    path.write_text(json.dumps(config))
+    monkeypatch.setenv("SP_SECURITY_CONFIG", str(path))
+    monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "hub")
+    monkeypatch.setenv("DBMAP_ADMIN_TOKEN", "synthetic-administrator")
+    monkeypatch.setattr(settings, "admin_token", "synthetic-administrator")
+    with TestClient(app) as client:
+        listed = client.get(
+            "/api/v1/security/credentials",
+            headers={"Authorization": "Bearer synthetic-administrator"},
+        )
+        assert listed.status_code == 200
+        credential = next(row for row in listed.json()["items"] if row["id"] == "local.admin")
+        detail = client.get("/api/v1/security/credentials/local.admin", headers={
+            "Authorization": "Bearer synthetic-administrator",
+        })
+    assert credential["binding_state"] == "initialized"
+    assert credential["established_at"] is not None
+    assert credential["created_at"] is None
+    assert credential["rotated_at"] is None
+    assert detail.status_code == 200
+    assert datetime.fromisoformat(detail.json()["established_at"]) == datetime.fromisoformat(
+        credential["established_at"]
+    )
+    assert detail.json()["created_at"] is None
 
 
 def test_local_outbound_bridge_records_use_without_source_ip(monkeypatch, tmp_path):

@@ -20,6 +20,7 @@ class BindingStore:
     def __init__(self, engine: Engine):
         self.engine = engine
         self.created: set[tuple[str, int, str]] = set()
+        self.established_at: dict[str, datetime] = {}
         self.warnings: list[str] = []
 
     def migrate(self) -> None:
@@ -38,7 +39,7 @@ class BindingStore:
     def evaluate(self, key: bytes, domain: str, credential, secret: str, active: set[tuple]) -> str:
         digest = hmac.digest(key, self._material(domain, credential, secret), "sha256")
         identity = (credential.id, credential.generation, credential.epoch)
-        now = datetime.now(UTC).isoformat()
+        now = datetime.now(UTC)
         with self.engine.begin() as db:
             collision = db.execute(text("""
                 SELECT 1 FROM sp_security_binding
@@ -55,27 +56,30 @@ class BindingStore:
                 )
                 return "unavailable"
             row = db.execute(text("""
-                SELECT digest FROM sp_security_binding
+                SELECT digest, established_at FROM sp_security_binding
                 WHERE credential_id = :id AND generation = :generation AND epoch = :epoch
-            """), {"id": identity[0], "generation": identity[1], "epoch": identity[2]}).scalar()
+            """), {"id": identity[0], "generation": identity[1], "epoch": identity[2]}).first()
             if row is None:
                 db.execute(text("""
                     INSERT INTO sp_security_binding
                     VALUES (:id, :generation, :epoch, :digest, :now)
                 """), {
                     "id": identity[0], "generation": identity[1], "epoch": identity[2],
-                    "digest": digest, "now": now,
+                    "digest": digest, "now": now.isoformat(),
                 })
                 self._prune(db, active)
                 self.created.add(identity)
+                self.established_at[credential.id] = now
                 return "initialized"
-            if hmac.compare_digest(row, digest):
+            if hmac.compare_digest(row[0], digest):
+                self.established_at[credential.id] = datetime.fromisoformat(row[1])
                 return "initialized" if identity in self.created else "established"
             return "mismatch"
 
     def states_for(self, key: bytes, domain: str, config: SecurityConfig) -> dict[str, str]:
         """Bind configured credentials. Absent optional credentials are not bound."""
         self.created.clear()
+        self.established_at = {}
         self.warnings = []
         values: dict[str, list] = {}
         for credential in config.credentials:
