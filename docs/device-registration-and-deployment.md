@@ -67,7 +67,15 @@ ESP-Output's table is `firmware/esp-output/partitions.csv` only. NVS stays at `0
 
 ### 2.1. Build a reusable image from the Firmware tab
 
-The local builder is optional and supports `output-esp32` (ESP32, generic hardware profile) and `ear-esp32-s3` (ESP32-S3, hardware profile `esp32-s3-n16r8`: 16 MB flash + 8 MB PSRAM, verified via ESPConnect on the physical Ear board) with the pinned ESP-IDF v5.4.4 toolchain. The target list is data-driven; each target supplies its own project, chip, node type, hardware profile, toolchain, and flash component map. The builder clears Wi-Fi and bootstrap-token settings before compilation, so the artifact contains no per-device credentials. A generic hardware profile can match a device whose board revision is unknown, while board-specific images can continue to require an exact revision. Build a release once, upload and approve it once, then reuse that catalog release across compatible devices; do not build once per device. It does not flash or configure a device. The browser controls and downloads artifacts; compilation runs in the local `firmware-builder` container.
+The optional local builder lists `output-esp32` (0.7.x) and `ear-esp32-s3`
+(0.8.x) on ESP-IDF v5.4.4, and `ear-esp32-s3-idf6` (0.9.x) on v6.1.1.
+Both EAR targets use the `esp32-s3-n16r8` hardware profile and share the same
+source and diagnostic profiles. The [firmware map](firmware-map/README.md)
+defines the targets and supported profiles. Build results and catalog entries
+display the firmware and ESP-IDF versions. Release the artifact for the
+intended target and series. The builder clears device-specific credentials
+before compilation, and builds run in the optional `firmware-builder`
+container. A catalog release can be reused across compatible devices.
 
 The builder cannot reach the Espressif component registry (its Compose network is internal). ESP-Output relies on a committed `dependencies.lock` plus a host-side `managed_components/` cache (gitignored) that the builder copies in. ESP-Ear vendors `mdns` under `firmware/esp-ear/components/mdns` and uses `firmware/platform/` plus `firmware/products/dbmap/ear/` so Output’s Helix/LittleFS registry dependencies under `firmware/output_components/` are never part of an Ear solve.
 

@@ -134,8 +134,13 @@ def test_hello_correlates_pending_ota_when_version_changes() -> None:
                 "node_id": "OUTOTA001",
                 "firmware_version": "0.1.5",
                 "uptime_s": 3,
+                "esp_idf_version": "v6.1.1",
             },
         )
+        reported = db.get(ReportedState, "OUTOTA001")
+        assert reported is not None
+        assert reported.firmware_version == "0.1.5"
+        assert json.loads(reported.payload_json)["esp_idf_version"] == "v6.1.1"
         state = db.get(DeviceDiagState, "OUTOTA001")
         assert state is not None
         assert state.pending_ota_json in {"{}", ""}

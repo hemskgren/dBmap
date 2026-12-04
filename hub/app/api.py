@@ -1737,7 +1737,9 @@ def get_device_ota_image(
         node = service.node_for_device_api_token(db, token)
         track("device", token_hash(token))
     except service.DeviceAuthError as exc:
-        note_audit(operation=operation, reason="credential_unrecognized", mechanism="bearer")
+        note_audit(
+            operation=operation, reason="credential_unrecognized", mechanism="bearer"
+        )
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except service.DeviceForbidden as exc:
         note_principal(getattr(exc, "node_id", None))
@@ -1755,6 +1757,9 @@ def get_device_ota_image(
             FIRMWARE_CATALOG_DIR,
             desired.firmware_id,
             include_candidate=True,
+        )
+        firmware_catalog.require_device_compatibility(
+            json.loads(entry.metadata_json), node.node_type, node.hardware_revision
         )
         catalog_version = service.catalog_entry_firmware_version(entry)
         if (
@@ -1778,7 +1783,10 @@ def get_device_ota_image(
         raise HTTPException(
             status_code=404, detail="desired firmware image not found"
         ) from None
-    except firmware_catalog.FirmwareArtifactIntegrityError as exc:
+    except (
+        firmware_catalog.FirmwareArtifactIntegrityError,
+        firmware_catalog.FirmwareNotCompatible,
+    ) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
 
     if len(image) > firmware_catalog.ESP_APP_OTA_SLOT_BYTES:

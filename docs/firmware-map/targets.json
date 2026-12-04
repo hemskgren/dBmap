@@ -1,0 +1,74 @@
+{
+  "toolchains": {
+    "baseline": {
+      "version": "v5.4.4",
+      "family": "5.4"
+    },
+    "candidate": {
+      "version": "v6.1.1",
+      "family": "6"
+    }
+  },
+  "firmware_series": {
+    "0.8": "baseline",
+    "0.9": "candidate"
+  },
+  "diagnostic_profiles": {
+    "ear": {
+      "production": "Production",
+      "development": "Development",
+      "pcm-verification": "PCM verification",
+      "acoustic-diagnosis": "Acoustic diagnosis",
+      "full-diagnostics": "Full diagnostics",
+      "calibration": "Calibration"
+    }
+  },
+  "products": {
+    "output": {
+      "project": "esp-output",
+      "chip": "esp32",
+      "chip_id": 0,
+      "hardware_revision": "generic",
+      "extra_components": "output_components",
+      "flash_components": {
+        "0x1000": "bootloader.bin",
+        "0x8000": "partition-table.bin",
+        "0x10000": "ota_data_initial.bin",
+        "0x20000": "esp-output.bin"
+      }
+    },
+    "ear": {
+      "project": "esp-ear",
+      "chip": "esp32s3",
+      "chip_id": 9,
+      "hardware_revision": "esp32-s3-n16r8",
+      "extra_components": "products/dbmap/ear",
+      "flash_components": {
+        "0x0": "bootloader.bin",
+        "0x8000": "partition-table.bin",
+        "0x10000": "ota_data_initial.bin",
+        "0x20000": "esp-ear.bin"
+      }
+    }
+  },
+  "targets": {
+    "output-esp32": {
+      "product": "output",
+      "series": "0.7",
+      "toolchain": "baseline",
+      "accept_legacy_series": true
+    },
+    "ear-esp32-s3": {
+      "product": "ear",
+      "series": "0.8",
+      "accept_legacy_series": true
+    },
+    "ear-esp32-s3-idf6": {
+      "product": "ear",
+      "series": "0.9"
+    }
+  },
+  "legacy_targets": {
+    "esp-output-esp32": "output-esp32"
+  }
+}

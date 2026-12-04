@@ -164,7 +164,7 @@ the same product source and production profile. The [comparison images and
 commands](../firmware-builder/comparison/README.md) pin their SDK bases and
 package the checksummed MQTT 1.1.0 and cJSON 1.7.19~2 releases in the candidate
 image. This retains the existing shared component names and the v5.4.4
-bundled path. The production builder remains unchanged.
+bundled path. This comparison preceded the optional Firmware tab integration. See the [firmware map](firmware-map/README.md) for target selection and release policy.
 
 Mandatory code changes use the common integer I2S port identifier and
 select PSA SHA-256 for IDF 6's Mbed TLS 4, while preserving the original IDF 5

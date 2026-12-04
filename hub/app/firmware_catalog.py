@@ -18,27 +18,25 @@ MAX_METADATA_BYTES = 64 * 1024
 ESP_APP_OTA_SLOT_BYTES = 0x1C0000
 ESP_OUTPUT_OTA_SLOT_BYTES = ESP_APP_OTA_SLOT_BYTES  # backward-compatible alias
 FIRMWARE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+FIRMWARE_MAP = json.loads(
+    Path(
+        os.environ.get(
+            "DBMAP_FIRMWARE_MAP",
+            Path(__file__).resolve().parents[2] / "docs/firmware-map/targets.json",
+        )
+    ).read_text(encoding="utf-8")
+)
 TARGET_FLASH_LAYOUTS = {
-    "output-esp32": {
-        "bootloader.bin": "0x1000",
-        "partition-table.bin": "0x8000",
-        "ota_data_initial.bin": "0x10000",
-        "esp-output.bin": "0x20000",
-    },
-    # Historical target id. Same ESP-Output OTA layout; older factory-offset ZIPs are rejected.
-    "esp-output-esp32": {
-        "bootloader.bin": "0x1000",
-        "partition-table.bin": "0x8000",
-        "ota_data_initial.bin": "0x10000",
-        "esp-output.bin": "0x20000",
-    },
-    "ear-esp32-s3": {
-        "bootloader.bin": "0x0",
-        "partition-table.bin": "0x8000",
-        "ota_data_initial.bin": "0x10000",
-        "esp-ear.bin": "0x20000",
-    },
+    target: {
+        name: offset
+        for offset, name in FIRMWARE_MAP["products"][selection["product"]][
+            "flash_components"
+        ].items()
+    }
+    for target, selection in FIRMWARE_MAP["targets"].items()
 }
+for alias, canonical in FIRMWARE_MAP["legacy_targets"].items():
+    TARGET_FLASH_LAYOUTS[alias] = TARGET_FLASH_LAYOUTS[canonical]
 
 
 def app_bin_name_for_node_type(node_type: str) -> str:
@@ -158,9 +156,7 @@ def validate_upload(
     if "config" in metadata and not isinstance(metadata["config"], dict):
         raise InvalidFirmwareBundle("config must be a JSON object when present.")
     if "dbmap_config" in metadata and not isinstance(metadata["dbmap_config"], dict):
-        raise InvalidFirmwareBundle(
-            "dbmap_config must be a JSON object when present."
-        )
+        raise InvalidFirmwareBundle("dbmap_config must be a JSON object when present.")
     if metadata["firmware_id"] != firmware_id:
         raise InvalidFirmwareBundle("Filename ID must match metadata firmware_id.")
     for field in (
@@ -188,9 +184,7 @@ def validate_upload(
             "configuration_version must be a non-negative integer."
         )
     try:
-        build_date = datetime.fromisoformat(
-            metadata["build_date_utc"]
-        )
+        build_date = datetime.fromisoformat(metadata["build_date_utc"])
     except (AttributeError, TypeError, ValueError) as exc:
         raise InvalidFirmwareBundle(
             "build_date_utc must be an ISO-8601 timestamp with a timezone."
@@ -250,6 +244,64 @@ def validate_upload(
     return metadata, actual_digest
 
 
+def _validate_series_identity(metadata: dict, app: bytes) -> None:
+    target = FIRMWARE_MAP["legacy_targets"].get(metadata["target"], metadata["target"])
+    selection = FIRMWARE_MAP["targets"][target]
+    version = metadata["firmware_version"]
+    series = ".".join(version.split(".")[:2])
+    series_toolchain = FIRMWARE_MAP["firmware_series"].get(series)
+    sdk_version = re.fullmatch(
+        r"v?(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?", metadata["esp_idf_version"]
+    )
+    # Preserve historical catalog entries. SDK 6 requires its mapped release series.
+    if (
+        series_toolchain is None
+        and selection.get("accept_legacy_series", False)
+        and (sdk_version is None or int(sdk_version[1]) < 6)
+    ):
+        return
+    if (
+        series_toolchain is None
+        or series != selection["series"]
+        or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?", version)
+    ):
+        raise InvalidFirmwareBundle(
+            "Firmware series does not match the catalog target."
+        )
+    family = FIRMWARE_MAP["toolchains"][series_toolchain]["family"]
+    expected_parts = family.split(".")
+    if (
+        sdk_version is None
+        or list(sdk_version.groups()[: len(expected_parts)]) != expected_parts
+    ):
+        raise InvalidFirmwareBundle(
+            "ESP-IDF family does not match the firmware series."
+        )
+    product = FIRMWARE_MAP["products"][selection["product"]]
+    if (
+        metadata["node_type"] != selection["product"]
+        or metadata["platform"] != product["chip"]
+        or metadata["hardware_revision"] != product["hardware_revision"]
+    ):
+        raise InvalidFirmwareBundle(
+            "Firmware product, chip or hardware does not match the target."
+        )
+    # Image header (24 bytes), first segment header (8 bytes), then esp_app_desc_t.
+    if (
+        len(app) < 176
+        or app[0] != 0xE9
+        or int.from_bytes(app[12:14], "little") != product["chip_id"]
+        or int.from_bytes(app[28:32], "little") < 144
+        or int.from_bytes(app[32:36], "little") != 0xABCD5432
+        or app[48:80].partition(b"\0")[0] != version.encode()
+        or app[80:112].partition(b"\0")[0] != product["project"].encode()
+        or app[144:176].partition(b"\0")[0] != metadata["esp_idf_version"].encode()
+    ):
+        raise InvalidFirmwareBundle(
+            "Application image identity does not match catalog metadata."
+        )
+
+
 def _validate_manifest(
     metadata: dict, manifest: dict, archive: zipfile.ZipFile
 ) -> None:
@@ -281,6 +333,9 @@ def _validate_manifest(
         raise InvalidFirmwareBundle(
             "Firmware manifest has an invalid flash component list."
         )
+    target = FIRMWARE_MAP["legacy_targets"].get(metadata["target"], metadata["target"])
+    product = FIRMWARE_MAP["products"][FIRMWARE_MAP["targets"][target]["product"]]
+    app_name = f"{product['project']}.bin"
     observed = set()
     for component in components:
         if not isinstance(component, dict):
@@ -307,6 +362,8 @@ def _validate_manifest(
             raise InvalidFirmwareBundle(
                 f"Firmware component integrity check failed for {name}."
             )
+        if name == app_name:
+            _validate_series_identity(metadata, content)
     if observed != set(target_components):
         raise InvalidFirmwareBundle(
             "Firmware manifest is missing a supported target component."
@@ -419,18 +476,9 @@ def list_compatible_entries(
     ]
 
 
-def validate_selection(
-    db: Session,
-    catalog_dir: Path,
-    device_id: str,
-    firmware_id: str,
-    node_type: str,
-    hardware_revision: str,
-    acknowledge_unverified_platform: bool,
-    allow_candidate: bool = False,
-) -> dict:
-    entry = get_entry(db, catalog_dir, firmware_id, include_candidate=allow_candidate)
-    metadata = json.loads(entry.metadata_json)
+def require_device_compatibility(
+    metadata: dict, node_type: str, hardware_revision: str
+) -> None:
     if not node_type or node_type == "unknown":
         raise FirmwareNotCompatible(
             "The registered device is missing a known node type."
@@ -447,6 +495,21 @@ def validate_selection(
         raise FirmwareNotCompatible(
             "Firmware hardware_revision does not match the registered device."
         )
+
+
+def validate_selection(
+    db: Session,
+    catalog_dir: Path,
+    device_id: str,
+    firmware_id: str,
+    node_type: str,
+    hardware_revision: str,
+    acknowledge_unverified_platform: bool,
+    allow_candidate: bool = False,
+) -> dict:
+    entry = get_entry(db, catalog_dir, firmware_id, include_candidate=allow_candidate)
+    metadata = json.loads(entry.metadata_json)
+    require_device_compatibility(metadata, node_type, hardware_revision)
     if not acknowledge_unverified_platform:
         raise FirmwarePlatformUnverified(
             "The registered device has no verified chip platform; an administrator must "

@@ -113,7 +113,14 @@ def test_builder_requires_admin_token(builder):
         builder, "GET", "/api/v1/firmware/targets", token="test-admin-token"
     )
     assert status == 200
-    assert [target["id"] for target in targets] == ["output-esp32", "ear-esp32-s3"]
+    assert [target["id"] for target in targets] == [
+        "output-esp32",
+        "ear-esp32-s3",
+        "ear-esp32-s3-idf6",
+    ]
+    assert targets[2]["esp_idf_version"] == "v6.1.1"
+    assert targets[2]["firmware_series"] == "0.9"
+    assert targets[2]["diagnostic_profiles"] == targets[1]["diagnostic_profiles"]
     assert targets[0]["hardware_revision"] == "generic"
     assert targets[1]["chip"] == "esp32s3"
     assert targets[1]["node_type"] == "ear"
@@ -277,6 +284,15 @@ def test_sdkconfig_string_reads_firmware_version(tmp_path):
     assert (
         server._sdkconfig_string(sdkconfig, "CONFIG_DBMAP_FIRMWARE_VERSION") == "1.2.3"
     )
+
+
+def test_version_numbering_is_independent_by_series(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "JOBS", tmp_path)
+    for version in ("0.8.45", "0.9.8"):
+        server._persist({"id": version, "firmware_version": version})
+    assert server._next_firmware_version("0.8.0") == "0.8.46"
+    assert server._next_firmware_version("0.9.0") == "0.9.9"
+    assert server._next_firmware_version("0.7.0") == "0.7.0"
 
 
 def test_sdkconfig_syncs_app_project_ver_from_defaults(tmp_path):
@@ -559,7 +575,7 @@ def test_profile_build_checks_generated_settings_and_keeps_catalog_shape(
     )
     monkeypatch.setattr(server, "_install_hub_ca", lambda _: None)
     monkeypatch.setattr(server, "_check_toolchain", lambda *_: None)
-    monkeypatch.setattr(server, "_run_ear_fast_gate", lambda _: None)
+    monkeypatch.setattr(server, "_run_ear_fast_gate", lambda *_, **_options: None)
     monkeypatch.setattr(server, "_next_firmware_version", lambda _: "0.8.43")
     monkeypatch.setattr(server, "_artifact_entries", lambda *_: [])
     base = 'CONFIG_DBMAP_FIRMWARE_VERSION="0.8.0"\nCONFIG_DBMAP_EAR_AE_SIG_CAPTURE=y\n'
@@ -582,6 +598,17 @@ def test_profile_build_checks_generated_settings_and_keeps_catalog_shape(
         if phase == mismatch_phase:
             actual += "CONFIG_DBMAP_EAR_AE_SIG_CAPTURE=y\n"
         path.write_text(actual, encoding="utf-8")
+        if phase == "build":
+            (cwd / "build").mkdir()
+            (cwd / "build/project_description.json").write_text(
+                json.dumps(
+                    {
+                        "target": "esp32s3",
+                        "project_version": "0.8.43",
+                        "git_revision": "v5.4.4",
+                    }
+                )
+            )
         return 0, ""
 
     monkeypatch.setattr(server, "_run_stage", fake_idf)

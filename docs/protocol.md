@@ -492,6 +492,7 @@ The hub stores desired state and reported state separately.
 | Version/state field | Meaning |
 | --- | --- |
 | `firmware_version` | Desired or reported firmware release identifier. |
+| `esp_idf_version` | Running ESP-IDF version in hello and health payloads when supported by the firmware. |
 | `config_version` | Desired or reported configuration revision. |
 | `calibration_version` | Desired or reported calibration revision. |
 | `classifier_version` | Desired or reported classifier revision. |
@@ -522,8 +523,8 @@ The current relevant HTTPS API endpoints are:
 | `GET /api/v1/devices` | Read basic device status and installation summaries. | Admin or viewer access token |
 | `POST /api/v1/nodes` | Create a node and issue its one-time bootstrap token. | Admin bearer token |
 | `POST /api/v1/provision` | Consume the bootstrap token and issue per-node MQTT credentials, topics, and a one-time device API token. Ordinary calls require `provisioning_state=pending`. | One-time bootstrap token |
-| `GET /api/v1/device/desired-firmware` | Read the authenticated device's Desired firmware id, version, and `esp-output.bin` SHA-256/size when the Desired catalog entry exists and its metadata version matches Desired `firmware_version` (candidates allowed when they are the Desired id). If id and version disagree, id/version are still returned but SHA/size are empty so the device will not OTA. ESP-Output calls this at boot and every 60 minutes. On version mismatch with a non-empty id, SHA, and size it starts one OTA attempt and aborts without switching slots if the downloaded app descriptor version differs from Desired. | Device API token. Not OPA. |
-| `GET /api/v1/device/ota-image` | Download `esp-output.bin` for the authenticated node's current Desired firmware only. No firmware id in the path or query. Rejects when Desired `firmware_version` does not match the catalog entry for `firmware_id`, and rejects images larger than the Output OTA slot (`0x1C0000`). Response includes `X-Content-SHA256`. | Device API token. Not OPA. |
+| `GET /api/v1/device/desired-firmware` | Read the authenticated device's Desired firmware id, version, and the app SHA-256/size when the Desired catalog entry matches the node type, hardware revision, and Desired `firmware_version` (candidates allowed when they are the Desired id). If id and version disagree, id/version are still returned but SHA/size are empty so the device will not OTA. ESP-Output calls this at boot and every 60 minutes. On version mismatch with a non-empty id, SHA, and size it starts one OTA attempt and aborts without switching slots if the downloaded app descriptor version differs from Desired. | Device API token. Not OPA. |
+| `GET /api/v1/device/ota-image` | Download the app for the authenticated node's current Desired firmware only. The catalog entry must match the node type and registered hardware revision. No firmware id in the path or query. Rejects when Desired `firmware_version` does not match the catalog entry for `firmware_id`, and rejects images larger than the Output OTA slot (`0x1C0000`). Response includes `X-Content-SHA256`. | Device API token. Not OPA. |
 | `GET /api/v1/nodes` | List nodes with full identity and desired/reported state. | Admin bearer token |
 | `GET /api/v1/nodes/{node_id}` | Read one node's identity and desired/reported state. | Admin or viewer bearer token |
 | `PUT /api/v1/nodes/{node_id}/desired` | Replace desired configuration/version fields. Does not change `firmware_id`. When `firmware_id` is set, rejects a `firmware_version` that does not match that catalog entry. Use `POST /api/v1/nodes/{node_id}/firmware-selection` to change Desired firmware for OTA. | Admin bearer token |

@@ -1,7 +1,7 @@
 # Offline EAR SDK comparison
 
-This build-only pair uses the shared firmware source tree. The production
-builder and Compose service keep their current v5.4.4 pin. Both comparison
+This build-only pair uses the shared firmware source tree. ESP-IDF v5.4.4
+remains the production reference. Both comparison
 images use the existing EAR production diagnostic overlay on ESP32-S3/N16R8.
 
 ## Prepare images
@@ -9,8 +9,8 @@ images use the existing EAR production diagnostic overlay on ESP32-S3/N16R8.
 From the repository root, using Docker BuildKit:
 
 ```bash
-docker build --target baseline -t dbmap-idf-comparison:5.4.4 firmware-builder/comparison
-docker build --target candidate -t dbmap-idf-comparison:6.1.1 firmware-builder/comparison
+docker build --target baseline -t dbmap-idf-comparison:5.4.4 firmware-builder
+docker build --target candidate -t dbmap-idf-comparison:6.1.1 firmware-builder
 ```
 
 The Dockerfile pins the official base images by digest and checksums the two
@@ -21,6 +21,21 @@ is already pinned by the base image. v5.4.4 uses its bundled components.
 Network access is needed to prepare the images on a machine without cached
 inputs. Export ready images with `docker save` and import them on a disconnected
 machine with `docker load`.
+
+## Firmware tab service image
+
+The `service` stage combines both pinned SDK environments. It uses the same
+dependency archives and keeps each build in a private job directory. Compose
+supplies the map context. To build the optional image without starting services:
+
+```bash
+docker build --build-context firmware_map=docs/firmware-map --target service \
+  -t dbmap-firmware-builder:local firmware-builder
+```
+
+The build-only comparison below preserves equivalent production inputs for A
+and B. The Firmware tab applies the series policy, so its v6.1.1 release is
+0.9.x even though the comparison B retained the shared source's 0.8.0 label.
 
 ## Build both offline
 

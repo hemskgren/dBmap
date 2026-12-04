@@ -3744,6 +3744,7 @@
           ],
           reported: [
             ['Firmware version', 'firmware_version'],
+            ['ESP-IDF version', 'esp_idf_version'],
             ['Hardware revision', 'hardware_revision'],
             ['Configuration version', 'config_version'],
             ['Calibration version', 'calibration_version'],
@@ -3753,9 +3754,9 @@
             ['Wi-Fi RSSI (dBm)', 'wifi_rssi_dbm'],
           ],
         };
-        const payloadOnlyFields = new Set(['wifi_rssi_dbm', 'protocol_version']);
+        const payloadOnlyFields = new Set(['wifi_rssi_dbm', 'protocol_version', 'esp_idf_version']);
         const knownPayloadKeys = new Set([
-          'node_id', 'firmware_id', 'firmware_version', 'hardware_revision',
+          'node_id', 'firmware_id', 'firmware_version', 'esp_idf_version', 'hardware_revision',
           'config_version', 'calibration_version', 'classifier_version',
           'protocol_version', 'uptime_s', 'wifi_rssi_dbm',
           'pending_configuration_change',
@@ -5319,7 +5320,7 @@
             el('strong', entry.firmware_id),
             el('span', entry.status === 'registered' ? 'Registered · available' : 'Unregistered candidate · admin review required'),
             el('span', `${entry.node_type} · ${entry.platform} · ${entry.hardware_revision}`),
-            el('span', `Version ${entry.firmware_version} · built ${formatSeen(entry.build_date_utc)}`),
+            el('span', `Version ${entry.firmware_version} · ESP-IDF ${entry.esp_idf_version} · built ${formatSeen(entry.build_date_utc)}`),
             el('span', `Uploaded ${formatSeen(entry.uploaded_at)} · ${formatBytes(entry.artifact_size_bytes)}`),
           );
           const metadata = el('details', undefined, 'firmware-entry-metadata');
@@ -5461,7 +5462,7 @@
           targetSelect.replaceChildren(new Option('Select a build target', ''));
           for (const target of targets) {
             const option = new Option(
-              `${target.id} · ${target.node_type || 'device'} · ${target.chip} · ${target.hardware_revision} · ESP-IDF ${target.esp_idf_version}`,
+              `${target.id} · ${target.node_type || 'device'} · ${target.chip} · ${target.hardware_revision} · firmware ${target.firmware_series}.x · ESP-IDF ${target.esp_idf_version}`,
               target.id,
             );
             option.dataset.profiles = JSON.stringify(target.diagnostic_profiles || []);
@@ -5670,7 +5671,7 @@
           diagnosticDetails.querySelector('pre').textContent = job.diagnostics
             ? JSON.stringify(job.diagnostics, null, 2)
             : '';
-          row.querySelector('[data-build-status]').textContent = `${job.target}${job.profile ? ` · ${job.profile}` : ''}${job.hardware_revision ? ` · ${job.hardware_revision}` : ''}${job.firmware_version ? ` · ${job.firmware_version}` : ''} · ${job.status} · ${job.stage}`;
+          row.querySelector('[data-build-status]').textContent = `${job.target}${job.profile ? ` · ${job.profile}` : ''}${job.hardware_revision ? ` · ${job.hardware_revision}` : ''}${job.firmware_version ? ` · ${job.firmware_version}` : ''}${job.esp_idf_version ? ` · ESP-IDF ${job.esp_idf_version}` : ''} · ${job.status} · ${job.stage}`;
           row.querySelector('[data-build-started]').textContent = `Build ${job.id} · started ${formatSeen(new Date((job.started_at || job.created_at) * 1000))}`;
           const error = row.querySelector('[data-build-error]');
           error.textContent = firmwareBuildErrorSummary(job.error);
