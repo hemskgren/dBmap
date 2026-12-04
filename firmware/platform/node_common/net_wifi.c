@@ -844,6 +844,7 @@ esp_err_t sp_wifi_start(const sp_network_t *net)
     }
     ESP_LOGI(TAG, "Wi-Fi up");
 
+#ifndef DBMAP_NO_MDNS
     if (sp_network_needs_mdns(net)) {
         esp_err_t mdns_err = sp_mdns_ensure();
         if (mdns_err == ESP_OK) {
@@ -856,6 +857,7 @@ esp_err_t sp_wifi_start(const sp_network_t *net)
             net->mqtt_profile[0] ? net->mqtt_profile : "(empty)"
         );
     }
+#endif
     return ESP_OK;
 }
 

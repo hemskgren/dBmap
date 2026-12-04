@@ -68,6 +68,12 @@
       "series": "0.9"
     }
   },
+  "comparison_variants": {
+    "ear-idf6-unicast": {
+      "target": "ear-esp32-s3-idf6",
+      "mdns": false
+    }
+  },
   "legacy_targets": {
     "esp-output-esp32": "output-esp32"
   }

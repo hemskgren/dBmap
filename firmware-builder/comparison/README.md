@@ -81,3 +81,44 @@ candidate build:
 FIRMWARE_CJSON_DIR="$run/b/source/firmware/esp-ear/components/json/cJSON" \
   bash firmware/scripts/run_firmware_fast_gate.sh --host-only
 ```
+
+## EAR unicast comparison for #100
+
+The firmware map defines `ear-idf6-unicast` as a comparison variant for the
+pinned EAR 0.9.x toolchain. Pass `-e DBMAP_BUILD_VARIANT=ear-idf6-unicast` to
+the v6.1.1 comparison container and use a new output directory. When using an
+already-built comparison image, append
+`bash /source/firmware-builder/comparison/build-ear.sh` to use the current
+runner from the source snapshot. Run once with the variant absent for the
+matched comparison. Both runs use the Production logging overlay. The
+variant is kept outside the production builder and firmware catalog.
+
+The comparison excludes the ESP mDNS component and lwIP multicast DNS
+queries. Normal builds retain the NVS-based runtime policy. The unicast
+image requires endpoints reachable by unicast DNS or a certificate-valid
+IP address. A stock `hub.local` configuration requires mDNS. Check
+bootstrap and recovery provisioning using a unicast HTTPS endpoint, a
+unicast broker endpoint returned by provisioning, and a certificate that
+matches the configured names. Include DNS failure/recovery, boot with
+existing NVS and re-provisioning. Only compare results on a separately
+approved target. Keep this experiment distinct from TLS and PSRAM changes.
+
+Matched v6.1.1 Production builds measured the following linked sizes in
+bytes. The reference column is a repeat comparison. The retained A and B
+artifacts are kept separately.
+
+| Metric | mDNS included | Unicast only | Reduction |
+| --- | ---: | ---: | ---: |
+| App binary | 1,168,544 | 1,126,624 | 41,920 |
+| Flash-mapped code and data | 1,053,482 | 1,011,622 | 41,860 |
+| Static internal data and BSS | 149,899 | 147,723 | 2,176 |
+
+The unicast linker map contains no `libmdns.a`, and the generated
+configuration disables lwIP mDNS queries. Host checks covered IPv4
+resolution, the `.local` resolver rejection, and HTTPS provisioning
+and Desired URL construction. Full provisioning, MQTT recovery,
+certificate verification, and capture timing require a target run.
+
+Like the original A/B comparison, these compile-only images keep the
+source version label. The mapped 0.9.x target governs SDK eligibility.
+Production builder jobs assign the actual release version.

@@ -9,5 +9,10 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/../platform/observation"
     "${CMAKE_CURRENT_LIST_DIR}/../products/dbmap/ear"
 )
+option(DBMAP_MDNS "Include the platform mDNS client" ON)
+if(NOT DBMAP_MDNS)
+    list(APPEND EXCLUDE_COMPONENTS mdns)
+    set(ENV{DBMAP_MDNS} OFF)
+endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(esp-ear)
