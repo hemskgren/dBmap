@@ -157,6 +157,45 @@ The workstation evidence archive is
 `$HOME/esp/dbmap-idf-comparison-c59ffa5.tar.gz`. It includes the two reference
 images and maps, configurations, build logs, and CA fingerprint.
 
+## Offline container comparison
+
+The follow-up builds both EAR images with `docker run --network none` from
+the same product source and production profile. The [comparison images and
+commands](../firmware-builder/comparison/README.md) pin their SDK bases and
+package the checksummed MQTT 1.1.0 and cJSON 1.7.19~2 releases in the candidate
+image. This retains the existing shared component names and the v5.4.4
+bundled path. The production builder remains unchanged.
+
+Mandatory code changes use the common integer I2S port identifier and
+select PSA SHA-256 for IDF 6's Mbed TLS 4, while preserving the original IDF 5
+SHA-256 path. PSA failures abort OTA before boot selection. The firmware host
+gate can use the candidate's pinned cJSON source. Both container builds
+linked, and both host gates passed all 54 suites. All configuration
+measurements below refer to the EAR production build.
+
+| Linked result | A — v5.4.4 | B — v6.1.1 |
+| --- | ---: | ---: |
+| App image | 1,146,368 B | 1,168,496 B |
+| Flash-mapped code | 849,842 B | 867,494 B |
+| Flash-mapped data | 172,556 B | 185,948 B |
+| Dedicated IRAM | 16,383 B | 16,384 B |
+| Shared DIRAM total | 233,607 B | 225,998 B |
+| Shared DIRAM instruction text | 85,219 B | 76,099 B |
+| Shared DIRAM static data + BSS | 148,388 B | 149,899 B |
+| OTA margin per 1,835,008-byte slot | 688,640 B | 666,512 B |
+
+The partition tables were byte-identical. Candidate B grew by 22,128 app
+bytes and linked 7,609 fewer shared DIRAM bytes. Static data and BSS grew
+by 1,511 B as instruction use in shared DIRAM fell. These are build deltas
+across the SDK, compiler, and required components. They do not measure free
+internal or DMA-capable heap at runtime. Both builds retained the two existing
+unused-variable warnings in the production Observation build.
+
+OTA, network recovery and capture behavior have not been tested on target.
+Baseline C remains pending separate optimization approval. See the
+[#100 memory assessment](firmware-memory-assessment.md) for the runtime
+comparison plan.
+
 ## Migration impact (expected)
 
 | Area | Likely impact |

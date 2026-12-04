@@ -890,7 +890,7 @@ static const char *slot_mode_name_for_live(uint8_t live_count)
  */
 static esp_err_t init_one_i2s_rx(
     uint8_t din_index,
-    i2s_port_t port,
+    int port,
     i2s_role_t role,
     int din_gpio,
     uint8_t channels_on_din

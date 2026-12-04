@@ -69,7 +69,7 @@ esp_err_t sp_i2s_init_rx(const sp_i2s_pins_t *pins, int sample_rate_hz)
     }
 
     /* Prefer I2S_NUM_1 when TX already owns port 0 (Output amp + future mic on one board). */
-    i2s_port_t port = s_tx_ready ? I2S_NUM_1 : I2S_NUM_0;
+    int port = s_tx_ready ? I2S_NUM_1 : I2S_NUM_0;
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(port, I2S_ROLE_MASTER);
     chan_cfg.auto_clear = true;
     ESP_RETURN_ON_ERROR(i2s_new_channel(&chan_cfg, NULL, &s_rx), TAG, "new rx channel");
