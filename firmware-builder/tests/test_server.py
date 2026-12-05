@@ -114,18 +114,18 @@ def test_builder_requires_admin_token(builder):
     )
     assert status == 200
     assert [target["id"] for target in targets] == [
-        "output-esp32",
-        "ear-esp32-s3",
         "ear-esp32-s3-idf6",
+        "ear-esp32-s3",
+        "output-esp32",
     ]
-    assert targets[2]["esp_idf_version"] == "v6.1.1"
-    assert targets[2]["firmware_series"] == "0.9"
-    assert targets[2]["diagnostic_profiles"] == targets[1]["diagnostic_profiles"]
-    assert targets[0]["hardware_revision"] == "generic"
+    assert targets[0]["esp_idf_version"] == "v6.1.1"
+    assert targets[0]["firmware_series"] == "0.9"
+    assert targets[0]["diagnostic_profiles"] == targets[1]["diagnostic_profiles"]
+    assert targets[2]["hardware_revision"] == "generic"
     assert targets[1]["chip"] == "esp32s3"
     assert targets[1]["node_type"] == "ear"
     assert targets[1]["hardware_revision"] == "esp32-s3-n16r8"
-    assert "diagnostic_profiles" not in targets[0]
+    assert "diagnostic_profiles" not in targets[2]
     assert [profile["id"] for profile in targets[1]["diagnostic_profiles"]] == list(
         server.dbmap_config.EAR_DIAGNOSTIC_PROFILES
     )

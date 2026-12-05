@@ -1,7 +1,8 @@
 # Offline EAR SDK comparison
 
-This build-only pair uses the shared firmware source tree. ESP-IDF v5.4.4
-remains the production reference. Both comparison
+This build-only pair uses the shared firmware source tree. ESP-IDF v6.1.1
+is the primary EAR development track. ESP-IDF v5.4.4 remains the supported
+compatibility and rollback baseline. Both comparison
 images use the existing EAR production diagnostic overlay on ESP32-S3/N16R8.
 
 ## Prepare images
@@ -48,7 +49,7 @@ the scratch source, generated configuration, build artifacts and linker map.
 rev=$(git rev-parse HEAD)
 run=$(mktemp -d)
 mkdir "$run/source" "$run/a" "$run/b"
-git archive "$rev" firmware | tar -x -C "$run/source"
+git archive "$rev" firmware firmware-builder/comparison docs/firmware-map | tar -x -C "$run/source"
 printf '%s\n' "$rev" > "$run/source-revision.txt"
 
 (
@@ -60,7 +61,8 @@ printf '%s\n' "$rev" > "$run/source-revision.txt"
           --user "$(id -u):$(id -g)" -e HOME=/tmp \
           -v "$run/source:/source:ro" -v "$run/$out:/out" \
           -v "$PWD/shared/trust/ca.crt:/certs/ca.crt:ro" \
-          "dbmap-idf-comparison:$version" > "$run/$out/build.log" 2>&1
+          "dbmap-idf-comparison:$version" bash /source/firmware-builder/comparison/build-ear.sh \
+          > "$run/$out/build.log" 2>&1
     done
 )
 ```
@@ -83,6 +85,10 @@ FIRMWARE_CJSON_DIR="$run/b/source/firmware/esp-ear/components/json/cJSON" \
 ```
 
 ## EAR unicast comparison for #100
+
+The normal EAR 0.9.x Firmware tab target now defaults to unicast-only.
+This comparison runner explicitly enables mDNS in A/B to retain the
+historical baselines. Only the comparison variant below turns it off.
 
 The firmware map defines `ear-idf6-unicast` as a comparison variant for the
 pinned EAR 0.9.x toolchain. Pass `-e DBMAP_BUILD_VARIANT=ear-idf6-unicast` to

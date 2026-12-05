@@ -52,20 +52,20 @@
     }
   },
   "targets": {
-    "output-esp32": {
-      "product": "output",
-      "series": "0.7",
-      "toolchain": "baseline",
-      "accept_legacy_series": true
+    "ear-esp32-s3-idf6": {
+      "product": "ear",
+      "series": "0.9"
     },
     "ear-esp32-s3": {
       "product": "ear",
       "series": "0.8",
       "accept_legacy_series": true
     },
-    "ear-esp32-s3-idf6": {
-      "product": "ear",
-      "series": "0.9"
+    "output-esp32": {
+      "product": "output",
+      "series": "0.7",
+      "toolchain": "baseline",
+      "accept_legacy_series": true
     }
   },
   "comparison_variants": {
