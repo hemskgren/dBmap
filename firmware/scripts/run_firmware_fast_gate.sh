@@ -223,6 +223,12 @@ run_host_tests() {
     ${nc_inc} \
     "${FIRMWARE_ROOT}/platform/node_common/mqtt_progress.c" \
     "${FIRMWARE_ROOT}/platform/node_common/test_host/test_mqtt_progress.c" || host_fail=1
+  if CC="${CC_BIN}" python3 "${FIRMWARE_ROOT}/platform/node_common/test_host/replay_mqtt_reconnect.py"; then
+    record_pass "host/mqtt_reconnect_replay"
+  else
+    record_fail "host/mqtt_reconnect_replay"
+    host_fail=1
+  fi
   run_host_one net_dispatch_sm \
     ${nc_inc} \
     "${FIRMWARE_ROOT}/platform/node_common/net_dispatch_sm.c" \

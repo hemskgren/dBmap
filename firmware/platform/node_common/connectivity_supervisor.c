@@ -72,6 +72,9 @@ void sp_connectivity_note_wifi_has_ip(bool has_ip)
     portENTER_CRITICAL(&s_lock);
     s_wifi_has_ip = has_ip;
     portEXIT_CRITICAL(&s_lock);
+    if (has_ip) {
+        sp_mqtt_request_reconnect();
+    }
 }
 
 void sp_connectivity_set_mqtt_hooks(
@@ -196,7 +199,6 @@ static void apply_action(sp_conn_sm_result_t result)
             sp_net_dispatch_post(SP_NET_OP_MQTT_PROGRESS);
         } else {
             sp_mqtt_request_reconnect();
-            sp_net_dispatch_post(SP_NET_OP_MQTT_RECONNECT);
         }
     } else if (result.action == SP_CONN_ACTION_RETRY_TIMER_PATH) {
         portENTER_CRITICAL(&s_lock);
@@ -209,10 +211,12 @@ static void apply_action(sp_conn_sm_result_t result)
             sp_net_dispatch_post_after(
                 SP_NET_OP_MQTT_PROGRESS, SP_CONN_TIMER_RETRY_MIN_MS
             );
+        } else if (result.fail_reason == SP_CONN_FAIL_MQTT_WATCHDOG_TIMER) {
+            /* Keep the fallback already reserved at the watchdog deadline. */
+            sp_net_dispatch_post(SP_NET_OP_MQTT_WATCHDOG);
         } else {
-            sp_net_dispatch_post_after(
-                SP_NET_OP_MQTT_RECONNECT, SP_CONN_TIMER_RETRY_MIN_MS
-            );
+            /* MQTT checks its retry deadline even when woken by a supervisor. */
+            sp_net_dispatch_post(SP_NET_OP_MQTT_RECONNECT);
         }
     } else if (result.action == SP_CONN_ACTION_RECORD_UNRECOVERABLE_STALL) {
         ESP_LOGE(
@@ -373,6 +377,10 @@ static void supervisor_task(void *arg)
             in.mqtt_backoff_waiting =
                 !in.mqtt_connected && in.mqtt_next_attempt_in_ms > 0;
         }
+        /* The MQTT snapshot can take its mutex. Never call it with the
+         * supervisor spinlock held: MQTT transitions also notify us. */
+        s3in.last_verified_ms =
+            (s_last_verified_fn != NULL) ? s_last_verified_fn() : 0;
 
         portENTER_CRITICAL(&s_lock);
         result = sp_conn_sm_evaluate(&s_sm, &in);
@@ -382,8 +390,6 @@ static void supervisor_task(void *arg)
 
         s3in.now_ms = now;
         s3in.supervisor_up_ms = (s_started_ms > 0) ? (now - s_started_ms) : 0;
-        s3in.last_verified_ms =
-            (s_last_verified_fn != NULL) ? s_last_verified_fn() : 0;
         s3in.worker_responsive =
             mon.worker_started && !worker_stalled
             && (in.worker_heartbeat_age_ms < 0
