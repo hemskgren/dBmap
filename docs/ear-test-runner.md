@@ -6,6 +6,8 @@ It **collects and describes** what the Hub received during intentional test peri
 
 Constraints: no firmware changes, no Observation protocol changes, no Hub ingest changes, no detector threshold changes.
 
+For independent physical WS rate checks on a spare board, see the [standalone WS counter](../firmware/tools/ear-ws-counter/README.md). Its measurements pair with Hub capture cadence while keeping the physical clock and the Hub report ledger separate.
+
 ## Quick start
 
 ```bash

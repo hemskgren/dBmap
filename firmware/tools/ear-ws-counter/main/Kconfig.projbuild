@@ -1,0 +1,10 @@
+menu "EAR WS counter"
+    config EAR_WS_INPUT_GPIO
+        int "Verified spare-board WS input GPIO (-1 leaves instrument unarmed)"
+        range -1 48
+        default -1
+    config EAR_WS_SCREEN_TX_GPIO
+        int "Verified screening-only RMT output GPIO (-1 leaves output disabled)"
+        range -1 48
+        default -1
+endmenu
