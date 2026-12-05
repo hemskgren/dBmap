@@ -16,7 +16,8 @@ if [[ -n ${DBMAP_COMPONENTS:-} ]]; then
 fi
 
 defaults="sdkconfig.defaults;sdkconfig.defaults.log-production"
-cmake_args=()
+# Preserve the historical A/B comparison with mDNS in both images.
+cmake_args=(-D DBMAP_MDNS=ON)
 if [[ -n ${DBMAP_BUILD_VARIANT:-} ]]; then
     # Match the experimental variant to the pinned toolchain in the map.
     python - "$source_root/docs/firmware-map/targets.json" "$DBMAP_BUILD_VARIANT" "$(idf.py --version | tail -n 1)" <<'PYMAP'
@@ -31,9 +32,7 @@ version = firmware_map["toolchains"][toolchain]["version"]
 if variant["mdns"] is not False or sys.argv[3] != f"ESP-IDF {version}":
     raise SystemExit("Unicast comparison requires its mapped ESP-IDF version.")
 PYMAP
-    defaults="$defaults;$output/unicast.defaults"
-    printf '%s\n' '# CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES is not set' > "$output/unicast.defaults"
-    cmake_args+=(-D DBMAP_MDNS=OFF)
+    cmake_args=(-D DBMAP_MDNS=OFF)
 fi
 
 cd "$project"

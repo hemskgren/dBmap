@@ -11,13 +11,11 @@ It does not change allocation policy, task sizing, protocols, or logging profile
 | B | ESP-IDF 6.1.1, same EAR profile, mandatory compatibility changes only | Build results belong in the [SDK assessment](firmware-esp-idf-6.1-migration-assessment.md). No integrated resource measurements yet |
 | C | B plus one separately approved optimization at a time | Pending approval and a measured B baseline |
 
-The B1a since-boot minimum free internal heap was 4,531 B on EAR-002 and
-4,835 B on EAR-003. The smallest sampled largest internal blocks were 22,528 B
-and 20,480 B, respectively. These samples and minima describe different times.
-DMA-capable heap and its largest block were not measured. Maximum PCM
-analysis wall time was about 111 ms and 262 ms respectively. These values
-do not establish CPU use or capacity at higher microphone counts.
-[EAR #101 B1a](https://github.com/hemskgren/dBmap/issues/101#issuecomment-7351368569)
+The historical mono runs and matched stereo runtime evidence are recorded in
+[#101](https://github.com/hemskgren/dBmap/issues/101) and
+[#100](https://github.com/hemskgren/dBmap/issues/100). Compare since-boot
+minima separately from sampled largest free blocks. Wall time alone
+cannot establish CPU use or capacity at higher microphone counts.
 
 The v5.4.4 reference ELF also identifies static internal data worth tracking.
 Examples are the analysis context (22,776 B), capture unique-value scratch
@@ -60,6 +58,55 @@ Source references include Espressif's [external RAM guide](https://docs.espressi
 [mbedTLS allocator](https://github.com/espressif/esp-idf/blob/v6.1.1/components/mbedtls/port/esp_mem.c),
 [HTTP client implementation](https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_http_client/esp_http_client.c),
 and the candidate's [pinned MQTT package](https://components.espressif.com/components/espressif/mqtt/versions/1.1.0).
+
+## Remove, Relocate, Reuse
+
+### Remove unused features at build time
+
+NVS stores the network profile and Hub endpoints. On both SDKs the existing
+policy can skip starting mDNS when the profile is explicitly external and the
+configured MQTT and HTTPS endpoints do not use `.local`. Local, missing or
+unknown profiles, a missing MQTT host (which defaults to `hub.local`), and
+`.local` endpoints keep mDNS available. The resolver can still start mDNS on
+demand and fall back to lwIP one-shot mDNS. Skipping initialization can avoid
+the configured 4,096 B internal mDNS task stack and its runtime objects while
+it stays off. NVS cannot remove linked code or static data.
+
+| Candidate | Observed in the unchanged A/B builds | Prerequisite for an approved C comparison |
+| --- | --- | --- |
+| Exclude the mDNS component | The EAR builds link mDNS through shared `node_common`. In A/B, `libmdns.a` contributes respectively 36,299/36,396 B of flash-mapped code and data and 2,411/2,171 B of static internal RAM. These are archive contributions, with generated map files processed by each pinned SDK's `esp_idf_size --archives`. They are independent of whether the task starts and are not measured removal deltas. | Consider only for a product build whose provisioning, default hostnames, recovery and endpoint changes work through unicast DNS or an approved IP endpoint. Gate the shared sources/dependency and the separate `CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES` capability if full exclusion is intended. The standard EAR 0.9.x target requires explicit unicast endpoints. Legacy `hub.local` installations use the compatibility track or an explicit mDNS-enabled build. Validate both HTTPS and MQTT resolution, name changes, TLS verification against the intended hostname or IP SAN, reconnection and OTA fallback. |
+| Remove unused TLS server code | Both builds have `CONFIG_ESP_HTTPS_SERVER_ENABLE` off while mbedTLS is configured for server and client. Both ELF files still contain `mbedtls_ssl_handshake_server_step`. PSK verification, client/server ESP-TLS tickets and TLS 1.3 are already disabled in these builds. Presence of an option is separate from linked size and runtime use. | Try native `CONFIG_MBEDTLS_TLS_CLIENT_ONLY` in isolation after confirming there are no supported embedded server or enterprise-authenticator paths. Measure section deltas. Check whether server-side cache and certificate-selection code disappear as a consequence before trying individual switches. Verify Hub and broker handshakes, clock handling, error paths and rollback. |
+| Omit unused public CA bundle | The full public bundle is selected in both EAR configurations. The standard bundle data and attach routine are in the discarded section lists in both linker maps and the final ELF files lack the bundle symbols. The configured bundle therefore gives no demonstrated EAR app-flash or internal RAM saving. Hub HTTPS and MQTT use the embedded Hub root explicitly. Output's public HTTPS audio path does attach the public bundle. | Treat this as a possible EAR build simplification only after tracing any enterprise or other optional trust path. Preserve the Output bundle where needed. Keep the product's Hub CA, chain and hostname checks, and confirm old/new certificate overlap, update, and rollback during root or leaf rotation. |
+| Gate optional TLS features individually | A/B enable ALPN and the ESP-TLS digital-signature peripheral adapter. The product Hub client call sites do not configure ALPN or that adapter. A/B configuration alone cannot establish flash, heap, or timing savings. | Check application and SDK users, including Wi-Fi enterprise paths and the intended server/broker configurations. Confirm linked symbol removal after each native change. Keep required TLS protocols, cipher suites and trust policy through certificate rotation and both Local and Regional paths. Confirm invalid, expired or untrusted certificates are still rejected. |
+
+The full mDNS/TLS decisions are product capabilities governed through the
+firmware map if approved. Keep these separate from LOG profile selection and
+preserve both production comparison artifacts. Source references include the
+[NVS network store](../firmware/platform/node_common/nvs_store.c),
+[mDNS policy](../firmware/platform/node_common/net_mdns_policy.c),
+[resolver](../firmware/platform/node_common/net_resolve.c),
+[shared component dependencies](../firmware/platform/node_common/CMakeLists.txt),
+[Output audio client](../firmware/output_components/output_audio/audio_player.c),
+[ESP-TLS](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/protocols/esp_tls.html),
+and [ESP x509 Certificate Bundle](https://docs.espressif.com/projects/esp-idf/en/v5.4.4/esp32s3/api-reference/protocols/esp_crt_bundle.html).
+
+### Relocate eligible allocations
+
+Keep internal DMA buffers, capture-time scratch and cache-off execution
+requirements on their current memory paths. Start with one native
+networking change in C, such as the MQTT outbox data option. Compare actual
+internal heap and contiguous DMA headroom at the same peak, and check
+whether PSRAM/cache contention lengthens DIN servicing gaps. Moving mbedTLS
+allocations is a separate trial affecting both HTTPS and MQTT.
+
+### Reuse existing capacity and results
+
+Reuse the existing body/serialization buffers and ownership boundaries
+where lifetimes permit. A reused HTTP connection or parsed CA store trades
+less repeated setup for a longer retained footprint. Compare overlap with
+MQTT reconnect, response parsing and OTA before selecting either. Preserve
+P5/P6 PCM ownership and avoid new buffers, tasks or copies to support
+networking experiments.
 
 ## Validation before selecting an optimization
 
