@@ -145,8 +145,13 @@ jobs:
           cp "$RUNNER_TEMP/sp-artifacts/security.js" "$artifact_context/sp-security-web/src/"
           for profile in hub regional/hub web regional/web; do
             tag="sp-security-check:${profile//\//-}"
-            docker buildx build --load --tag "$tag" --build-context "sp_packages=$artifact_context" "$profile"
+            contexts=(--build-context "sp_packages=$artifact_context")
+            if [ "$profile" = hub ]; then
+              contexts+=(--build-context "firmware_map=./docs/firmware-map")
+            fi
+            docker buildx build --load --tag "$tag" "${contexts[@]}" "$profile"
           done
+          docker run --rm --entrypoint cat sp-security-check:hub /app/firmware-map.json | cmp docs/firmware-map/targets.json
           for profile in web regional-web; do
             root=/web
             if [ "$profile" = web ]; then root=/app; fi
