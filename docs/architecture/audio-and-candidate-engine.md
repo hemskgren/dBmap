@@ -10,6 +10,8 @@ This document is the architecture for the Ear audio/candidate layer and for how 
 
 ---
 
+The [standalone EAR WS counter](../../firmware/tools/ear-ws-counter/README.md) measures the physical frame clock on a spare ESP32-S3. It runs outside the EAR acquisition and PCM ownership paths. Its clock-rate measurements complement P5/P6 accounting and leave receiver sample continuity as a separate verification.
+
 ## Concept glossary (do not mix)
 
 | Concept | What it is | What it is not |
