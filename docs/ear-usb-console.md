@@ -230,6 +230,9 @@ without AE generation reporting.
 
 ### P6 frame-bounded PCM acceptance
 
+For the bounded driver ledger and optional deterministic check, see
+[EAR #101 B2 diagnostic readiness](diagnostics/ear-b2-diagnostic-readiness.md).
+
 At 16 kHz and 1,000 ms the normal target is 16,000 complete frames per
 active channel. Metering and retained PCM consume the same groups. A scratch
 suffix survives the software window boundary and is used before that DIN is

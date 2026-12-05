@@ -188,6 +188,9 @@ run_host_tests() {
     ${mic_inc} \
     "${SP_MIC}/i2s_stereo.c" "${SP_MIC}/audio_metrics.c" \
     "${SP_MIC}/test_host/test_sp_mic_frame_cursor.c" || host_fail=1
+  run_host_one sp_mic_test_sequence \
+    ${mic_inc} \
+    "${SP_MIC}/test_host/test_sp_mic_test_sequence.c" || host_fail=1
   run_host_one sp_mic_window_job \
     ${mic_inc} \
     "${SP_MIC}/sp_mic_window_job.c" "${SP_MIC}/ear_mic_channel_api.c" \
