@@ -485,12 +485,13 @@ static void on_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 
     ESP_LOGI(TAG, "got IPv4 address " IPSTR, IP2STR(&event->ip_info.ip));
-    xEventGroupSetBits(s_wifi, GOT_IP);
-    sp_connectivity_note_wifi_has_ip(true);
-    apply_sm_result(&result);
+    /* Advance Stage 3 before exposing IP to a pending MQTT retry. */
     if (s_s3_got_ip != NULL) {
         s_s3_got_ip(s_iface_generation);
     }
+    xEventGroupSetBits(s_wifi, GOT_IP);
+    apply_sm_result(&result);
+    sp_connectivity_note_wifi_has_ip(true);
     sp_backoff_note_success(&s_backoff, now_ms());
     if (s_backoff.cfg.stable_reset_ms > 0) {
         const esp_timer_create_args_t stable_args = {
@@ -844,6 +845,7 @@ esp_err_t sp_wifi_start(const sp_network_t *net)
     }
     ESP_LOGI(TAG, "Wi-Fi up");
 
+#ifndef DBMAP_NO_MDNS
     if (sp_network_needs_mdns(net)) {
         esp_err_t mdns_err = sp_mdns_ensure();
         if (mdns_err == ESP_OK) {
@@ -856,6 +858,7 @@ esp_err_t sp_wifi_start(const sp_network_t *net)
             net->mqtt_profile[0] ? net->mqtt_profile : "(empty)"
         );
     }
+#endif
     return ESP_OK;
 }
 

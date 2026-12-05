@@ -22,6 +22,15 @@ GATE_ROOT="${FIRMWARE_GATE_ROOT:-${ESP_EAR}/.gate-builds}"
 
 MODE="fast" # fast | host-only | modularity-only
 CC_BIN="${CC:-cc}"
+CJSON_DIR="${FIRMWARE_CJSON_DIR:-}"
+if [[ -n "$CJSON_DIR" ]]; then
+  if [[ ! -f "$CJSON_DIR/cJSON.c" || ! -f "$CJSON_DIR/cJSON.h" ]]; then
+    printf 'FIRMWARE_CJSON_DIR must contain cJSON.c and cJSON.h: %s\n' "$CJSON_DIR" >&2
+    exit 1
+  fi
+elif [[ -n "${IDF_PATH:-}" && -f "${IDF_PATH}/components/json/cJSON/cJSON.c" ]]; then
+  CJSON_DIR="${IDF_PATH}/components/json/cJSON"
+fi
 KEEP_GATE_BUILDS=0
 # Explicit opt-out of Package 1 mandatory EAR host suites (default: required).
 PLATFORM_DSP_ONLY=0
@@ -51,6 +60,7 @@ run_firmware_fast_gate.sh — Ear firmware fast test gate
 
 Environment:
   FIRMWARE_GATE_ROOT  Override isolated build parent (default: esp-ear/.gate-builds)
+  FIRMWARE_CJSON_DIR  Directory containing pinned cJSON.c and cJSON.h for host tests
   CC                  Host C compiler (default: cc)
 EOF
 }
@@ -213,6 +223,12 @@ run_host_tests() {
     ${nc_inc} \
     "${FIRMWARE_ROOT}/platform/node_common/mqtt_progress.c" \
     "${FIRMWARE_ROOT}/platform/node_common/test_host/test_mqtt_progress.c" || host_fail=1
+  if CC="${CC_BIN}" python3 "${FIRMWARE_ROOT}/platform/node_common/test_host/replay_mqtt_reconnect.py"; then
+    record_pass "host/mqtt_reconnect_replay"
+  else
+    record_fail "host/mqtt_reconnect_replay"
+    host_fail=1
+  fi
   run_host_one net_dispatch_sm \
     ${nc_inc} \
     "${FIRMWARE_ROOT}/platform/node_common/net_dispatch_sm.c" \
@@ -403,9 +419,9 @@ run_host_tests() {
     fi
     local p8_json_inc=()
     local p8_json_link=()
-    if [[ -n "${IDF_PATH:-}" && -f "${IDF_PATH}/components/json/cJSON/cJSON.c" ]]; then
-      p8_json_inc=("-I${IDF_PATH}/components/json/cJSON")
-      p8_json_link=("${IDF_PATH}/components/json/cJSON/cJSON.c")
+    if [[ -n "$CJSON_DIR" ]]; then
+      p8_json_inc=("-I${CJSON_DIR}")
+      p8_json_link=("${CJSON_DIR}/cJSON.c")
     elif [[ -f /usr/include/cjson/cJSON.h ]]; then
       p8_json_inc=(-I/usr/include/cjson)
       p8_json_link=(-lcjson)
@@ -484,17 +500,17 @@ run_host_tests() {
         "${EAR_OBS}/ear_promotion_policy.c" \
         "${EAR_OBS}/test_host/test_ear_siren_se_public.c" || host_fail=1
       # AS-001 assessment fill + Observation JSON (requires IDF cJSON).
-      if [[ -n "${IDF_PATH:-}" && -f "${IDF_PATH}/components/json/cJSON/cJSON.c" ]]; then
+      if [[ -n "$CJSON_DIR" ]]; then
         local EAR_ACOU_INC="${FIRMWARE_ROOT}/products/dbmap/ear/ear_acoustic/include"
         run_host_one ear_cls_as001 \
           ${ae_inc} "-I${EAR_OBS}/include" "-I${EAR_ACOU_INC}" \
-          "-I${IDF_PATH}/components/json/cJSON" \
+          "-I${CJSON_DIR}" \
           "${EAR_OBS}/ear_cls_as001.c" \
           "${EAR_OBS}/observation_payload.c" \
-          "${IDF_PATH}/components/json/cJSON/cJSON.c" \
+          "${CJSON_DIR}/cJSON.c" \
           "${EAR_OBS}/test_host/test_ear_cls_as001.c" || host_fail=1
       else
-        record_skip "host/ear_cls_as001 (IDF_PATH/cJSON unavailable)"
+        record_skip "host/ear_cls_as001 (cJSON source unavailable)"
       fi
       run_host_one ae_sig_module_independence \
         ${ae_inc} "-I${EAR_OBS}/include" "-I${PLAT_OBS}/include" \
@@ -927,16 +943,16 @@ run_observation_publish_contract() {
   local cjson_inc=""
   local cjson_src=""
   local cjson_lib=""
-  if [[ -n "${IDF_PATH:-}" && -f "${IDF_PATH}/components/json/cJSON/cJSON.c" ]]; then
-    cjson_inc="-I${IDF_PATH}/components/json/cJSON"
-    cjson_src="${IDF_PATH}/components/json/cJSON/cJSON.c"
+  if [[ -n "$CJSON_DIR" ]]; then
+    cjson_inc="-I${CJSON_DIR}"
+    cjson_src="${CJSON_DIR}/cJSON.c"
   elif [[ -f /usr/include/cjson/cJSON.h ]]; then
     cjson_inc="-I/usr/include/cjson"
     cjson_lib="-lcjson"
   elif [[ -f /usr/include/cJSON.h ]]; then
     cjson_lib="-lcjson"
   else
-    log "FAIL  contract missing cJSON (IDF_PATH or libcjson-dev)"
+    log "FAIL  contract missing cJSON (FIRMWARE_CJSON_DIR, IDF_PATH, or libcjson-dev)"
     missing=1
   fi
   if [[ "${missing}" -ne 0 ]]; then

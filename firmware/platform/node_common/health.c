@@ -7,6 +7,7 @@
 #include "sp_mqtt.h"
 #include "sp_wifi.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
 
@@ -49,6 +50,7 @@ static cJSON *build_state(const sp_effective_t *cfg, bool include_diag)
     cJSON_AddNumberToObject(o, "protocol_version", 1);
     cJSON_AddStringToObject(o, "node_id", cfg->identity.node_id[0] ? cfg->identity.node_id : "UNPROVISIONED");
     cJSON_AddStringToObject(o, "firmware_version", CONFIG_DBMAP_FIRMWARE_VERSION);
+    cJSON_AddStringToObject(o, "esp_idf_version", esp_get_idf_version());
     cJSON_AddStringToObject(o, "hardware_revision", cfg->identity.hardware_revision);
     cJSON_AddNumberToObject(o, "config_version", cfg->config.config_version);
     cJSON_AddNumberToObject(o, "calibration_version", cfg->config.calibration_version);

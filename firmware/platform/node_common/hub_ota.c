@@ -12,13 +12,18 @@
 #include "sp_wifi.h"
 #include "esp_app_format.h"
 #include "esp_http_client.h"
+#include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#if ESP_IDF_VERSION_MAJOR >= 6
+#include "psa/crypto.h"
+#else
 #include "mbedtls/sha256.h"
+#endif
 #include "sdkconfig.h"
 
 static const char *TAG = "sp_ota";
@@ -323,9 +328,22 @@ esp_err_t sp_ota_apply(
         return err;
     }
 
+#if ESP_IDF_VERSION_MAJOR >= 6
+    psa_hash_operation_t sha_ctx = PSA_HASH_OPERATION_INIT;
+    if (psa_crypto_init() != PSA_SUCCESS ||
+        psa_hash_setup(&sha_ctx, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+        (void)psa_hash_abort(&sha_ctx);
+        esp_http_client_cleanup(client);
+        esp_ota_abort(ota);
+        s_in_flight = false;
+        ESP_LOGW(TAG, "OTA failed; SHA-256 setup");
+        return ESP_FAIL;
+    }
+#else
     mbedtls_sha256_context sha_ctx;
     mbedtls_sha256_init(&sha_ctx);
     mbedtls_sha256_starts(&sha_ctx, 0);
+#endif
 
     uint32_t written = 0;
     while (written < app_size_bytes) {
@@ -349,15 +367,34 @@ esp_err_t sp_ota_apply(
             ESP_LOGW(TAG, "OTA failed; write (%s)", esp_err_to_name(err));
             break;
         }
+#if ESP_IDF_VERSION_MAJOR >= 6
+        if (psa_hash_update(&sha_ctx, s_ota_read_buf, (size_t)n) != PSA_SUCCESS) {
+            err = ESP_FAIL;
+            ESP_LOGW(TAG, "OTA failed; SHA-256 update");
+            break;
+        }
+#else
         mbedtls_sha256_update(&sha_ctx, s_ota_read_buf, (size_t)n);
+#endif
         written += (uint32_t)n;
     }
 
     esp_http_client_cleanup(client);
 
     uint8_t actual_sha[32];
+#if ESP_IDF_VERSION_MAJOR >= 6
+    size_t hash_size = 0;
+    if (err == ESP_OK && written == app_size_bytes &&
+        (psa_hash_finish(&sha_ctx, actual_sha, sizeof(actual_sha), &hash_size) != PSA_SUCCESS ||
+         hash_size != sizeof(actual_sha))) {
+        err = ESP_FAIL;
+        ESP_LOGW(TAG, "OTA failed; SHA-256 finish");
+    }
+    (void)psa_hash_abort(&sha_ctx);
+#else
     mbedtls_sha256_finish(&sha_ctx, actual_sha);
     mbedtls_sha256_free(&sha_ctx);
+#endif
 
     if (err != ESP_OK || written != app_size_bytes) {
         esp_ota_abort(ota);

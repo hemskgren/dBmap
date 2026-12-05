@@ -1,5 +1,6 @@
 #include "sp_mqtt.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <strings.h>
 #include <string.h>
@@ -26,17 +27,22 @@ static esp_mqtt_client_handle_t s_client;
 static sp_command_cb_t s_cmd;
 static void *s_ctx;
 static const sp_effective_t *s_cfg;
-static bool s_connected;
-static bool s_disconnect_handled;
+static atomic_bool s_connected;
 static char s_uri[192];
 static char s_client_id[DBMAP_NODE_ID_MAX];
 static sp_backoff_t s_backoff;
+/* The existing MQTT mutex serializes retry reservations, watchdog
+ * deadlines and backoff with SDK events. Timer callbacks only post work. */
+static int64_t s_retry_due_ms;
+static int64_t s_watchdog_due_ms;
+static uint32_t s_attempt;
+static bool s_session_verified;
 static esp_timer_handle_t s_reconnect_timer;
 static esp_timer_handle_t s_stable_timer;
 static esp_timer_handle_t s_connect_watchdog;
 static esp_timer_handle_t s_progress_timer;
 static sp_mqtt_progress_t s_progress;
-static SemaphoreHandle_t s_progress_mu;
+static _Atomic(SemaphoreHandle_t) s_mqtt_mu;
 static char s_configured_host[DBMAP_HOST_MAX];
 static char s_verify_name[DBMAP_HOST_MAX];
 static uint16_t s_mqtt_port;
@@ -54,55 +60,48 @@ static int64_t now_ms(void)
     return esp_timer_get_time() / 1000;
 }
 
-static void progress_lock(void)
+static void mqtt_lock(void)
 {
-    if (s_progress_mu != NULL) {
-        (void)xSemaphoreTake(s_progress_mu, portMAX_DELAY);
-    }
+    (void)xSemaphoreTake(s_mqtt_mu, portMAX_DELAY);
 }
 
-static void progress_unlock(void)
+static void mqtt_unlock(void)
 {
-    if (s_progress_mu != NULL) {
-        (void)xSemaphoreGive(s_progress_mu);
-    }
+    (void)xSemaphoreGive(s_mqtt_mu);
 }
 
 static int64_t hook_progress_age(int64_t now)
 {
     int64_t age;
-    progress_lock();
+    mqtt_lock();
     age = sp_mqtt_progress_age_ms(&s_progress, now);
-    progress_unlock();
+    mqtt_unlock();
     return age;
 }
 
 static bool hook_progress_expired(int64_t now)
 {
     bool expired;
-    progress_lock();
+    mqtt_lock();
     expired = sp_mqtt_progress_expired(&s_progress, now);
-    progress_unlock();
+    mqtt_unlock();
     return expired;
 }
 
 static int64_t hook_next_attempt_in(int64_t now)
 {
-    if (s_connected) {
-        return 0;
-    }
-    if (s_backoff.next_attempt_at_ms <= now) {
-        return 0;
-    }
-    return s_backoff.next_attempt_at_ms - now;
+    mqtt_lock();
+    int64_t due = s_retry_due_ms;
+    mqtt_unlock();
+    return due > now ? due - now : 0;
 }
 
 static int64_t hook_last_verified(void)
 {
     int64_t stamp;
-    progress_lock();
+    mqtt_lock();
     stamp = sp_mqtt_progress_last_verified_ms(&s_progress);
-    progress_unlock();
+    mqtt_unlock();
     return stamp;
 }
 
@@ -116,7 +115,9 @@ static void stable_timer_cb(void *arg);
 static void connect_watchdog_cb(void *arg);
 static void progress_timer_cb(void *arg);
 static void schedule_reconnect(void);
-static void arm_connect_watchdog(void);
+static esp_err_t start_mqtt_attempt(bool start, uint32_t attempt);
+static uint32_t begin_attempt(void);
+static void record_recreate_failure(esp_err_t err);
 static void arm_progress_timer(void);
 static esp_err_t mqtt_recreate(void);
 static void mqtt_on_connect_watchdog(void);
@@ -167,17 +168,70 @@ static void defer_mqtt_op(sp_net_op_t op, uint32_t delay_ms)
     sp_net_dispatch_post_after(op, delay_ms);
 }
 
-static void arm_connect_watchdog(void)
+/* Keep the same two timer allocations across attempts. An allocated handle
+ * does not represent scheduled work; the deadlines do. Caller holds the lock. */
+static bool arm_recovery_timer(esp_timer_handle_t *timer, uint32_t delay_ms, esp_timer_cb_t cb)
 {
-    if (!arm_oneshot(
+    if (*timer == NULL) {
+        const esp_timer_create_args_t args = {.callback = cb, .name = "mqtt_bo"};
+        if (esp_timer_create(&args, timer) != ESP_OK) {
+            *timer = NULL;
+            return false;
+        }
+    }
+    esp_timer_stop(*timer);
+    return esp_timer_start_once(*timer, (uint64_t)delay_ms * 1000) == ESP_OK;
+}
+
+static void clear_watchdog(void)
+{
+    s_watchdog_due_ms = 0;
+    if (s_connect_watchdog != NULL) {
+        esp_timer_stop(s_connect_watchdog);
+    }
+    sp_backoff_set_in_flight(&s_backoff, false);
+}
+
+static uint32_t begin_attempt(void)
+{
+    sp_backoff_set_in_flight(&s_backoff, true);
+    s_watchdog_due_ms = now_ms() + MQTT_CONNECT_WATCHDOG_MS;
+    if (!arm_recovery_timer(
             &s_connect_watchdog, MQTT_CONNECT_WATCHDOG_MS, connect_watchdog_cb
         )) {
         ESP_LOGW(TAG, "failed to arm MQTT connect watchdog; deferring");
         sp_connectivity_note_timer_arm_failed(SP_CONN_FAIL_MQTT_WATCHDOG_TIMER);
-        defer_mqtt_op(SP_NET_OP_MQTT_WATCHDOG, SP_CONN_TIMER_RETRY_MIN_MS);
-        return;
+        defer_mqtt_op(SP_NET_OP_MQTT_WATCHDOG, MQTT_CONNECT_WATCHDOG_MS);
+    } else {
+        sp_connectivity_note_timer_arm_ok();
     }
-    sp_connectivity_note_timer_arm_ok();
+    return ++s_attempt;
+}
+
+static void fail_attempt(const char *reason, bool force_recreate)
+{
+    clear_watchdog();
+    sp_diag_note_mqtt_connect_failure();
+    sp_backoff_note_failure(&s_backoff, now_ms());
+    s_force_stop_start = force_recreate;
+    ESP_LOGW(TAG, "connection attempt %lu failed: %s", (unsigned long)s_attempt, reason);
+    schedule_reconnect();
+}
+
+static esp_err_t start_mqtt_attempt(bool start, uint32_t attempt)
+{
+    if (sp_lifecycle_ota_reboot_pending()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = start ? esp_mqtt_client_start(s_client) : esp_mqtt_client_reconnect(s_client);
+    if (err != ESP_OK) {
+        mqtt_lock();
+        if (s_attempt == attempt && sp_backoff_is_in_flight(&s_backoff)) {
+            fail_attempt(esp_err_to_name(err), true);
+        }
+        mqtt_unlock();
+    }
+    return err;
 }
 
 static void arm_progress_timer(void)
@@ -237,60 +291,40 @@ static esp_err_t rebuild_broker_uri(void)
 
 static void try_reconnect(void)
 {
-    if (!sp_net_dispatch_is_worker()) {
-        sp_net_dispatch_post(SP_NET_OP_MQTT_RECONNECT);
+    const bool has_ip = sp_wifi_has_ip();
+    mqtt_lock();
+    if (s_connected && sp_backoff_poll_stable(&s_backoff, now_ms())) {
+        ESP_LOGI(TAG, "MQTT connection stable; backoff reset");
+    }
+    if (sp_lifecycle_ota_reboot_pending() || s_recreate_active || s_client == NULL
+        || s_connected || sp_backoff_is_in_flight(&s_backoff)) {
+        mqtt_unlock();
         return;
     }
-    if (sp_lifecycle_ota_reboot_pending()) {
+    /* A timer post, periodic request and GOT_IP can all wake the same worker.
+     * Only the worker consumes the reservation, and only when it is due. */
+    const int64_t now = now_ms();
+    if (s_retry_due_ms > now) {
+        mqtt_unlock();
         return;
     }
-    if (s_client == NULL || s_connected) {
-        return;
-    }
-    if (sp_backoff_is_in_flight(&s_backoff)) {
-        /* A prior reconnect() returned OK but CONNECTED/DISCONNECTED never arrived.
-         * Keep a watchdog alive so in_flight cannot stall reconnect forever. */
-        if (s_connect_watchdog == NULL) {
-            ESP_LOGW(TAG, "connect still in flight; arming watchdog");
-            arm_connect_watchdog();
-        }
-        return;
-    }
-    if (!sp_wifi_has_ip()) {
-        ESP_LOGW(TAG, "deferring MQTT reconnect; Wi-Fi has no IP");
-        if (!arm_oneshot(&s_reconnect_timer, 2000, reconnect_timer_cb)) {
-            sp_connectivity_note_timer_arm_failed(SP_CONN_FAIL_MQTT_RECONNECT_TIMER);
-            defer_mqtt_op(SP_NET_OP_MQTT_RECONNECT, 2000);
-        }
-        return;
-    }
-    if (!sp_backoff_ready(&s_backoff, now_ms())) {
+    s_retry_due_ms = 0;
+    if (!has_ip || !sp_backoff_ready(&s_backoff, now)) {
         schedule_reconnect();
+        mqtt_unlock();
         return;
     }
 
     const bool escalate = s_force_stop_start ||
                           s_backoff.consecutive_failures >= MQTT_RECONNECT_ESCALATE_AFTER;
     s_force_stop_start = false;
-    esp_err_t err;
+    const uint32_t attempt = escalate ? 0 : begin_attempt();
+    mqtt_unlock();
     if (escalate) {
-        ESP_LOGW(TAG, "MQTT recovery via client recreate (failures=%lu)",
-                 (unsigned long)s_backoff.consecutive_failures);
-        err = mqtt_recreate();
+        ESP_LOGW(TAG, "MQTT recovery via client recreate");
+        record_recreate_failure(mqtt_recreate());
     } else {
-        sp_backoff_set_in_flight(&s_backoff, true);
-        sp_diag_note_mqtt_connect_attempt();
-        arm_connect_watchdog();
-        err = esp_mqtt_client_reconnect(s_client);
-    }
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "reconnect start failed: %s", esp_err_to_name(err));
-        cancel_timer(&s_connect_watchdog);
-        sp_diag_note_mqtt_connect_failure();
-        sp_backoff_note_failure(&s_backoff, now_ms());
-        sp_backoff_set_in_flight(&s_backoff, false);
-        s_force_stop_start = true;
-        schedule_reconnect();
+        (void)start_mqtt_attempt(false, attempt);
     }
 }
 
@@ -325,33 +359,49 @@ static esp_err_t mqtt_recreate(void)
     if (uri_err != ESP_OK) {
         return uri_err;
     }
+    mqtt_lock();
+    if (sp_lifecycle_ota_reboot_pending()) {
+        mqtt_unlock();
+        return ESP_OK;
+    }
     s_recreate_active = true;
-    s_disconnect_handled = true;
     s_connected = false;
     sp_connectivity_note_mqtt_connected(false);
-    cancel_timer(&s_reconnect_timer);
+    s_retry_due_ms = 0;
+    clear_watchdog();
     cancel_timer(&s_stable_timer);
-    cancel_timer(&s_connect_watchdog);
     cancel_timer(&s_progress_timer);
-    progress_lock();
     sp_mqtt_progress_on_disconnected(&s_progress);
-    progress_unlock();
+    mqtt_unlock();
     if (s_client != NULL) {
         (void)esp_mqtt_client_stop(s_client);
         esp_mqtt_client_destroy(s_client);
         s_client = NULL;
     }
     esp_err_t err = mqtt_open_client();
-    if (err != ESP_OK) {
-        s_recreate_active = false;
-        return err;
-    }
-    sp_backoff_set_in_flight(&s_backoff, true);
-    sp_diag_note_mqtt_connect_attempt();
-    arm_connect_watchdog();
-    err = esp_mqtt_client_start(s_client);
+    mqtt_lock();
+    const uint32_t attempt = err == ESP_OK ? begin_attempt() : 0;
     s_recreate_active = false;
+    mqtt_unlock();
+    if (err == ESP_OK) {
+        /* Once the attempt is reserved, new-client events are authoritative
+         * even when they arrive before the start API returns. */
+        (void)start_mqtt_attempt(true, attempt);
+    }
     return err;
+}
+
+static void record_recreate_failure(esp_err_t err)
+{
+    if (err != ESP_OK) {
+        mqtt_lock();
+        sp_diag_note_mqtt_connect_failure();
+        sp_backoff_note_failure(&s_backoff, now_ms());
+        s_force_stop_start = true;
+        ESP_LOGW(TAG, "client recreate setup failed: %s", esp_err_to_name(err));
+        schedule_reconnect();
+        mqtt_unlock();
+    }
 }
 
 static void mqtt_worker_reconnect(void)
@@ -369,29 +419,33 @@ static void mqtt_worker_progress(void)
     mqtt_on_progress_expired();
 }
 
+/* Caller holds the lock. Reserve one deadline, including when the existing
+ * delayed-dispatch fallback is needed. Wakes never extend an existing wait. */
 static void schedule_reconnect(void)
 {
-    if (sp_lifecycle_ota_reboot_pending()) {
+    if (s_retry_due_ms != 0 || sp_lifecycle_ota_reboot_pending()) {
         return;
     }
-    uint32_t delay = sp_backoff_delay_ms(&s_backoff, mqtt_rand32);
-    int64_t ready_in = s_backoff.next_attempt_at_ms - now_ms();
-    if (ready_in > 0 && (uint32_t)ready_in < delay) {
+    const int64_t now = now_ms();
+    const bool has_ip = sp_wifi_has_ip();
+    uint32_t delay = has_ip ? sp_backoff_delay_ms(&s_backoff, mqtt_rand32) : 2000;
+    const int64_t ready_in = s_backoff.next_attempt_at_ms - now;
+    if (has_ip && ready_in > (int64_t)delay) {
         delay = (uint32_t)ready_in;
     }
-    if (delay < 1) {
-        delay = 1;
-    }
-    ESP_LOGI(TAG, "scheduling reconnect in %lu ms (failures=%lu)",
-             (unsigned long)delay,
-             (unsigned long)s_backoff.consecutive_failures);
-    if (!arm_oneshot(&s_reconnect_timer, delay, reconnect_timer_cb)) {
-        ESP_LOGW(TAG, "failed to arm MQTT reconnect timer; deferring via sp_net");
+    s_retry_due_ms = now + delay;
+    if (!arm_recovery_timer(&s_reconnect_timer, delay, reconnect_timer_cb)) {
+        ESP_LOGW(TAG, "failed to arm MQTT retry; requesting delayed dispatch in %lu ms",
+                 (unsigned long)delay);
         sp_connectivity_note_timer_arm_failed(SP_CONN_FAIL_MQTT_RECONNECT_TIMER);
         defer_mqtt_op(SP_NET_OP_MQTT_RECONNECT, delay);
         return;
     }
     sp_connectivity_note_timer_arm_ok();
+    if (has_ip) {
+        ESP_LOGI(TAG, "retry armed in %lu ms (failures=%lu)",
+                 (unsigned long)delay, (unsigned long)s_backoff.consecutive_failures);
+    }
 }
 
 static void reconnect_timer_cb(void *arg)
@@ -414,97 +468,72 @@ static void progress_timer_cb(void *arg)
 
 static void mqtt_on_connect_watchdog(void)
 {
-    if (s_connected || sp_lifecycle_ota_reboot_pending()) {
-        return;
+    mqtt_lock();
+    /* The post is only a wake. It can outlive its timer and even cross into
+     * another attempt. The current attempt's deadline alone is authoritative. */
+    if (!sp_lifecycle_ota_reboot_pending() && s_watchdog_due_ms != 0
+        && now_ms() >= s_watchdog_due_ms) {
+        fail_attempt("connect watchdog expired", true);
     }
-    ESP_LOGW(TAG, "MQTT connect watchdog fired; forcing client recreate");
-    cancel_timer(&s_reconnect_timer);
-    sp_backoff_set_in_flight(&s_backoff, false);
-    sp_diag_note_mqtt_connect_failure();
-    sp_backoff_note_failure(&s_backoff, now_ms());
-    s_disconnect_handled = true;
-    s_force_stop_start = true;
-    schedule_reconnect();
+    mqtt_unlock();
 }
 
 static void mqtt_on_progress_expired(void)
 {
-    bool expired;
-    if (sp_lifecycle_ota_reboot_pending()) {
+    mqtt_lock();
+    if (!s_connected || sp_lifecycle_ota_reboot_pending()) {
+        mqtt_unlock();
         return;
     }
-    progress_lock();
-    expired = sp_mqtt_progress_expired(&s_progress, now_ms());
-    progress_unlock();
-    if (!s_connected) {
-        /* Timer-arm retry path may land here while already clearing. */
-        return;
-    }
-    if (!expired) {
-        /* Deferred re-arm after a timer create failure, or supervisor nudge. */
+    if (!sp_mqtt_progress_expired(&s_progress, now_ms())) {
         arm_progress_timer();
+        mqtt_unlock();
         return;
     }
-    ESP_LOGW(
-        TAG,
-        "no verified MQTT progress for %lu ms; recreating client",
-        (unsigned long)SP_MQTT_PROGRESS_LIMIT_MS
-    );
+    ESP_LOGW(TAG, "no verified MQTT progress for %lu ms; recreating client",
+             (unsigned long)SP_MQTT_PROGRESS_LIMIT_MS);
     s_connected = false;
     sp_connectivity_note_mqtt_connected(false);
-    s_disconnect_handled = true;
-    s_force_stop_start = true;
     sp_diag_note_mqtt_disconnect();
-    sp_backoff_set_in_flight(&s_backoff, false);
     sp_backoff_note_failure(&s_backoff, now_ms());
-    esp_err_t err = mqtt_recreate();
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "progress recovery recreate failed: %s", esp_err_to_name(err));
-        cancel_timer(&s_connect_watchdog);
-        sp_diag_note_mqtt_connect_failure();
-        sp_backoff_note_failure(&s_backoff, now_ms());
-        sp_backoff_set_in_flight(&s_backoff, false);
-        s_force_stop_start = true;
-        schedule_reconnect();
-    }
+    mqtt_unlock();
+    record_recreate_failure(mqtt_recreate());
 }
 
 static void stable_timer_cb(void *arg)
 {
     (void)arg;
-    if (sp_backoff_poll_stable(&s_backoff, now_ms())) {
-        ESP_LOGI(TAG, "MQTT connection stable; backoff reset");
-    }
+    sp_net_dispatch_post(SP_NET_OP_MQTT_RECONNECT);
 }
 
 static void on_connected(void)
 {
-    s_connected = true;
-    sp_connectivity_note_mqtt_connected(true);
-    s_disconnect_handled = false;
-    s_force_stop_start = false;
-    sp_backoff_set_in_flight(&s_backoff, false);
-    cancel_timer(&s_reconnect_timer);
-    cancel_timer(&s_connect_watchdog);
+    mqtt_lock();
     if (sp_lifecycle_ota_reboot_pending()) {
+        mqtt_unlock();
         ESP_LOGI(TAG, "connected during OTA reboot pending (ignored)");
         return;
     }
+    s_connected = true;
+    sp_connectivity_note_mqtt_connected(true);
+    s_session_verified = false;
+    s_force_stop_start = false;
+    s_retry_due_ms = 0;
+    clear_watchdog();
+    cancel_timer(&s_reconnect_timer);
+    cancel_timer(&s_connect_watchdog);
     sp_diag_note_mqtt_reconnect();
     sp_backoff_note_success(&s_backoff, now_ms());
-    progress_lock();
     sp_mqtt_progress_on_connected(&s_progress, now_ms());
-    progress_unlock();
     arm_progress_timer();
-    if (s_backoff.cfg.stable_reset_ms > 0) {
-        if (!arm_oneshot(
-                &s_stable_timer, s_backoff.cfg.stable_reset_ms, stable_timer_cb
-            )) {
-            ESP_LOGW(TAG, "failed to arm MQTT stable timer");
-            sp_connectivity_note_timer_arm_failed(SP_CONN_FAIL_MQTT_STABLE_TIMER);
-        }
+    if (s_backoff.cfg.stable_reset_ms > 0 && !arm_oneshot(
+            &s_stable_timer, s_backoff.cfg.stable_reset_ms, stable_timer_cb
+        )) {
+        ESP_LOGW(TAG, "failed to arm MQTT stable timer");
+        sp_connectivity_note_timer_arm_failed(SP_CONN_FAIL_MQTT_STABLE_TIMER);
     }
-    ESP_LOGI(TAG, "connected");
+    ESP_LOGI(TAG, "connected (attempt=%lu)", (unsigned long)s_attempt);
+    mqtt_unlock();
     if (s_cfg) {
         esp_mqtt_client_subscribe(s_client, s_cfg->topics.command, 1);
     }
@@ -512,53 +541,35 @@ static void on_connected(void)
 
 static void on_disconnected(void)
 {
-    if (s_recreate_active) {
+    mqtt_lock();
+    if (s_recreate_active || sp_lifecycle_ota_reboot_pending()) {
+        mqtt_unlock();
+        return;
+    }
+    if (s_connected) {
         s_connected = false;
         sp_connectivity_note_mqtt_connected(false);
-        sp_backoff_set_in_flight(&s_backoff, false);
-        progress_lock();
         sp_mqtt_progress_on_disconnected(&s_progress);
-        progress_unlock();
         cancel_timer(&s_stable_timer);
         cancel_timer(&s_progress_timer);
-        return;
-    }
-    const bool was_connected = s_connected;
-    s_connected = false;
-    sp_connectivity_note_mqtt_connected(false);
-    sp_backoff_set_in_flight(&s_backoff, false);
-    progress_lock();
-    sp_mqtt_progress_on_disconnected(&s_progress);
-    progress_unlock();
-    cancel_timer(&s_stable_timer);
-    cancel_timer(&s_connect_watchdog);
-    cancel_timer(&s_progress_timer);
-
-    if (sp_lifecycle_ota_reboot_pending()) {
-        /* Expected teardown before OTA reboot: log only, no reconnect/diag. */
-        ESP_LOGI(TAG, "disconnect during OTA reboot pending (expected)");
-        s_disconnect_handled = true;
-        (void)was_connected;
         sp_diag_note_mqtt_disconnect();
-        return;
+        sp_backoff_note_failure(&s_backoff, now_ms());
+        ESP_LOGW(TAG, "disconnected (established session)");
+        schedule_reconnect();
+    } else if (sp_backoff_is_in_flight(&s_backoff)) {
+        fail_attempt("disconnected before session established", false);
     }
+    mqtt_unlock();
+}
 
-    if (s_disconnect_handled) {
-        /* Duplicate DISCONNECTED while already down — do not re-count or steepen. */
-        if (s_reconnect_timer == NULL) {
-            schedule_reconnect();
-        }
-        return;
+static void note_verified_progress(void)
+{
+    arm_progress_timer();
+    sp_connectivity_note_mqtt_verified();
+    if (!s_session_verified) {
+        s_session_verified = true;
+        ESP_LOGI(TAG, "MQTT progress verified (attempt=%lu)", (unsigned long)s_attempt);
     }
-    s_disconnect_handled = true;
-
-    if (was_connected) {
-        sp_diag_note_mqtt_disconnect();
-    } else {
-        sp_diag_note_mqtt_connect_failure();
-    }
-    sp_backoff_note_failure(&s_backoff, now_ms());
-    schedule_reconnect();
 }
 
 static void mqtt_event(void *handler_args, esp_event_base_t base, int32_t event_id, void *event_data)
@@ -567,44 +578,42 @@ static void mqtt_event(void *handler_args, esp_event_base_t base, int32_t event_
     (void)base;
     esp_mqtt_event_handle_t event = event_data;
     switch (event_id) {
+    case MQTT_EVENT_BEFORE_CONNECT:
+        mqtt_lock();
+        if (sp_backoff_is_in_flight(&s_backoff)) {
+            sp_diag_note_mqtt_connect_attempt();
+            ESP_LOGI(TAG, "transport connect (attempt=%lu)", (unsigned long)s_attempt);
+        }
+        mqtt_unlock();
+        break;
     case MQTT_EVENT_CONNECTED:
         on_connected();
         break;
     case MQTT_EVENT_DISCONNECTED:
-        ESP_LOGW(TAG, "disconnected");
         on_disconnected();
         break;
     case MQTT_EVENT_ERROR:
-        /* Prefer DISCONNECTED for counters; still keep recovery alive if ERROR is alone. */
+        /* DISCONNECTED or the watchdog accounts for the terminal outcome. */
         if (event->error_handle) {
             ESP_LOGW(TAG,
-                     "error type=%d connect_return=%d esp_tls=%d tls_stack=%d sock=%d",
+                     "error type=%d connect_return=%d esp_tls=%d tls_stack=%d cert_flags=0x%x sock_errno=%d",
                      (int)event->error_handle->error_type,
                      (int)event->error_handle->connect_return_code,
                      event->error_handle->esp_tls_last_esp_err,
                      event->error_handle->esp_tls_stack_err,
-                     event->error_handle->esp_tls_cert_verify_flags);
+                     (unsigned)event->error_handle->esp_tls_cert_verify_flags,
+                     event->error_handle->esp_transport_sock_errno);
         } else {
             ESP_LOGW(TAG, "error");
         }
-        if (!s_connected && !sp_lifecycle_ota_reboot_pending()) {
-            if (sp_backoff_is_in_flight(&s_backoff) && s_connect_watchdog == NULL) {
-                arm_connect_watchdog();
-            } else if (s_reconnect_timer == NULL && !sp_backoff_is_in_flight(&s_backoff)) {
-                schedule_reconnect();
-            }
-        }
         break;
     case MQTT_EVENT_DATA: {
-        bool rearm = false;
-        progress_lock();
+        mqtt_lock();
         sp_mqtt_progress_on_inbound_data(&s_progress, now_ms());
-        rearm = s_progress.connected;
-        progress_unlock();
-        if (rearm) {
-            arm_progress_timer();
-            sp_connectivity_note_mqtt_verified();
+        if (s_progress.connected) {
+            note_verified_progress();
         }
+        mqtt_unlock();
         if (s_cmd && s_cfg && event->topic_len == (int)strlen(s_cfg->topics.command) &&
             memcmp(event->topic, s_cfg->topics.command, event->topic_len) == 0) {
             s_cmd(event->data, event->data_len, s_ctx);
@@ -613,13 +622,12 @@ static void mqtt_event(void *handler_args, esp_event_base_t base, int32_t event_
     }
     case MQTT_EVENT_PUBLISHED: {
         sp_mqtt_progress_pub_result_t pub;
-        progress_lock();
+        mqtt_lock();
         pub = sp_mqtt_progress_on_published(&s_progress, event->msg_id, now_ms());
-        progress_unlock();
         if (pub == SP_MQTT_PROGRESS_PUB_VERIFIED) {
-            arm_progress_timer();
-            sp_connectivity_note_mqtt_verified();
+            note_verified_progress();
         }
+        mqtt_unlock();
         /* PARKED_EARLY: deadline refreshes when note_qos1 observes the park. */
         if (s_pub_events != NULL && event->msg_id == s_wait_msg_id && s_wait_msg_id > 0) {
             xEventGroupSetBits(s_pub_events, PUBACK_BIT);
@@ -638,20 +646,22 @@ esp_err_t sp_mqtt_start(const sp_effective_t *cfg, sp_command_cb_t on_command, v
     s_ctx = ctx;
     s_connected = false;
     sp_connectivity_note_mqtt_connected(false);
-    s_disconnect_handled = false;
     s_wait_msg_id = 0;
     if (s_pub_events == NULL) {
         s_pub_events = xEventGroupCreate();
     }
-    if (s_progress_mu == NULL) {
-        s_progress_mu = xSemaphoreCreateMutex();
+    if (s_mqtt_mu == NULL) {
+        s_mqtt_mu = xSemaphoreCreateMutex();
+        if (s_mqtt_mu == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
     }
     sp_backoff_config_t bo_cfg;
     sp_backoff_config_mqtt(&bo_cfg);
     sp_backoff_init(&s_backoff, &bo_cfg);
-    progress_lock();
+    mqtt_lock();
     sp_mqtt_progress_init(&s_progress);
-    progress_unlock();
+    mqtt_unlock();
     sp_connectivity_set_mqtt_hooks(
         hook_progress_age,
         hook_progress_expired,
@@ -691,15 +701,19 @@ esp_err_t sp_mqtt_start(const sp_effective_t *cfg, sp_command_cb_t on_command, v
     sp_net_dispatch_bind(SP_NET_OP_MQTT_PROGRESS, mqtt_worker_progress);
     sp_connectivity_start();
 
+    mqtt_lock();
+    s_recreate_active = true;
+    mqtt_unlock();
     esp_err_t open_err = mqtt_open_client();
+    mqtt_lock();
+    const uint32_t attempt = open_err == ESP_OK ? begin_attempt() : 0;
+    s_recreate_active = false;
+    mqtt_unlock();
     if (open_err != ESP_OK) {
         return open_err;
     }
     ESP_LOGI(TAG, "starting client_id=%s uri=%s (exponential reconnect backoff)", s_client_id, s_uri);
-    sp_backoff_set_in_flight(&s_backoff, true);
-    sp_diag_note_mqtt_connect_attempt();
-    arm_connect_watchdog();
-    return esp_mqtt_client_start(s_client);
+    return start_mqtt_attempt(true, attempt);
 }
 
 esp_mqtt_client_handle_t sp_mqtt_handle(void)
@@ -709,22 +723,22 @@ esp_mqtt_client_handle_t sp_mqtt_handle(void)
 
 bool sp_mqtt_is_connected(void)
 {
-    return s_connected && s_client != NULL;
+    return s_connected;
 }
 
 void sp_mqtt_request_reconnect(void)
 {
-    if (s_client == NULL || s_connected || sp_lifecycle_ota_reboot_pending()) {
+    /* Wi-Fi can notify GOT_IP before the MQTT state mutex exists. The
+     * handle is published once at startup and remains valid for this boot. */
+    if (s_mqtt_mu == NULL) {
         return;
     }
-    if (sp_backoff_is_in_flight(&s_backoff)) {
-        if (s_connect_watchdog == NULL) {
-            arm_connect_watchdog();
-        }
-        return;
-    }
-    if (s_reconnect_timer == NULL) {
-        schedule_reconnect();
+    mqtt_lock();
+    const bool pending = !s_recreate_active && s_client != NULL && !s_connected
+                         && !sp_lifecycle_ota_reboot_pending();
+    mqtt_unlock();
+    if (pending) {
+        sp_net_dispatch_post(SP_NET_OP_MQTT_RECONNECT);
     }
 }
 
@@ -752,17 +766,16 @@ esp_err_t sp_mqtt_publish_json_result(
     }
     if (msg_id > 0 && qos > 0) {
         sp_mqtt_progress_note_result_t note;
-        progress_lock();
+        mqtt_lock();
         note = sp_mqtt_progress_note_qos1(&s_progress, msg_id, now_ms());
-        progress_unlock();
         if (note == SP_MQTT_PROGRESS_NOTE_VERIFIED_EARLY) {
-            arm_progress_timer();
-            sp_connectivity_note_mqtt_verified();
+            note_verified_progress();
         }
+        mqtt_unlock();
     } else if (qos <= 0) {
-        progress_lock();
+        mqtt_lock();
         sp_mqtt_progress_note_qos0(&s_progress);
-        progress_unlock();
+        mqtt_unlock();
     }
     return msg_id >= 0 ? ESP_OK : ESP_FAIL;
 }
@@ -787,13 +800,12 @@ esp_err_t sp_mqtt_publish_json_wait(
     }
     if (msg_id > 0 && qos > 0) {
         sp_mqtt_progress_note_result_t note;
-        progress_lock();
+        mqtt_lock();
         note = sp_mqtt_progress_note_qos1(&s_progress, msg_id, now_ms());
-        progress_unlock();
         if (note == SP_MQTT_PROGRESS_NOTE_VERIFIED_EARLY) {
-            arm_progress_timer();
-            sp_connectivity_note_mqtt_verified();
+            note_verified_progress();
         }
+        mqtt_unlock();
     }
     if (qos <= 0) {
         /* QoS 0 has no PUBACK; treat enqueue as success. */
@@ -813,12 +825,19 @@ esp_err_t sp_mqtt_publish_json_wait(
 
 void sp_mqtt_prepare_ota_reboot(void)
 {
+    if (s_mqtt_mu == NULL) {
+        return;
+    }
+    mqtt_lock();
+    s_retry_due_ms = 0;
+    clear_watchdog();
     cancel_timer(&s_reconnect_timer);
     cancel_timer(&s_stable_timer);
     cancel_timer(&s_connect_watchdog);
     cancel_timer(&s_progress_timer);
-    sp_backoff_set_in_flight(&s_backoff, false);
-    if (s_client == NULL || !s_connected) {
+    const bool connected = s_connected;
+    mqtt_unlock();
+    if (!connected) {
         return;
     }
     /* Best-effort quick disconnect; DISCONNECTED is treated as expected teardown. */

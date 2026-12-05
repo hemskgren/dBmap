@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import io
 import ipaddress
 import json
 import os
@@ -38,55 +39,39 @@ FIRMWARE_VERSION_PATTERN = re.compile(
     r"(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)\.(?P<patch>0|[1-9][0-9]*)(?:[-+][0-9A-Za-z.-]+)?\Z"
 )
 TARGET_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-TARGETS = {
-    "output-esp32": {
-        "project": FIRMWARE_SOURCE,
-        # Full platform tree is copied as ../platform; esp-output CMakeLists
-        # registers only platform/node_common (not mic/observation).
-        "components": FIRMWARE_ROOT / "platform",
-        "components_work_name": "platform",
-        # Output-only tree (Helix/LittleFS). Not copied for Ear builds.
-        "extra_component_trees": [
-            {
-                "src": FIRMWARE_ROOT / "output_components",
-                "dest": "output_components",
-            }
-        ],
-        "chip": "esp32",
-        "node_type": "output",
-        "hardware_revision": "generic",
-        "idf_version": "v5.4.4",
-        "flash_components": {
-            "0x1000": "bootloader.bin",
-            "0x8000": "partition-table.bin",
-            "0x10000": "ota_data_initial.bin",
-            "0x20000": "esp-output.bin",
-        },
-    },
-    "ear-esp32-s3": {
-        "project": FIRMWARE_ROOT / "esp-ear",
-        "components": FIRMWARE_ROOT / "platform",
-        "components_work_name": "platform",
-        # Platform + dBmap Ear product modules (not Output Helix deps).
-        "extra_component_trees": [
-            {
-                "src": FIRMWARE_ROOT / "products" / "dbmap" / "ear",
-                "dest": "products/dbmap/ear",
-            }
-        ],
-        "chip": "esp32s3",
-        "node_type": "ear",
-        "hardware_revision": "esp32-s3-n16r8",
-        "idf_version": "v5.4.4",
-        "flash_components": {
-            # ESP32-S3 bootloader offset is 0x0 (ESP32 classic uses 0x1000).
-            "0x0": "bootloader.bin",
-            "0x8000": "partition-table.bin",
-            "0x10000": "ota_data_initial.bin",
-            "0x20000": "esp-ear.bin",
-        },
-    },
-}
+
+
+def _build_targets() -> dict:
+    firmware_map = dbmap_config.FIRMWARE_MAP
+    targets = {}
+    for target, selection in firmware_map["targets"].items():
+        node_type = selection["product"]
+        product = firmware_map["products"][node_type]
+        series = selection["series"]
+        toolchain = (
+            selection.get("toolchain") or firmware_map["firmware_series"][series]
+        )
+        extra = product["extra_components"]
+        targets[target] = {
+            "project": FIRMWARE_SOURCE
+            if node_type == "output"
+            else FIRMWARE_ROOT / product["project"],
+            "components": FIRMWARE_ROOT / "platform",
+            "extra_component_trees": [{"src": FIRMWARE_ROOT / extra, "dest": extra}],
+            "node_type": node_type,
+            "chip": product["chip"],
+            "hardware_revision": product["hardware_revision"],
+            "flash_components": product["flash_components"],
+            "idf_version": firmware_map["toolchains"][toolchain]["version"],
+            "toolchain": toolchain,
+            "series": series,
+            "profiles": firmware_map["diagnostic_profiles"].get(node_type, {}),
+        }
+    return targets
+
+
+TARGETS = _build_targets()
+
 SECRET_CONFIG = (
     "CONFIG_DBMAP_WIFI_SSID",
     "CONFIG_DBMAP_WIFI_PASSWORD",
@@ -320,7 +305,7 @@ def _next_firmware_version(base_version: str) -> str:
         version = job.get("firmware_version")
         if isinstance(version, str):
             parsed = _version_tuple(version)
-            if parsed is not None:
+            if parsed is not None and parsed[:2] == base[:2]:
                 used_versions.append(parsed)
 
     if not used_versions or base > max(used_versions):
@@ -353,19 +338,38 @@ def _release_firmware_id(manifest: dict, artifact_sha256: str) -> str:
     return firmware_id
 
 
+def _release_manifest(data: bytes, job: dict) -> dict:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    for field in ("target", "firmware_version", "esp_idf_version"):
+        if job.get(field) and job[field] != manifest.get(field):
+            raise ValueError(f"Build artifact {field} does not match the job.")
+    return manifest
+
+
+def _sdk_command(toolchain: str, *command: str) -> list[str]:
+    if toolchain == "candidate":
+        return ["dbmap-run-sdk6", *command]
+    return list(command)
+
+
 def _check_toolchain(target: str, work_dir: Path, log_path: Path) -> None:
-    code, output = _run_stage(["idf.py", "--version"], work_dir, log_path)
-    if code != 0 or TARGETS[target]["idf_version"] not in output:
+    config = TARGETS[target]
+    code, output = _run_stage(
+        _sdk_command(config["toolchain"], "idf.py", "--version"), work_dir, log_path
+    )
+    if code != 0 or not output.strip().endswith(f"ESP-IDF {config['idf_version']}"):
         raise RuntimeError("The pinned ESP-IDF toolchain check failed.")
 
 
-def _run_ear_fast_gate(log_path: Path) -> None:
+def _run_ear_fast_gate(
+    log_path: Path, *, source: Path | None = None, toolchain: str = "baseline"
+) -> None:
     """Mandatory Ear fast gate before configure/build. Non-zero exit aborts the job."""
-    gate = FIRMWARE_ROOT / "scripts" / "run_firmware_fast_gate.sh"
+    source = FIRMWARE_ROOT if source is None else source
+    gate = source / "scripts" / "run_firmware_fast_gate.sh"
     if not gate.is_file():
-        raise RuntimeError(
-            f"Ear fast test gate script is missing at {gate}."
-        )
+        raise RuntimeError(f"Ear fast test gate script is missing at {gate}.")
     # Isolated modularity builds write under esp-ear/.gate-builds (gitignored).
     # The firmware tree is mounted read-only in Compose — use artifacts workspace.
     gate_root = ARTIFACTS / ".gate-builds" / f"builder-{os.getpid()}"
@@ -374,8 +378,8 @@ def _run_ear_fast_gate(log_path: Path) -> None:
     env["FIRMWARE_GATE_ROOT"] = str(gate_root)
     _append_log(log_path, "Running Ear firmware fast test gate…")
     code, output = _run_stage(
-        ["bash", str(gate)],
-        FIRMWARE_ROOT,
+        _sdk_command(toolchain, "bash", str(gate)),
+        source,
         log_path,
         env=env,
     )
@@ -399,12 +403,8 @@ def _extra_component_srcs(target_config: dict) -> list[Path]:
 
 
 def _validate_profile(target: str, profile: object) -> str:
-    if (
-        target != "ear-esp32-s3"
-        or not isinstance(profile, str)
-        or profile not in dbmap_config.EAR_DIAGNOSTIC_PROFILES
-    ):
-        raise ValueError("Select a supported diagnostic profile for ear-esp32-s3.")
+    if not isinstance(profile, str) or profile not in TARGETS[target]["profiles"]:
+        raise ValueError("Select a supported diagnostic profile for this target.")
     return profile
 
 
@@ -429,6 +429,8 @@ def _target_dbmap_config(
         "node_type": target_config["node_type"],
         "hardware_revision": target_config["hardware_revision"],
         "esp_idf_version": target_config["idf_version"],
+        "firmware_series": target_config["series"],
+        "build_container": target_config["toolchain"],
         **({"profile": profile} if profile is not None else {}),
         **resolved,
     }
@@ -459,7 +461,7 @@ def _build(job_id: str, target: str) -> None:
     job_path = JOBS / f"{job_id}.json"
     work_root = ARTIFACTS / f".work-{job_id}"
     target_config = TARGETS.get(target)
-    work_dir = work_root / target
+    work_dir = work_root / (target_config["project"].name if target_config else target)
     artifact_dir = ARTIFACTS / job_id
     log_path = JOBS / f"{job_id}.log"
     job = json.loads(job_path.read_text(encoding="utf-8"))
@@ -478,10 +480,14 @@ def _build(job_id: str, target: str) -> None:
                 "The firmware source directory is not mounted into the builder."
             )
 
+        toolchain = target_config["toolchain"]
+        ignored = ["build", "sdkconfig", "sdkconfig.old"]
+        if toolchain == "candidate":
+            ignored.extend(["dependencies.lock", "managed_components"])
         shutil.copytree(
             target_config["project"],
             work_dir,
-            ignore=shutil.ignore_patterns("build", "sdkconfig", "sdkconfig.old"),
+            ignore=shutil.ignore_patterns(*ignored),
         )
         components_name = target_config.get("components_work_name", "platform")
         shutil.copytree(target_config["components"], work_root / components_name)
@@ -498,6 +504,11 @@ def _build(job_id: str, target: str) -> None:
                 )
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(src, dest)
+        if toolchain == "candidate":
+            for name in ("mqtt", "json"):
+                shutil.copytree(
+                    Path("/opt/dbmap-components") / name, work_dir / "components" / name
+                )
         _install_hub_ca(work_dir)
         for defaults in work_dir.glob("sdkconfig.defaults*"):
             _clear_device_secrets(defaults)
@@ -506,10 +517,13 @@ def _build(job_id: str, target: str) -> None:
         _persist(job)
         _check_toolchain(target, work_dir, log_path)
 
-        if target == "ear-esp32-s3":
+        if target_config["node_type"] == "ear":
             job.update(stage="testing")
             _persist(job)
-            _run_ear_fast_gate(log_path)
+            gate = work_root / "scripts" / "run_firmware_fast_gate.sh"
+            gate.parent.mkdir()
+            shutil.copyfile(FIRMWARE_ROOT / "scripts" / gate.name, gate)
+            _run_ear_fast_gate(log_path, source=work_root, toolchain=toolchain)
 
         defaults_args = []
         if profile is not None:
@@ -525,7 +539,9 @@ def _build(job_id: str, target: str) -> None:
         job.update(stage="configuring")
         _persist(job)
         code, _output = _run_stage(
-            ["idf.py", *defaults_args, "set-target", TARGETS[target]["chip"]],
+            _sdk_command(
+                toolchain, "idf.py", *defaults_args, "set-target", target_config["chip"]
+            ),
             work_dir,
             log_path,
         )
@@ -541,6 +557,8 @@ def _build(job_id: str, target: str) -> None:
             raise RuntimeError("NTP_SERVER must be a valid DNS name or IPv4 address.")
         _set_sdkconfig_string(sdkconfig, "CONFIG_DBMAP_NTP_SERVER", NTP_SERVER)
         base_version = _sdkconfig_string(sdkconfig, "CONFIG_DBMAP_FIRMWARE_VERSION")
+        if base_version.rsplit(".", 1)[0] != target_config["series"]:
+            base_version = f"{target_config['series']}.0"
         firmware_version = _next_firmware_version(base_version)
         _set_sdkconfig_string(
             sdkconfig, "CONFIG_DBMAP_FIRMWARE_VERSION", firmware_version
@@ -558,7 +576,9 @@ def _build(job_id: str, target: str) -> None:
         job.update(stage="building")
         _persist(job)
         code, _output = _run_stage(
-            ["idf.py", *defaults_args, "build"], work_dir, log_path
+            _sdk_command(toolchain, "idf.py", *defaults_args, "build"),
+            work_dir,
+            log_path,
         )
         if code != 0:
             raise RuntimeError("ESP-IDF firmware build failed.")
@@ -581,6 +601,19 @@ def _build(job_id: str, target: str) -> None:
         job.update(stage="finalizing")
         _persist(job)
         build_dir = work_dir / "build"
+        description = json.loads(
+            (build_dir / "project_description.json").read_text(encoding="utf-8")
+        )
+        if (
+            description.get("target") != target_config["chip"]
+            or description.get("project_version") != firmware_version
+            or description.get("git_revision") != target_config["idf_version"]
+            or _sdkconfig_string(sdkconfig, "CONFIG_DBMAP_FIRMWARE_VERSION")
+            != firmware_version
+        ):
+            raise RuntimeError(
+                "Built firmware identity does not match the selected target and version."
+            )
         entries = _artifact_entries(build_dir, target_config["flash_components"])
         artifact_dir.mkdir(mode=0o700)
         bundle_path = artifact_dir / "firmware.zip"
@@ -599,11 +632,8 @@ def _build(job_id: str, target: str) -> None:
                 "chip": target_config["chip"],
                 "node_type": target_config["node_type"],
                 "hardware_revision": target_config["hardware_revision"],
-                "esp_idf_version": target_config["idf_version"],
-                "firmware_version": _sdkconfig_string(
-                    work_dir / "sdkconfig",
-                    "CONFIG_DBMAP_FIRMWARE_VERSION",
-                ),
+                "esp_idf_version": description["git_revision"],
+                "firmware_version": description["project_version"],
                 "configuration_version": 0,
                 "nvs_preserved": True,
                 "flash_components": manifest_entries,
@@ -616,6 +646,7 @@ def _build(job_id: str, target: str) -> None:
             status="succeeded",
             stage="complete",
             firmware_version=manifest["firmware_version"],
+            esp_idf_version=manifest["esp_idf_version"],
             artifact={"sha256": digest, "size_bytes": bundle_path.stat().st_size},
             config=config_tree,
             finished_at=time.time(),
@@ -718,14 +749,16 @@ class Handler(BaseHTTPRequestHandler):
                         "node_type": target["node_type"],
                         "hardware_revision": target["hardware_revision"],
                         "esp_idf_version": target["idf_version"],
+                        "firmware_series": target["series"],
+                        "build_container": target["toolchain"],
                         **(
                             {
                                 "diagnostic_profiles": [
                                     {"id": key, "label": label}
-                                    for key, label in dbmap_config.EAR_DIAGNOSTIC_PROFILES.items()
+                                    for key, label in target["profiles"].items()
                                 ]
                             }
-                            if target_id == "ear-esp32-s3"
+                            if target["profiles"]
                             else {}
                         ),
                     }
@@ -815,8 +848,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(500, "Build artifact integrity check failed.")
                 return
             try:
-                with zipfile.ZipFile(bundle) as archive:
-                    manifest = json.loads(archive.read("manifest.json"))
+                manifest = _release_manifest(data, job)
                 firmware_id = _release_firmware_id(manifest, job["artifact"]["sha256"])
             except (
                 KeyError,
@@ -857,8 +889,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(500, "Build artifact integrity check failed.")
                 return
             try:
-                with zipfile.ZipFile(bundle) as archive:
-                    manifest = json.loads(archive.read("manifest.json"))
+                manifest = _release_manifest(data, job)
                 started_at = datetime.fromtimestamp(job["started_at"], UTC)
                 firmware_id = _release_firmware_id(manifest, digest)
                 metadata = {
@@ -981,6 +1012,7 @@ class Handler(BaseHTTPRequestHandler):
                 "target": body["target"],
                 **({"profile": profile} if profile is not None else {}),
                 "hardware_revision": TARGETS[body["target"]]["hardware_revision"],
+                "esp_idf_version": TARGETS[body["target"]]["idf_version"],
                 "status": "queued",
                 "stage": "queued",
                 "created_at": time.time(),
@@ -1038,12 +1070,17 @@ def _public_job(job: dict) -> dict:
     target = TARGETS.get(str(job.get("target", "")))
     if not public.get("hardware_revision") and target:
         public["hardware_revision"] = target["hardware_revision"]
-    if not public.get("firmware_version") and job.get("status") == "succeeded":
+    identity_fields = ("firmware_version", "esp_idf_version")
+    if job.get("status") == "succeeded" and any(
+        not public.get(field) for field in identity_fields
+    ):
         bundle = ARTIFACTS / str(job.get("id", "")) / "firmware.zip"
         try:
             with zipfile.ZipFile(bundle) as archive:
                 manifest = json.loads(archive.read("manifest.json"))
-            public["firmware_version"] = manifest.get("firmware_version")
+            for field in identity_fields:
+                if not public.get(field):
+                    public[field] = manifest.get(field)
         except (
             OSError,
             KeyError,

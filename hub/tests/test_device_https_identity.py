@@ -1,4 +1,6 @@
 import hashlib
+import io
+import zipfile
 
 import pytest
 from app.config import settings
@@ -14,7 +16,11 @@ from app.ids import token_hash
 from app.main import create_app
 from app.models import DesiredState, NodeCredential
 from fastapi.testclient import TestClient
-from test_firmware_catalog import make_firmware_pair, upload_pair
+from test_firmware_catalog import (
+    make_ear_firmware_pair,
+    make_firmware_pair,
+    upload_pair,
+)
 
 
 def _admin() -> dict[str, str]:
@@ -22,12 +28,17 @@ def _admin() -> dict[str, str]:
 
 
 def _provision(
-    client: TestClient, firmware_id: str, firmware_version: str
+    client: TestClient,
+    firmware_id: str,
+    firmware_version: str,
+    *,
+    node_type: str = "output",
+    hardware_revision: str = "OUTPUT-DEV-V1",
 ) -> tuple[str, str, str]:
     created = client.post(
         "/api/v1/nodes",
         headers=_admin(),
-        json={"node_type": "output", "hardware_revision": "OUTPUT-DEV-V1"},
+        json={"node_type": node_type, "hardware_revision": hardware_revision},
     )
     assert created.status_code == 200, created.text
     node_id = created.json()["node_id"]
@@ -41,7 +52,7 @@ def _provision(
         "/api/v1/provision",
         json={
             "bootstrap_token": created.json()["bootstrap_token"],
-            "hardware_revision": "OUTPUT-DEV-V1",
+            "hardware_revision": hardware_revision,
             "firmware_version": "0.0.1",
         },
     )
@@ -366,6 +377,38 @@ def test_device_ota_image_is_desired_scoped_with_sha_and_size_guard(
         ).status_code
         == 404
     )
+
+
+def test_candidate_ear_ota_requires_matching_registered_hardware(tmp_path, monkeypatch):
+    catalog_dir = tmp_path / "firmware-catalog"
+    monkeypatch.setattr(api, "FIRMWARE_CATALOG_DIR", catalog_dir)
+    monkeypatch.setattr(settings, "firmware_catalog_dir", str(catalog_dir))
+    client = TestClient(create_app())
+
+    version = "0.9.0"
+    firmware_id, bundle, metadata = make_ear_firmware_pair(
+        "ear-esp32-s3-idf6", version, "v6.1.1", (version, "v6.1.1")
+    )
+    uploaded = upload_pair(client, firmware_id, bundle, metadata)
+    assert uploaded.status_code == 201, uploaded.text
+
+    for hardware, expected_status in (("esp32-s3-n16r8", 200), ("other", 409)):
+        _node, _bootstrap, token = _provision(
+            client, firmware_id, version, node_type="ear", hardware_revision=hardware
+        )
+        headers = {"Authorization": f"Bearer {token}"}
+        desired = client.get("/api/v1/device/desired-firmware", headers=headers)
+        delivery = client.get("/api/v1/device/ota-image", headers=headers)
+        assert desired.status_code == 200
+        assert delivery.status_code == expected_status, delivery.text
+        if expected_status == 200:
+            with zipfile.ZipFile(io.BytesIO(bundle)) as archive:
+                assert delivery.content == archive.read("esp-ear.bin")
+            digest = hashlib.sha256(delivery.content).hexdigest()
+            assert desired.json()["app_sha256"] == digest
+            assert delivery.headers["x-content-sha256"] == digest
+        else:
+            assert desired.json()["app_size_bytes"] == 0
 
 
 def test_desired_firmware_withholds_image_when_version_mismatches_catalog(

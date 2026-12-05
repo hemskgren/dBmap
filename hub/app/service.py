@@ -492,6 +492,9 @@ def device_desired_firmware(db: Session, node: Node) -> DeviceDesiredFirmware:
                 firmware_id,
                 include_candidate=True,
             )
+            firmware_catalog.require_device_compatibility(
+                json.loads(entry.metadata_json), node.node_type, node.hardware_revision
+            )
             catalog_version = catalog_entry_firmware_version(entry)
             # Version-only Desired edits leave a stale firmware_id; withhold the image so the
             # device cannot OTA-loop the same binary under a new Desired version string.
@@ -512,6 +515,7 @@ def device_desired_firmware(db: Session, node: Node) -> DeviceDesiredFirmware:
         except (
             firmware_catalog.FirmwareNotFound,
             firmware_catalog.FirmwareArtifactIntegrityError,
+            firmware_catalog.FirmwareNotCompatible,
         ):
             pass
     return DeviceDesiredFirmware(

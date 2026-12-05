@@ -3,6 +3,8 @@ FROM python:3.14-slim
 WORKDIR /app
 COPY pyproject.toml /app/pyproject.toml
 COPY app /app/app
+COPY --from=firmware_map targets.json /app/firmware-map.json
+ENV DBMAP_FIRMWARE_MAP=/app/firmware-map.json
 COPY --from=sp_packages sp-security /build/sp-security
 COPY --from=sp_packages sp-device-monitor /build/sp-device-monitor
 COPY --from=sp_packages sp-device-management /build/sp-device-management

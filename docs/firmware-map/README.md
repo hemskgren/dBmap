@@ -1,9 +1,33 @@
 # Platform Firmware Map
 
 Traceable index of **Sensor Platform**, **hardware**, **product**, and **ESP-IDF**
-composition for dBmap firmware. The map does **not** replace Kconfig, compile-time
-`#define`s, builder target metadata, or runtime defaults. Those remain the
-authoritative configuration sources. This tree classifies and cites them.
+composition for dBmap firmware. [targets.json](targets.json) defines the build
+targets consumed by the builder and Hub. Kconfig, compile-time definitions and
+the project defaults govern firmware behavior.
+
+| Build target | Firmware series | SDK policy | Pinned build container stage |
+| --- | --- | --- | --- |
+| `output-esp32` | 0.7.x (existing Output series) | 5.4.x | `baseline` · v5.4.4 |
+| `ear-esp32-s3` | 0.8.x | 5.4.x | `baseline` · v5.4.4 |
+| `ear-esp32-s3-idf6` | 0.9.x | 6.x | `candidate` · v6.1.1 |
+
+ESP-IDF v6.1.1 is the primary EAR development track. Use `ear-esp32-s3-idf6`
+for new 0.9.x work. ESP-IDF v5.4.4 remains supported for EAR 0.8.x
+compatibility and rollback, and remains the Output SDK. Build target
+selection stays explicit. The existing `baseline` and `candidate`
+container-stage identifiers also preserve compatibility with the offline
+A/B build procedures.
+
+Both EAR targets build `firmware/esp-ear` using the existing EAR diagnostic
+profiles. Each job gets a private source copy, sdkconfig, dependency inputs and
+build output. The candidate uses the pinned offline MQTT and cJSON packages.
+The standard 0.9.x EAR build uses unicast endpoints. EAR 0.8.x and Output retain their network defaults.
+
+Build results and release metadata carry the application version and SDK
+version. For the governed series, the catalog checks these against the ESP
+application descriptor, chip and target. OTA also checks the selected
+device's type and hardware revision. Reporting firmware includes its running
+SDK version in hello and health. See the [offline build procedures](../../firmware-builder/comparison/README.md).
 
 **First documented composition**
 
@@ -11,8 +35,8 @@ authoritative configuration sources. This tree classifies and cites them.
 | --- | --- |
 | Product | dBmap EAR |
 | Hardware profile | `esp32-s3-n16r8` |
-| Builder target | `ear-esp32-s3` |
-| Primary ESP-IDF | `v5.4.4` |
+| Builder target | `ear-esp32-s3-idf6` |
+| Primary ESP-IDF | `v6.1.1` |
 
 ## Document map
 
@@ -63,7 +87,7 @@ only. They are **not** implemented, configured, measured, or verified.
 | `context.origin` / `critical_path` | Hub schema + EAR payload accept `critical_path`; auto-detect still disabled |
 | DoA / TDOA | Not implemented; any interval (e.g. 3 s) is `proposed` lab intent only |
 | Analysis Scheduler / Resource Manager | Future Platform — not implemented |
-| ESP-IDF migration | Unchanged; primary remains v5.4.4 |
+| ESP-IDF migration | v6.1.1 is primary for EAR 0.9.x. v5.4.4 remains supported for EAR 0.8.x and Output. |
 
 Stereo pair ΔRMS / Δpeak is **not** direction estimation
 ([AE types](../../firmware/products/dbmap/ear/audio_engine/include/ae_types.h)).

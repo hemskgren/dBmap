@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
 
-EAR_DIAGNOSTIC_PROFILES = {
-    "production": "Production",
-    "development": "Development",
-    "pcm-verification": "PCM verification",
-    "acoustic-diagnosis": "Acoustic diagnosis",
-    "full-diagnostics": "Full diagnostics",
-    "calibration": "Calibration",
-}
+FIRMWARE_MAP = json.loads(
+    Path(os.environ.get(
+        "DBMAP_FIRMWARE_MAP",
+        Path(__file__).resolve().parents[1] / "docs/firmware-map/targets.json",
+    )).read_text(encoding="utf-8")
+)
+EAR_DIAGNOSTIC_PROFILES = FIRMWARE_MAP["diagnostic_profiles"]["ear"]
 
 AE_DIAG = "CONFIG_DBMAP_EAR_AE_DIAG"
 AE_CADENCE = "CONFIG_DBMAP_EAR_AE_DIAG_EVERY_N"

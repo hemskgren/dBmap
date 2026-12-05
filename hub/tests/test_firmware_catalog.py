@@ -753,13 +753,30 @@ def test_upload_requires_filenames_to_match_metadata_id(catalog_client):
     assert not (catalog_dir / f"{firmware_id}.zip").exists()
 
 
-def make_ear_firmware_pair() -> tuple[str, bytes, bytes]:
+def make_ear_firmware_pair(
+    target="ear-esp32-s3",
+    version="0.5.0",
+    idf="v5.4.4",
+    app_identity=None,
+) -> tuple[str, bytes, bytes]:
     firmware_id = f"esp-ear-{uuid4().hex[:12]}"
+    app = b"ear-application"
+    if app_identity:
+        app_version, app_idf = (value.encode() for value in app_identity)
+        image = bytearray(288)
+        image[0] = 0xE9
+        image[12:14] = (9).to_bytes(2, "little")
+        image[28:32] = (256).to_bytes(4, "little")
+        image[32:36] = (0xABCD5432).to_bytes(4, "little")
+        image[48 : 48 + len(app_version)] = app_version
+        image[80:87] = b"esp-ear"
+        image[144 : 144 + len(app_idf)] = app_idf
+        app = bytes(image)
     components = {
         "bootloader.bin": ("0x0", b"bootloader"),
         "partition-table.bin": ("0x8000", b"partition-table"),
         "ota_data_initial.bin": ("0x10000", b"otadata"),
-        "esp-ear.bin": ("0x20000", b"ear-application"),
+        "esp-ear.bin": ("0x20000", app),
     }
     component_manifest = [
         {
@@ -771,12 +788,12 @@ def make_ear_firmware_pair() -> tuple[str, bytes, bytes]:
         for name, (offset, content) in components.items()
     ]
     manifest = {
-        "target": "ear-esp32-s3",
+        "target": target,
         "node_type": "ear",
         "chip": "esp32s3",
         "hardware_revision": "esp32-s3-n16r8",
-        "firmware_version": "0.5.0",
-        "esp_idf_version": "v5.4.4",
+        "firmware_version": version,
+        "esp_idf_version": idf,
         "configuration_version": 0,
         "nvs_preserved": True,
         "flash_components": component_manifest,
@@ -792,12 +809,12 @@ def make_ear_firmware_pair() -> tuple[str, bytes, bytes]:
     metadata = {
         "firmware_id": firmware_id,
         "build_date_utc": "2026-10-29T08:00:00Z",
-        "target": "ear-esp32-s3",
+        "target": target,
         "node_type": "ear",
         "platform": "esp32s3",
         "hardware_revision": "esp32-s3-n16r8",
-        "firmware_version": "0.5.0",
-        "esp_idf_version": "v5.4.4",
+        "firmware_version": version,
+        "esp_idf_version": idf,
         "configuration_version": 0,
         "artifact_sha256": hashlib.sha256(bundle).hexdigest(),
     }
@@ -817,3 +834,30 @@ def test_ear_catalog_upload_and_app_bin_helper(catalog_client):
     assert uploaded.json()["node_type"] == "ear"
     assert uploaded.json()["hardware_revision"] == "esp32-s3-n16r8"
     assert (catalog_dir / f"{firmware_id}.zip").is_file()
+
+
+@pytest.mark.parametrize(
+    ("target", "version", "idf", "app_identity", "error"),
+    [
+        ("ear-esp32-s3", "0.8.15", "v5.4.4", ("0.8.15", "v5.4.4"), None),
+        ("ear-esp32-s3-idf6", "0.9.0", "v6.1.1", ("0.9.0", "v6.1.1"), None),
+        ("ear-esp32-s3", "0.9.0", "v6.1.1", ("0.9.0", "v6.1.1"), "series"),
+        ("ear-esp32-s3-idf6", "0.8.2", "v5.4.4", ("0.8.2", "v5.4.4"), "series"),
+        ("ear-esp32-s3-idf6", "0.9.0", "v5.4.4", ("0.9.0", "v5.4.4"), "family"),
+        ("ear-esp32-s3-idf6", "0.9.0", "v6.1.1", ("0.8.2", "v5.4.4"), "image identity"),
+        ("ear-esp32-s3-idf6", "0.9.0", "v6.1.1", ("0.9.0", "v5.4.4"), "image identity"),
+    ],
+)
+def test_catalog_enforces_series_and_application_identity(
+    target, version, idf, app_identity, error
+):
+    from app import firmware_catalog
+
+    pair = make_ear_firmware_pair(target, version, idf, app_identity)
+    if error is not None:
+        with pytest.raises(firmware_catalog.InvalidFirmwareBundle, match=error):
+            firmware_catalog.validate_upload(*pair)
+    else:
+        metadata, _digest = firmware_catalog.validate_upload(*pair)
+        assert metadata["firmware_version"] == version
+        assert metadata["esp_idf_version"] == idf

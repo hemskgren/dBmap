@@ -129,7 +129,7 @@ Kconfig help text marks ENTER/EXIT as provisional / not calibrated — still
 
 | Item | Value | Class | See |
 | --- | --- | --- | --- |
-| Primary ESP-IDF | v5.4.4 | `configured` | [idf/v5.4.4.md](../../idf/v5.4.4.md) |
+| Primary ESP-IDF | v6.1.1 | `configured` | [Firmware map](../../README.md) |
 | Flash (build) | 16 MB | `configured` | [hardware profile](../../hardware/esp32-s3-n16r8.md) |
 | PSRAM (board name / ESPConnect) | 8 MB | board-verified citation | same |
 

@@ -9,17 +9,13 @@
 
 #include "esp_log.h"
 #include "esp_netif.h"
+#ifndef DBMAP_NO_MDNS
 #include "mdns.h"
 #include "sp_mdns.h"
+#endif
 #include "sp_mdns_policy.h"
 
 static const char *TAG = "sp_resolve";
-
-static bool is_local_hostname(const char *hostname, size_t len)
-{
-    (void)len;
-    return sp_hostname_ends_with_local(hostname);
-}
 
 static esp_err_t format_ipv4(const esp_ip4_addr_t *addr, char *ip_out, size_t ip_out_len)
 {
@@ -30,6 +26,7 @@ static esp_err_t format_ipv4(const esp_ip4_addr_t *addr, char *ip_out, size_t ip
     return ESP_OK;
 }
 
+#ifndef DBMAP_NO_MDNS
 static esp_err_t resolve_mdns_ipv4(const char *hostname, char *ip_out, size_t ip_out_len)
 {
     size_t len = strlen(hostname);
@@ -38,7 +35,7 @@ static esp_err_t resolve_mdns_ipv4(const char *hostname, char *ip_out, size_t ip
         return ESP_ERR_INVALID_ARG;
     }
     memcpy(short_name, hostname, len + 1);
-    if (is_local_hostname(short_name, len)) {
+    if (sp_hostname_ends_with_local(short_name)) {
         short_name[len - 6] = '\0';
     }
     if (short_name[0] == '\0') {
@@ -64,6 +61,8 @@ static esp_err_t resolve_mdns_ipv4(const char *hostname, char *ip_out, size_t ip
     }
     return ESP_ERR_NOT_FOUND;
 }
+
+#endif
 
 static esp_err_t resolve_dns_ipv4(const char *hostname, char *ip_out, size_t ip_out_len)
 {
@@ -96,13 +95,17 @@ esp_err_t sp_resolve_ipv4(const char *hostname, char *ip_out, size_t ip_out_len)
     if (hostname == NULL || hostname[0] == '\0' || ip_out == NULL || ip_out_len < 8) {
         return ESP_ERR_INVALID_ARG;
     }
-    size_t len = strlen(hostname);
-    if (is_local_hostname(hostname, len)) {
+    if (sp_hostname_ends_with_local(hostname)) {
+#ifdef DBMAP_NO_MDNS
+        ESP_LOGW(TAG, "mDNS unavailable in this build for %s", hostname);
+        return ESP_ERR_NOT_SUPPORTED;
+#else
         esp_err_t err = resolve_mdns_ipv4(hostname, ip_out, ip_out_len);
         if (err == ESP_OK) {
             return ESP_OK;
         }
         /* Fall through to lwIP getaddrinfo, which can also send one-shot mDNS. */
+#endif
     }
     return resolve_dns_ipv4(hostname, ip_out, ip_out_len);
 }
