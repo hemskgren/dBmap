@@ -3,6 +3,8 @@ import sys
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parents[2] / "scripts"))
 
 spec = spec_from_file_location(
@@ -523,3 +525,46 @@ def test_list_json_keeps_raw_last_seen_timestamp() -> None:
     )
     assert "2026-11-10T08:00:01.456789+00:00" in payload
     assert "09:00:01 CET" not in payload
+
+
+@pytest.mark.parametrize(
+    ("events", "status", "polls", "ok", "errors"),
+    [
+        (["HTTP 500: database is locked", None], 0, 2, 1, 1),
+        (["HTTP 500", "connection timed out"], 1, 2, 0, 2),
+        ([None, "HTTP 500", None, "HTTP 503", None], 0, 5, 3, 2),
+        ([None], 0, 1, 1, 0),
+    ],
+)
+def test_watch_poll_errors_and_shutdown(
+    monkeypatch, capsys, events, status, polls, ok, errors
+):
+    responses = iter(events)
+    sleeps = []
+    monotonic = iter([100.0, 3700.9])
+
+    def fetch():
+        event = next(responses)
+        if event is not None:
+            raise ear_audio_compare.EarAudioCompareError(event)
+        return []
+
+    def sleep(interval):
+        assert interval == 30
+        if status == 0 and len(sleeps) == polls - 1:
+            raise KeyboardInterrupt
+        sleeps.append(interval)
+
+    monkeypatch.setattr(ear_audio_compare.time, "sleep", sleep)
+    monkeypatch.setattr(ear_audio_compare.time, "monotonic", lambda: next(monotonic))
+    monkeypatch.setattr(ear_audio_compare, "format_now_local_timestamp", lambda now=None: "now")
+    assert ear_audio_compare.watch(fetch, 30, online_only=False) == status
+    result = capsys.readouterr()
+    assert len(sleeps) == polls - 1
+    assert result.out.endswith(
+        f"[summary: runtime 01:00:00, polls {polls}, ok {ok}, errors {errors}]\n"
+    )
+    assert ("Stopped watching." in result.out) == (status == 0)
+    assert result.err.splitlines() == [
+        f"[now] Ear audio compare failed: {event}" for event in events if event
+    ]

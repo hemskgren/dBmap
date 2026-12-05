@@ -15,7 +15,9 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import datetime
+from http.client import HTTPException
 from typing import Any
 
 from lib.hub_cli import (
@@ -473,6 +475,62 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def watch(
+    fetch: Callable[[], list[dict[str, Any]]],
+    interval_seconds: float,
+    *,
+    online_only: bool,
+) -> int:
+    started = time.monotonic()
+    polls = ok = errors = consecutive_errors = 0
+    try:
+        while True:
+            if polls:
+                time.sleep(interval_seconds)
+            polls += 1
+            try:
+                nodes = fetch()
+            except (OSError, HTTPException, EarAudioCompareError) as exc:
+                errors += 1
+                consecutive_errors += 1
+                print(
+                    f"[{format_now_local_timestamp()}] Ear audio compare failed: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                if consecutive_errors == 2:
+                    return 1
+                continue
+
+            consecutive_errors = 0
+            ok += 1
+            if ok == 1:
+                print(format_ear_audio_watch_legend(), flush=True)
+                print(format_ear_audio_fetch_banner(), flush=True)
+                print(flush=True)
+            else:
+                print(f"\n[{format_now_local_timestamp()}]", flush=True)
+            print(format_ear_audio_watch(nodes, online_only=online_only), flush=True)
+            if ok == 1:
+                print(
+                    f"\nWatching Ear mic levels every {interval_seconds:g}s"
+                    f"{' (online only)' if online_only else ''}; "
+                    "press Ctrl+C to stop.",
+                    flush=True,
+                )
+    except KeyboardInterrupt:
+        print("\nStopped watching.", flush=True)
+        return 0
+    finally:
+        hours, remainder = divmod(int(time.monotonic() - started), 3600)
+        minutes, seconds = divmod(remainder, 60)
+        print(
+            f"[summary: runtime {hours:02d}:{minutes:02d}:{seconds:02d}, "
+            f"polls {polls}, ok {ok}, errors {errors}]",
+            flush=True,
+        )
+
+
 def main() -> int:
     try:
         load_project_env()
@@ -492,31 +550,14 @@ def main() -> int:
             parser.error(str(exc))
     online_only = bool(getattr(args, "online_only", False))
     as_json = bool(getattr(args, "json", False))
+    if watching:
+        return watch(
+            lambda: fetch_nodes(base_url, args.ca, admin_token),
+            args.interval_seconds,
+            online_only=online_only,
+        )
     try:
         nodes = fetch_nodes(base_url, args.ca, admin_token)
-        if watching:
-            print(format_ear_audio_watch_legend(), flush=True)
-            print(format_ear_audio_fetch_banner(), flush=True)
-            print(flush=True)
-            print(
-                format_ear_audio_watch(nodes, online_only=online_only),
-                flush=True,
-            )
-            print(
-                f"\nWatching Ear mic levels every {args.interval_seconds:g}s"
-                f"{' (online only)' if online_only else ''}; "
-                "press Ctrl+C to stop.",
-                flush=True,
-            )
-            while True:
-                time.sleep(args.interval_seconds)
-                nodes = fetch_nodes(base_url, args.ca, admin_token)
-                print(f"\n[{format_now_local_timestamp()}]", flush=True)
-                print(
-                    format_ear_audio_watch(nodes, online_only=online_only),
-                    flush=True,
-                )
-            return 0
         if as_json:
             # Keep Hub timestamps as returned; do not reformat for --json.
             print(format_ear_audio_list_json(nodes, online_only=online_only), flush=True)
