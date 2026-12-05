@@ -20,8 +20,11 @@
 #include "sp_mic_window_job.h"
 #include "sp_mic_window_job_slot.h"
 #include "sp_mic_frame_cursor.h"
+#include "sp_mic_test_sequence.h"
+#include "esp_attr.h"
 #include "driver/i2s_std.h"
 #include "esp_check.h"
+#include "esp_idf_version.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -51,7 +54,57 @@ static sp_mic_frame_cursor_t s_frame_cursor[EAR_MIC_DIN_COUNT_MAX];
 static uint32_t s_target_frames;
 static uint64_t s_next_group_frame;
 
+#if CONFIG_SP_MIC_I2S_TEST_SEQUENCE
+static sp_mic_test_sequence_t s_driver_sequence[SP_MIC_COUNT_MAX];
+static sp_mic_test_sequence_t s_pcm_sequence[SP_MIC_COUNT_MAX];
+static int64_t s_test_log_us;
+
+static uint32_t test_attempt(void);
+#endif
+
 #if CONFIG_SP_MIC_CAPTURE_DIAG
+typedef struct {
+    sp_mic_time_diag_t read_time;
+    sp_mic_time_diag_t service_interval;
+    int64_t previous_read_start;
+    uint64_t read_us_total;
+    uint64_t reported_bytes;
+    uint64_t complete_frames;
+    uint32_t evictions;
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 1)
+    uint32_t occupancy_peak_pct;
+    uint32_t occupancy_last_pct;
+    uint64_t occupancy_samples;
+    uint64_t occupancy_unavailable;
+#endif
+} ear_i2s_read_diag_t;
+
+static DRAM_ATTR ear_i2s_read_diag_t s_i2s_diag[EAR_MIC_DIN_COUNT_MAX];
+static DRAM_ATTR portMUX_TYPE s_i2s_diag_lock = portMUX_INITIALIZER_UNLOCKED;
+static sp_mic_time_diag_t s_attempt_interval;
+static sp_mic_time_diag_t s_inter_attempt_delay;
+static int64_t s_previous_attempt_start;
+static int64_t s_previous_delay_start;
+
+static bool IRAM_ATTR capture_queue_eviction(
+    i2s_chan_handle_t channel, i2s_event_data_t *event, void *context
+)
+{
+    (void)channel;
+    (void)event;
+    ear_i2s_read_diag_t *diag = context;
+    portENTER_CRITICAL_ISR(&s_i2s_diag_lock);
+    if (diag->evictions != UINT32_MAX) {
+        ++diag->evictions;
+    }
+    portEXIT_CRITICAL_ISR(&s_i2s_diag_lock);
+    return false;
+}
+
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 1)
+static void sample_rx_occupancy(uint8_t din);
+#endif
+
 static sp_mic_time_diag_t s_collection_time;
 static sp_mic_time_diag_t s_window_cadence;
 static int64_t s_previous_collection_end;
@@ -186,6 +239,12 @@ static const sp_mic_model_desc_t *s_model;
 static i2s_chan_handle_t s_rx[EAR_MIC_DIN_COUNT_MAX];
 static bool s_rx_ready[EAR_MIC_DIN_COUNT_MAX];
 static uint8_t s_open_din_count;
+
+static uint32_t i2s_read_timeout_ms(void)
+{
+    return s_open_din_count > 1u ? 20u : EAR_MIC_READ_TIMEOUT_MS;
+}
+
 /*
  * Index 0 is primary for Observation / analysis PCM / activity (product).
  * Platform measure/report paths use s_live_mic_count acquired channels.
@@ -199,6 +258,12 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t s_slot_buf[EAR_MIC_DIN_COUNT_MAX][EAR_MIC_SLOT_WORDS_PER_DIN];
 static int64_t s_i2s_enabled_us;
 static uint32_t s_window_seq;
+#if CONFIG_SP_MIC_I2S_TEST_SEQUENCE
+static uint32_t test_attempt(void)
+{
+    return s_window_seq == UINT32_MAX ? UINT32_MAX : s_window_seq + 1u;
+}
+#endif
 /* Values actually passed to i2s_new_channel (not guesses). */
 static uint32_t s_dma_desc_num;
 static uint32_t s_dma_frame_num;
@@ -247,6 +312,16 @@ static void pcm_store_sample(uint8_t mic_index, int32_t sample, uint32_t pcm_cou
         return;
     }
     s_pcm[mic_index][s_pcm_fill_idx][pcm_count - 1u] = sample;
+#if CONFIG_SP_MIC_I2S_TEST_SEQUENCE
+    sp_mic_test_check(&s_pcm_sequence[mic_index], mic_index,
+                      (uint32_t)s_pcm[mic_index][s_pcm_fill_idx][pcm_count - 1u],
+                      test_attempt());
+    if (mic_index != 0u) {
+        sp_mic_test_align(&s_pcm_sequence[mic_index],
+                          (uint32_t)s_pcm[0][s_pcm_fill_idx][pcm_count - 1u],
+                          (uint32_t)sample, test_attempt());
+    }
+#endif
 }
 #endif
 
@@ -962,6 +1037,13 @@ static esp_err_t init_one_i2s_rx(
         "std mode din%u",
         (unsigned)din_index
     );
+#if CONFIG_SP_MIC_CAPTURE_DIAG
+    const i2s_event_callbacks_t callbacks = { .on_recv_q_ovf = capture_queue_eviction };
+    ESP_RETURN_ON_ERROR(
+        i2s_channel_register_event_callback(s_rx[din_index], &callbacks, &s_i2s_diag[din_index]),
+        TAG, "register RX eviction callback din%u", (unsigned)din_index
+    );
+#endif
     ESP_RETURN_ON_ERROR(
         i2s_channel_enable(s_rx[din_index]),
         TAG,
@@ -974,6 +1056,24 @@ static esp_err_t init_one_i2s_rx(
     s_rx_ready[din_index] = true;
     return ESP_OK;
 }
+
+#if CONFIG_SP_MIC_CAPTURE_DIAG && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 1)
+static void sample_rx_occupancy(uint8_t din)
+{
+    ear_i2s_read_diag_t *diag = &s_i2s_diag[din];
+    i2s_tuning_info_t info = {0};
+    /* NULL requests information without modifying the clock. */
+    if (i2s_channel_tune_rate(s_rx[din], NULL, &info) == ESP_OK) {
+        ++diag->occupancy_samples;
+        diag->occupancy_last_pct = info.water_mark;
+        if (info.water_mark > diag->occupancy_peak_pct) {
+            diag->occupancy_peak_pct = info.water_mark;
+        }
+    } else {
+        ++diag->occupancy_unavailable;
+    }
+}
+#endif
 
 static esp_err_t init_i2s_rx(void)
 {
@@ -1332,6 +1432,12 @@ static void measure_window(ear_audio_snapshot_t *out, uint8_t live_count)
         return;
     }
 
+#if CONFIG_SP_MIC_CAPTURE_DIAG && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 1)
+    for (uint8_t din = 0; din < s_open_din_count; ++din) {
+        sample_rx_occupancy(din);
+    }
+#endif
+
     const int useful_bits = s_model->useful_bits;
     const double full_scale = (double)(1LL << (useful_bits > 1 ? useful_bits - 1 : 1));
     const int32_t clip_threshold = (int32_t)(full_scale * 0.99);
@@ -1441,10 +1547,23 @@ static void measure_window(ear_audio_snapshot_t *out, uint8_t live_count)
             read_started = true;
             const size_t request_bytes = s_request_bytes_din[din];
             size_t bytes_read = 0;
+#if CONFIG_SP_MIC_CAPTURE_DIAG
+            ear_i2s_read_diag_t *diag = &s_i2s_diag[din];
+            const int64_t read_start = esp_timer_get_time();
+#endif
             const esp_err_t err = i2s_channel_read(
                 s_rx[din], s_slot_buf[din], request_bytes, &bytes_read,
-                s_open_din_count > 1u ? 20u : EAR_MIC_READ_TIMEOUT_MS
+                i2s_read_timeout_ms()
             );
+#if CONFIG_SP_MIC_CAPTURE_DIAG
+            sp_mic_time_diag_record(&diag->read_time, read_start, esp_timer_get_time());
+            diag->read_us_total += diag->read_time.last_us;
+            if (diag->previous_read_start != 0) {
+                sp_mic_time_diag_record(&diag->service_interval, diag->previous_read_start, read_start);
+            }
+            diag->previous_read_start = read_start;
+            diag->reported_bytes += bytes_read;
+#endif
             ear_din_read_stats_t *st = &din_stats[din];
             st->read_calls++;
             const bool bounded = bytes_read <= request_bytes;
@@ -1458,6 +1577,36 @@ static void measure_window(ear_audio_snapshot_t *out, uint8_t live_count)
             const sp_mic_frame_read_t read = sp_mic_frame_read(
                 cursor, (uint16_t)received, words * sizeof(uint32_t), usable
             );
+#if CONFIG_SP_MIC_CAPTURE_DIAG || CONFIG_SP_MIC_I2S_TEST_SEQUENCE
+            const uint8_t frame_bytes = words * sizeof(uint32_t);
+            const size_t complete = (received - cursor->offset) / frame_bytes;
+#endif
+#if CONFIG_SP_MIC_CAPTURE_DIAG
+            diag->complete_frames += complete;
+#endif
+#if CONFIG_SP_MIC_I2S_TEST_SEQUENCE
+            /* Check full bounded driver returns even if capture discards them.
+             * The existing byte cursor supplies the alignment after fragments. */
+            if (bounded) {
+                const uint8_t *raw = (const uint8_t *)s_slot_buf[din] + cursor->offset;
+                for (size_t frame = 0; frame < complete; ++frame) {
+                    uint32_t reference = UINT32_MAX;
+                    for (uint8_t slot = 0; slot < words; ++slot) {
+                        const uint32_t word = sp_mic_frame_slot(
+                            raw + (frame * words + slot) * sizeof(uint32_t));
+                        const uint8_t ch = sp_i2s_mic_index_for_din_slot(din, slot);
+                        const uint32_t payload = (word & 0xffu) == 0u
+                            ? word >> 8 : UINT32_C(0x80000000) | ((word & 0xffu) << 24) | (word >> 8);
+                        sp_mic_test_check(&s_driver_sequence[ch], ch, payload, test_attempt());
+                        if (slot == 0u) {
+                            reference = payload;
+                        } else {
+                            sp_mic_test_align(&s_driver_sequence[ch], reference, payload, test_attempt());
+                        }
+                    }
+                }
+            }
+#endif
 #if CONFIG_SP_MIC_CAPTURE_DIAG
             s_discarded_frames[din] += read.discarded_frames;
             s_incomplete_frames[din] += read.incomplete_frame;
@@ -1575,6 +1724,17 @@ static void measure_window(ear_audio_snapshot_t *out, uint8_t live_count)
         for (uint8_t i = 0; i < SP_MIC_COUNT_MAX; ++i) {
             snapshot_to_view(&out[i], &pub.views[i]);
         }
+#if CONFIG_SP_MIC_I2S_TEST_SEQUENCE
+        if (pub.window_seq % 5u == 0u) {
+            for (uint8_t ch = 0; ch < live_count; ++ch) {
+                const int32_t *pcm = s_pcm[ch][s_pcm_fill_idx];
+                ESP_LOGI(TAG, "i2s_test pcm_span seq=%lu ch=%u count=%lu first=%08lx last=%08lx",
+                         (unsigned long)pub.window_seq, (unsigned)ch, (unsigned long)frames,
+                         (unsigned long)(uint32_t)pcm[0],
+                         (unsigned long)(uint32_t)pcm[frames - 1u]);
+            }
+        }
+#endif
         portENTER_CRITICAL(&s_lock);
         for (uint8_t i = 0; i < SP_MIC_COUNT_MAX; ++i) {
             s_latest[i] = out[i];
@@ -1634,12 +1794,42 @@ static void measure_window(ear_audio_snapshot_t *out, uint8_t live_count)
 }
 
 #if CONFIG_SP_MIC_CAPTURE_DIAG
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 1)
+static void capture_diag_log_driver_config(uint8_t din)
+{
+    i2s_chan_info_t info = {0};
+    if (i2s_channel_get_info(s_rx[din], &info) != ESP_OK
+        || info.mode != I2S_COMM_MODE_STD || info.mode_cfg == NULL) {
+        ESP_LOGI(TAG, "capture_diag driver_config din=%u unavailable", (unsigned)din);
+        return;
+    }
+    const i2s_std_config_t *config = info.mode_cfg;
+    const i2s_std_slot_config_t *slot = &config->slot_cfg;
+    ESP_LOGI(TAG, "capture_diag driver_config din=%u controller=%d role=%s "
+             "data_bits=%u slot_bits=%u slot_mode=%s slot_mask=0x%x bit_shift=%u "
+             "nominal_bclk_hz=%lu dma_payload_bytes=%lu read_timeout_ms=%lu",
+             (unsigned)din, info.id, info.role == I2S_ROLE_MASTER ? "master" : "slave",
+             (unsigned)slot->data_bit_width, (unsigned)slot->slot_bit_width,
+             slot->slot_mode == I2S_SLOT_MODE_MONO ? "mono" : "stereo",
+             (unsigned)slot->slot_mask, (unsigned)slot->bit_shift,
+             (unsigned long)info.bclk_hz, (unsigned long)info.total_dma_buf_size,
+             (unsigned long)i2s_read_timeout_ms());
+}
+#endif
+
 static void capture_diag_maybe_log(const ear_audio_snapshot_t *snaps, uint8_t live_count)
 {
     const int64_t now = esp_timer_get_time();
     if (s_capture_diag_last_us != 0 && (now - s_capture_diag_last_us) < 5000000LL) {
         return;
     }
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 1)
+    if (s_capture_diag_last_us == 0) {
+        for (uint8_t din = 0; din < s_open_din_count; ++din) {
+            capture_diag_log_driver_config(din);
+        }
+    }
+#endif
     s_capture_diag_last_us = now;
 
     const uint32_t dma_buf_bytes =
@@ -1711,7 +1901,43 @@ static void capture_diag_maybe_log(const ear_audio_snapshot_t *snaps, uint8_t li
         (unsigned long long)s_carried_frames,
         (unsigned long long)s_software_missing_frames
     );
+    ESP_LOGI(TAG, "capture_diag attempt_timing interval_n=%llu interval_max_us=%llu "
+             "delay_n=%llu delay_min_us=%llu delay_max_us=%llu",
+             (unsigned long long)s_attempt_interval.count,
+             (unsigned long long)s_attempt_interval.max_us,
+             (unsigned long long)s_inter_attempt_delay.count,
+             (unsigned long long)s_inter_attempt_delay.min_us,
+             (unsigned long long)s_inter_attempt_delay.max_us);
     for (uint8_t din = 0; din < s_open_din_count && din < EAR_MIC_DIN_COUNT_MAX; ++din) {
+        const ear_i2s_read_diag_t *diag = &s_i2s_diag[din];
+        portENTER_CRITICAL(&s_i2s_diag_lock);
+        const uint32_t evictions = diag->evictions;
+        portEXIT_CRITICAL(&s_i2s_diag_lock);
+        ESP_LOGI(TAG, "capture_diag driver din=%u slot_words=%lu calls=%llu "
+                 "reported_bytes=%llu complete_frames=%llu evictions=%lu "
+                 "read_us_total=%llu read_us_max=%llu service_interval_us_max=%llu",
+                 (unsigned)din, (unsigned long)s_slot_words_per_din[din],
+                 (unsigned long long)diag->read_time.count,
+                 (unsigned long long)diag->reported_bytes,
+                 (unsigned long long)diag->complete_frames, (unsigned long)evictions,
+                 (unsigned long long)diag->read_us_total,
+                 (unsigned long long)diag->read_time.max_us,
+                 (unsigned long long)diag->service_interval.max_us);
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 1)
+        if (diag->occupancy_samples != 0u) {
+            ESP_LOGI(TAG, "capture_diag occupancy din=%u samples=%llu unavailable=%llu "
+                     "last_pct=%lu sampled_peak_pct=%lu",
+                     (unsigned)din, (unsigned long long)diag->occupancy_samples,
+                     (unsigned long long)diag->occupancy_unavailable,
+                     (unsigned long)diag->occupancy_last_pct,
+                     (unsigned long)diag->occupancy_peak_pct);
+        } else {
+            ESP_LOGI(TAG, "capture_diag occupancy din=%u unavailable=%llu",
+                     (unsigned)din, (unsigned long long)diag->occupancy_unavailable);
+        }
+#else
+        ESP_LOGI(TAG, "capture_diag occupancy din=%u unsupported", (unsigned)din);
+#endif
         const sp_mic_din_diag_t *totals = &s_din_totals[din];
         ESP_LOGI(
             TAG,
@@ -1757,10 +1983,37 @@ static void capture_diag_maybe_log(const ear_audio_snapshot_t *snaps, uint8_t li
 }
 #endif
 
+#if CONFIG_SP_MIC_I2S_TEST_SEQUENCE
+static void log_test_sequence(const char *stage, uint8_t ch, const sp_mic_test_sequence_t *st)
+{
+    ESP_LOGI(TAG, "i2s_test %s ch=%u checked=%llu last=%lu missing=%llu duplicate=%llu "
+             "reordered=%llu channel=%llu format=%llu alignment=%llu first_error=%u attempt=%lu "
+             "ordinal=%llu expected=%lu payload=%08lx",
+             stage, (unsigned)ch, (unsigned long long)st->checked, (unsigned long)st->latest,
+             (unsigned long long)st->missing, (unsigned long long)st->duplicates,
+             (unsigned long long)st->reordered, (unsigned long long)st->channel_errors,
+             (unsigned long long)st->format_errors, (unsigned long long)st->alignment_errors,
+             (unsigned)st->first_error,
+             (unsigned long)st->first_attempt, (unsigned long long)st->first_ordinal,
+             (unsigned long)st->first_expected, (unsigned long)st->first_payload);
+}
+#endif
+
 static void ear_mic_task(void *arg)
 {
     (void)arg;
+#if CONFIG_SP_MIC_I2S_TEST_SEQUENCE
+    ESP_LOGW(TAG, "i2s_test enabled: deterministic DATA only");
+#endif
     while (1) {
+#if CONFIG_SP_MIC_CAPTURE_DIAG
+        const int64_t attempt_start = esp_timer_get_time();
+        if (s_previous_attempt_start != 0) {
+            sp_mic_time_diag_record(&s_attempt_interval, s_previous_attempt_start, attempt_start);
+            sp_mic_time_diag_record(&s_inter_attempt_delay, s_previous_delay_start, attempt_start);
+        }
+        s_previous_attempt_start = attempt_start;
+#endif
         ear_audio_snapshot_t snaps[SP_MIC_COUNT_MAX];
         measure_window(snaps, s_live_mic_count);
 
@@ -1798,6 +2051,20 @@ static void ear_mic_task(void *arg)
 
 #if CONFIG_SP_MIC_CAPTURE_DIAG
         capture_diag_maybe_log(snaps, s_live_mic_count);
+#endif
+
+#if CONFIG_SP_MIC_I2S_TEST_SEQUENCE
+        const int64_t now = esp_timer_get_time();
+        if (now - s_test_log_us >= 5000000LL) {
+            s_test_log_us = now;
+            for (uint8_t ch = 0; ch < s_live_mic_count; ++ch) {
+                log_test_sequence("driver", ch, &s_driver_sequence[ch]);
+                log_test_sequence("pcm", ch, &s_pcm_sequence[ch]);
+            }
+        }
+#endif
+#if CONFIG_SP_MIC_CAPTURE_DIAG
+        s_previous_delay_start = esp_timer_get_time();
 #endif
 
         /* Yield so MQTT / OTA / health stay responsive. Latest levels ride on hello/health. */

@@ -107,6 +107,15 @@ menu "Sensor Platform microphone"
             or Hub schemas. Enable for multi-mic bring-up; leave off for
             fleet images.
 
+    config SP_MIC_I2S_TEST_SEQUENCE
+        bool "Verify deterministic I2S DATA (bench receiver only)"
+        depends on SP_MIC_PCM_RETAIN
+        default n
+        help
+            Enable only on a bench receiver wired to the deterministic source.
+            Checks the raw driver stream and retained PCM, independently of
+            the UART diagnostics profile. Leave disabled for microphones.
+
     config SP_MIC_SHOW_ZERO_ERROR_COUNTERS
         bool "show_zero_error_counters (include zero mic error counters in diag)"
         default n

@@ -292,6 +292,21 @@ esp_err_t ae_device_poll(void)
     s_diag.last_pcm_seq = job->window_seq;
     s_diag.last_pcm_end_us = job->window_end_mono_us;
 
+#if CONFIG_SP_MIC_I2S_TEST_SEQUENCE
+    if (job->window_seq % 5u == 0u) {
+        for (uint8_t ch = 0; ch < SP_MIC_COUNT_MAX; ++ch) {
+            const int32_t *pcm = job->samples_ch[ch];
+            const size_t count = job->sample_count_ch[ch];
+            if (pcm != NULL && count != 0u) {
+                ESP_LOGI(TAG, "i2s_test ae_span seq=%lu ch=%u count=%zu first=%08lx last=%08lx",
+                         (unsigned long)job->window_seq, (unsigned)ch, count,
+                         (unsigned long)(uint32_t)pcm[0],
+                         (unsigned long)(uint32_t)pcm[count - 1u]);
+            }
+        }
+    }
+#endif
+
     if (job->samples == NULL || job->sample_count == 0) {
         (void)sp_mic_release_pcm_job(job->lease_token);
         s_diag.analyze_fail++;
