@@ -52,6 +52,14 @@ menu "dBmap node"
                 Defaults can later be overridden by Desired payload.diag when
                 configuration sync bumps config_version. Counters stay in RAM only.
 
+        config DBMAP_DIAG_DMA_HEAP
+            bool "Log internal DMA-capable heap in resource diagnostics"
+            default n
+            help
+                Report free bytes, since-boot minimum and largest free block for
+                the internal DMA-capable heap at each resource log checkpoint.
+                These bytes overlap the general internal heap totals.
+
         config DBMAP_DIAG_RSSI_DEGRADED_DBM
             int "RSSI degraded threshold (dBm), for future health rules"
             range -100 -30
