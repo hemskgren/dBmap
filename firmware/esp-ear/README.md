@@ -353,3 +353,15 @@ cd firmware/esp-ear
 idf.py set-target esp32s3
 idf.py build
 ```
+
+### Observation history memory
+
+On ESP-IDF 6.x with PSRAM enabled, EAR allocates all enabled L0/L1/L2 history
+arrays together in byte-addressable PSRAM before starting the Observation task.
+Capacity and feature precision are unchanged. Working arrays, indices, continuity
+state, the lifecycle mutex and task stacks retain their existing placement.
+The ESP-IDF 5.4 compatibility build retains static internal history storage.
+
+If PSRAM allocation fails, Observation startup logs the requested size and
+returns `ESP_ERR_NO_MEM`. It does not publish from partial history or fall back
+to internal heap. If Observation task creation fails, the allocation is freed.
