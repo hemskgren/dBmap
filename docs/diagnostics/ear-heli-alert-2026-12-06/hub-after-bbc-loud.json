@@ -1,0 +1,6088 @@
+{
+  "pagination": {
+    "total_count": 1117,
+    "page": 1,
+    "page_size": 40,
+    "total_pages": 28,
+    "order": "newest",
+    "snapshot_id": 1117
+  },
+  "reports": [
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "bf22c145-e4f6-4469-9e44-8397e88d19bc",
+        "node_id": "EAR-003",
+        "hub_id": "se-sth-01",
+        "sequence_number": 3560,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:41:05Z",
+        "capture_timestamp_monotonic_us": 4569739198,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5039.768,
+        "episode_duration_ms": 4034.936,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -48.7081527709961,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 5,
+          "clipped_window_count": 0,
+          "n_crest": 5,
+          "rms": {
+            "mean_dbfs": -48.7081527709961,
+            "min_dbfs": -50.155845642089844,
+            "max_dbfs": -47.58632278442383
+          },
+          "bands": {
+            "mean_dbfs": [
+              -57.066219329833984,
+              -59.2094955444336,
+              -65.02323150634766,
+              -76.11792755126953
+            ],
+            "fraction": [
+              0.560856580734253,
+              0.3423922657966614,
+              0.0897739678621292,
+              0.006977199111133814
+            ]
+          },
+          "hl": {
+            "mean_db": -9.701512336730957
+          },
+          "t1": {
+            "rms_stdev_db": 1.0084694623947144,
+            "rms_range_db": 2.5695228576660156
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.5499863624572754
+          },
+          "t3": {
+            "crest_max_db": 15.416683197021484,
+            "high_crest_count": 2,
+            "high_crest_rate": 0.4000000059604645
+          },
+          "t6": {
+            "hl_slope_db_per_s": -1.706264853477478
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 5,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1762.1407470703125,
+            "stdev": 451.6009216308594
+          },
+          "bandwidth_hz": {
+            "mean": 1843.2666015625,
+            "stdev": 296.61529541015625
+          },
+          "dominant_hz": {
+            "mean": 300.0,
+            "stdev": 261.15728759765625
+          },
+          "flatness": {
+            "mean": 0.528545618057251,
+            "stdev": 0.155009001493454
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 5,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 5,
+            "mean": 1.586524486541748,
+            "stdev": 0.229756161570549
+          },
+          "envelope_cv": {
+            "valid_count": 5,
+            "mean": 0.3333543837070465,
+            "stdev": 0.0474328100681305
+          },
+          "dominant_delta_hz": {
+            "valid_count": 5,
+            "mean": 228.125,
+            "stdev": 259.8827819824219
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.78217351436615
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:41:11.129636Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "d1fe8b55-fedb-4ad2-8ca4-daa72174b352",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1568,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:41:01Z",
+        "capture_timestamp_monotonic_us": 21595315213,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.916,
+        "episode_duration_ms": 11009.661,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -50.49378967285156,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -50.49378967285156,
+            "min_dbfs": -53.92407989501953,
+            "max_dbfs": -47.3553237915039
+          },
+          "bands": {
+            "mean_dbfs": [
+              -60.1516456604004,
+              -59.43468475341797,
+              -67.79622650146484,
+              -78.4634323120117
+            ],
+            "fraction": [
+              0.4226093590259552,
+              0.4984656274318695,
+              0.07269111275672913,
+              0.006233911495655775
+            ]
+          },
+          "hl": {
+            "mean_db": -10.67080307006836
+          },
+          "t1": {
+            "rms_stdev_db": 2.3926820755004883,
+            "rms_range_db": 6.568756103515625
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.1240324154496193
+          },
+          "t3": {
+            "crest_max_db": 12.921112060546875,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": 1.1138803958892822
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1623.035400390625,
+            "stdev": 206.25347900390625
+          },
+          "bandwidth_hz": {
+            "mean": 1819.06494140625,
+            "stdev": 172.03598022460938
+          },
+          "dominant_hz": {
+            "mean": 320.3125,
+            "stdev": 150.3441162109375
+          },
+          "flatness": {
+            "mean": 0.509653866291046,
+            "stdev": 0.08044449985027313
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.1677157878875732,
+            "stdev": 0.325174629688263
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.3839608132839203,
+            "stdev": 0.0794721394777298
+          },
+          "dominant_delta_hz": {
+            "valid_count": 5,
+            "mean": 234.375,
+            "stdev": 78.43687438964844
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.7601267099380493
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:41:08.292796Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "bf22c145-e4f6-4469-9e44-8397e88d19bc",
+        "node_id": "EAR-003",
+        "hub_id": "se-sth-01",
+        "sequence_number": 3559,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:41:06Z",
+        "capture_timestamp_monotonic_us": 4565704262,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5000.0,
+        "episode_duration_ms": 5000.0,
+        "emission_kind": "start",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -47.032066345214844,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 0,
+          "clipped_window_count": 0,
+          "n_crest": 0,
+          "rms": {
+            "mean_dbfs": null,
+            "min_dbfs": null,
+            "max_dbfs": null
+          },
+          "bands": {
+            "mean_dbfs": [
+              null,
+              null,
+              null,
+              null
+            ],
+            "fraction": [
+              null,
+              null,
+              null,
+              null
+            ]
+          },
+          "hl": {
+            "mean_db": null
+          },
+          "t1": {
+            "rms_stdev_db": null,
+            "rms_range_db": null
+          },
+          "t2": {
+            "rms_slope_db_per_s": null
+          },
+          "t3": {
+            "crest_max_db": null,
+            "high_crest_count": null,
+            "high_crest_rate": null
+          },
+          "t6": {
+            "hl_slope_db_per_s": null
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 0,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "bandwidth_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "dominant_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "flatness": {
+            "mean": null,
+            "stdev": null
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 0,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          },
+          "envelope_cv": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          },
+          "dominant_delta_hz": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.78217351436615
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:41:07.102561Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1567,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:04Z",
+        "capture_timestamp_monotonic_us": 21592590614,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 60024.673,
+        "episode_duration_ms": 149270.324,
+        "emission_kind": "end",
+        "termination_reason": "natural",
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -49.73884201049805,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 60,
+          "clipped_window_count": 0,
+          "n_crest": 60,
+          "rms": {
+            "mean_dbfs": -49.73884201049805,
+            "min_dbfs": -55.52764129638672,
+            "max_dbfs": -39.64043045043945
+          },
+          "bands": {
+            "mean_dbfs": [
+              -61.4282569885254,
+              -63.45880126953125,
+              -68.97693634033203,
+              -79.5629119873047
+            ],
+            "fraction": [
+              0.5501316785812378,
+              0.3446770906448364,
+              0.09673839807510376,
+              0.008452821522951126
+            ]
+          },
+          "hl": {
+            "mean_db": -9.29750728607178
+          },
+          "t1": {
+            "rms_stdev_db": 3.1537883281707764,
+            "rms_range_db": 15.887210845947266
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.031220965087413788
+          },
+          "t3": {
+            "crest_max_db": 14.714179992675781,
+            "high_crest_count": 7,
+            "high_crest_rate": 0.11666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.003163951449096203
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 60,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1734.963623046875,
+            "stdev": 233.38153076171875
+          },
+          "bandwidth_hz": {
+            "mean": 1882.3092041015625,
+            "stdev": 171.28700256347656
+          },
+          "dominant_hz": {
+            "mean": 239.0625,
+            "stdev": 144.2614288330078
+          },
+          "flatness": {
+            "mean": 0.557761013507843,
+            "stdev": 0.08584583550691605
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 60,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 60,
+            "mean": 1.0858267545700073,
+            "stdev": 0.2380567491054535
+          },
+          "envelope_cv": {
+            "valid_count": 60,
+            "mean": 0.4524689018726349,
+            "stdev": 0.14528201520442963
+          },
+          "dominant_delta_hz": {
+            "valid_count": 60,
+            "mean": 85.41666412353516,
+            "stdev": 141.53256225585938
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:41:05.280966Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "d1fe8b55-fedb-4ad2-8ca4-daa72174b352",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1566,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:55Z",
+        "capture_timestamp_monotonic_us": 21589315297,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.209,
+        "episode_duration_ms": 5009.745,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -47.95319366455078,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -47.95319366455078,
+            "min_dbfs": -51.400634765625,
+            "max_dbfs": -43.37464904785156
+          },
+          "bands": {
+            "mean_dbfs": [
+              -60.186710357666016,
+              -60.37649154663086,
+              -67.70851135253906,
+              -80.9588623046875
+            ],
+            "fraction": [
+              0.4667331874370575,
+              0.44677701592445374,
+              0.08258268982172012,
+              0.00390708865597844
+            ]
+          },
+          "hl": {
+            "mean_db": -10.237485885620117
+          },
+          "t1": {
+            "rms_stdev_db": 2.756335496902466,
+            "rms_range_db": 8.02598571777344
+          },
+          "t2": {
+            "rms_slope_db_per_s": 1.10805606842041
+          },
+          "t3": {
+            "crest_max_db": 13.698238372802734,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.70750093460083
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1507.051025390625,
+            "stdev": 182.32142639160156
+          },
+          "bandwidth_hz": {
+            "mean": 1746.3968505859375,
+            "stdev": 174.4464569091797
+          },
+          "dominant_hz": {
+            "mean": 304.6875,
+            "stdev": 201.66744995117188
+          },
+          "flatness": {
+            "mean": 0.4729953408241272,
+            "stdev": 0.07579248398542404
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.188295602798462,
+            "stdev": 0.20344924926757812
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.4424552917480469,
+            "stdev": 0.09650451689958572
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 169.2708282470703,
+            "stdev": 198.95901489257812
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.7601267099380493
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:41:02.413086Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1565,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:55Z",
+        "capture_timestamp_monotonic_us": 21589315297,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.209,
+        "episode_duration_ms": 145995.007,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -47.95319366455078,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -47.95319366455078,
+            "min_dbfs": -51.400634765625,
+            "max_dbfs": -43.37464904785156
+          },
+          "bands": {
+            "mean_dbfs": [
+              -60.186710357666016,
+              -60.37649154663086,
+              -67.70851135253906,
+              -80.9588623046875
+            ],
+            "fraction": [
+              0.4667331874370575,
+              0.44677701592445374,
+              0.08258268982172012,
+              0.00390708865597844
+            ]
+          },
+          "hl": {
+            "mean_db": -10.237485885620117
+          },
+          "t1": {
+            "rms_stdev_db": 2.756335496902466,
+            "rms_range_db": 8.02598571777344
+          },
+          "t2": {
+            "rms_slope_db_per_s": 1.10805606842041
+          },
+          "t3": {
+            "crest_max_db": 13.698238372802734,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.70750093460083
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1507.051025390625,
+            "stdev": 182.32142639160156
+          },
+          "bandwidth_hz": {
+            "mean": 1746.3968505859375,
+            "stdev": 174.4464569091797
+          },
+          "dominant_hz": {
+            "mean": 304.6875,
+            "stdev": 201.66744995117188
+          },
+          "flatness": {
+            "mean": 0.4729953408241272,
+            "stdev": 0.07579248398542404
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.188295602798462,
+            "stdev": 0.20344924926757812
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.4424552917480469,
+            "stdev": 0.09650451689958572
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 169.2708282470703,
+            "stdev": 198.95901489257812
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:41:02.363581Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "d1fe8b55-fedb-4ad2-8ca4-daa72174b352",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1564,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:56Z",
+        "capture_timestamp_monotonic_us": 21584305552,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5000.0,
+        "episode_duration_ms": 5000.0,
+        "emission_kind": "start",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -48.759464263916016,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 0,
+          "clipped_window_count": 0,
+          "n_crest": 0,
+          "rms": {
+            "mean_dbfs": null,
+            "min_dbfs": null,
+            "max_dbfs": null
+          },
+          "bands": {
+            "mean_dbfs": [
+              null,
+              null,
+              null,
+              null
+            ],
+            "fraction": [
+              null,
+              null,
+              null,
+              null
+            ]
+          },
+          "hl": {
+            "mean_db": null
+          },
+          "t1": {
+            "rms_stdev_db": null,
+            "rms_range_db": null
+          },
+          "t2": {
+            "rms_slope_db_per_s": null
+          },
+          "t3": {
+            "crest_max_db": null,
+            "high_crest_count": null,
+            "high_crest_rate": null
+          },
+          "t6": {
+            "hl_slope_db_per_s": null
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 0,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "bandwidth_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "dominant_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "flatness": {
+            "mean": null,
+            "stdev": null
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 0,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          },
+          "envelope_cv": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          },
+          "dominant_delta_hz": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.7601267099380493
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:40:57.283275Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1563,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:49Z",
+        "capture_timestamp_monotonic_us": 21583315088,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.858,
+        "episode_duration_ms": 139994.798,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -49.65714645385742,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -49.65714645385742,
+            "min_dbfs": -51.60091018676758,
+            "max_dbfs": -47.685020446777344
+          },
+          "bands": {
+            "mean_dbfs": [
+              -61.278446197509766,
+              -59.5969352722168,
+              -66.2970504760742,
+              -79.7226333618164
+            ],
+            "fraction": [
+              0.35688674449920654,
+              0.5256317257881165,
+              0.1123751625418663,
+              0.0051063597202301025
+            ]
+          },
+          "hl": {
+            "mean_db": -8.757542610168457
+          },
+          "t1": {
+            "rms_stdev_db": 1.375684142112732,
+            "rms_range_db": 3.9158897399902344
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.0868658870458603
+          },
+          "t3": {
+            "crest_max_db": 12.620784759521484,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.612391710281372
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1577.48828125,
+            "stdev": 272.08673095703125
+          },
+          "bandwidth_hz": {
+            "mean": 1717.5234375,
+            "stdev": 220.75238037109375
+          },
+          "dominant_hz": {
+            "mean": 354.1666564941406,
+            "stdev": 224.92523193359375
+          },
+          "flatness": {
+            "mean": 0.4892120659351349,
+            "stdev": 0.11238189041614532
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.1994479894638062,
+            "stdev": 0.20143358409404755
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.413800299167633,
+            "stdev": 0.11398273706436157
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 125.0,
+            "stdev": 114.81983184814453
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:40:56.333146Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1562,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:43Z",
+        "capture_timestamp_monotonic_us": 21577315230,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.144,
+        "episode_duration_ms": 133994.94,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -50.64860534667969,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -50.64860534667969,
+            "min_dbfs": -51.61383056640625,
+            "max_dbfs": -49.18778991699219
+          },
+          "bands": {
+            "mean_dbfs": [
+              -62.62436294555664,
+              -67.2623291015625,
+              -72.6127243041992,
+              -81.36305236816406
+            ],
+            "fraction": [
+              0.686173439025879,
+              0.23585087060928345,
+              0.06880154460668564,
+              0.00917414203286171
+            ]
+          },
+          "hl": {
+            "mean_db": -10.727831840515137
+          },
+          "t1": {
+            "rms_stdev_db": 1.1376149654388428,
+            "rms_range_db": 2.4260406494140625
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.21540440618991852
+          },
+          "t3": {
+            "crest_max_db": 11.392654418945312,
+            "high_crest_count": 0,
+            "high_crest_rate": 0.0
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.13319765031337738
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1734.4669189453125,
+            "stdev": 94.35045623779297
+          },
+          "bandwidth_hz": {
+            "mean": 1901.659912109375,
+            "stdev": 69.20175170898438
+          },
+          "dominant_hz": {
+            "mean": 187.5,
+            "stdev": 0.0
+          },
+          "flatness": {
+            "mean": 0.5648861527442932,
+            "stdev": 0.036049406975507736
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.1139094829559326,
+            "stdev": 0.23168402910232544
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.42508992552757263,
+            "stdev": 0.0867805704474449
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 0.0,
+            "stdev": 0.0
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:40:50.329237Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1561,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:37Z",
+        "capture_timestamp_monotonic_us": 21571315086,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.793,
+        "episode_duration_ms": 127994.796,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -47.8131332397461,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -47.8131332397461,
+            "min_dbfs": -53.15782928466797,
+            "max_dbfs": -39.64043045043945
+          },
+          "bands": {
+            "mean_dbfs": [
+              -59.1228904724121,
+              -66.00022888183594,
+              -68.4883041381836,
+              -76.92700958251953
+            ],
+            "fraction": [
+              0.747632384300232,
+              0.15344566106796265,
+              0.08652612566947937,
+              0.012395848520100117
+            ]
+          },
+          "hl": {
+            "mean_db": -9.594696044921875
+          },
+          "t1": {
+            "rms_stdev_db": 5.060970306396484,
+            "rms_range_db": 13.517398834228516
+          },
+          "t2": {
+            "rms_slope_db_per_s": -2.310030937194824
+          },
+          "t3": {
+            "crest_max_db": 11.560462951660156,
+            "high_crest_count": 0,
+            "high_crest_rate": 0.0
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.08850950747728348
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1852.157958984375,
+            "stdev": 264.2420349121094
+          },
+          "bandwidth_hz": {
+            "mean": 1878.8245849609375,
+            "stdev": 118.07637023925781
+          },
+          "dominant_hz": {
+            "mean": 171.875,
+            "stdev": 34.938560485839844
+          },
+          "flatness": {
+            "mean": 0.5926741361618042,
+            "stdev": 0.08139408379793167
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.09894335269928,
+            "stdev": 0.13617396354675293
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.4936266243457794,
+            "stdev": 0.23768311738967896
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 31.25,
+            "stdev": 44.194175720214844
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:40:44.240333Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1560,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:31Z",
+        "capture_timestamp_monotonic_us": 21565315293,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.206,
+        "episode_duration_ms": 121995.003,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -47.5605812072754,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -47.5605812072754,
+            "min_dbfs": -52.47197723388672,
+            "max_dbfs": -40.96055603027344
+          },
+          "bands": {
+            "mean_dbfs": [
+              -61.6983528137207,
+              -67.2589340209961,
+              -72.6411666870117,
+              -82.0249786376953
+            ],
+            "fraction": [
+              0.7311569452285767,
+              0.20321352779865265,
+              0.058847665786743164,
+              0.00678184162825346
+            ]
+          },
+          "hl": {
+            "mean_db": -11.534199714660645
+          },
+          "t1": {
+            "rms_stdev_db": 3.85482382774353,
+            "rms_range_db": 11.511421203613281
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.788203775882721
+          },
+          "t3": {
+            "crest_max_db": 11.743759155273438,
+            "high_crest_count": 0,
+            "high_crest_rate": 0.0
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.5744880437850952
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1708.5712890625,
+            "stdev": 110.53462219238281
+          },
+          "bandwidth_hz": {
+            "mean": 1888.865478515625,
+            "stdev": 107.1544189453125
+          },
+          "dominant_hz": {
+            "mean": 187.5,
+            "stdev": 0.0
+          },
+          "flatness": {
+            "mean": 0.5581015944480896,
+            "stdev": 0.04056614637374878
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.0474133491516113,
+            "stdev": 0.10962601751089096
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.5195834040641785,
+            "stdev": 0.21234776079654694
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 0.0,
+            "stdev": 0.0
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:40:38.382795Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1559,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:25Z",
+        "capture_timestamp_monotonic_us": 21559315087,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.898,
+        "episode_duration_ms": 115994.797,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -51.4242935180664,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -51.4242935180664,
+            "min_dbfs": -55.52764129638672,
+            "max_dbfs": -44.351200103759766
+          },
+          "bands": {
+            "mean_dbfs": [
+              -62.57209777832031,
+              -68.97447967529297,
+              -74.35475158691406,
+              -81.62206268310547
+            ],
+            "fraction": [
+              0.764677882194519,
+              0.1750815063714981,
+              0.05072398483753204,
+              0.009516610763967037
+            ]
+          },
+          "hl": {
+            "mean_db": -11.9312744140625
+          },
+          "t1": {
+            "rms_stdev_db": 4.01648712158203,
+            "rms_range_db": 11.176441192626953
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.45413854718208313
+          },
+          "t3": {
+            "crest_max_db": 12.300334930419922,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.3352176249027252
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1868.3797607421875,
+            "stdev": 168.910888671875
+          },
+          "bandwidth_hz": {
+            "mean": 2001.334716796875,
+            "stdev": 76.43509674072266
+          },
+          "dominant_hz": {
+            "mean": 187.5,
+            "stdev": 0.0
+          },
+          "flatness": {
+            "mean": 0.6140525341033936,
+            "stdev": 0.054620951414108276
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.9849905967712402,
+            "stdev": 0.1739741414785385
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.41602402925491333,
+            "stdev": 0.161761999130249
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 0.0,
+            "stdev": 0.0
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:40:32.257671Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1558,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:19Z",
+        "capture_timestamp_monotonic_us": 21553315189,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.027,
+        "episode_duration_ms": 109994.899,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -51.1506118774414,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -51.1506118774414,
+            "min_dbfs": -54.630123138427734,
+            "max_dbfs": -46.242225646972656
+          },
+          "bands": {
+            "mean_dbfs": [
+              -63.3674430847168,
+              -67.03611755371094,
+              -72.43958282470703,
+              -81.90455627441406
+            ],
+            "fraction": [
+              0.6379619240760803,
+              0.27411168813705444,
+              0.078991636633873,
+              0.00893476605415344
+            ]
+          },
+          "hl": {
+            "mean_db": -10.15910530090332
+          },
+          "t1": {
+            "rms_stdev_db": 3.035104513168335,
+            "rms_range_db": 8.38789749145508
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.18153244256973267
+          },
+          "t3": {
+            "crest_max_db": 14.714179992675781,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.3427194058895111
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1788.12060546875,
+            "stdev": 87.1328125
+          },
+          "bandwidth_hz": {
+            "mean": 1961.0,
+            "stdev": 55.22583770751953
+          },
+          "dominant_hz": {
+            "mean": 276.0416564941406,
+            "stdev": 197.9851837158203
+          },
+          "flatness": {
+            "mean": 0.583264410495758,
+            "stdev": 0.03605291619896889
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.9353662729263306,
+            "stdev": 0.1349322348833084
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.4589734971523285,
+            "stdev": 0.1518494337797165
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 177.0833282470703,
+            "stdev": 250.43365478515625
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:40:26.392136Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1557,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:13Z",
+        "capture_timestamp_monotonic_us": 21547315162,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.074,
+        "episode_duration_ms": 103994.872,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -50.26546096801758,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -50.26546096801758,
+            "min_dbfs": -52.039825439453125,
+            "max_dbfs": -47.10692596435547
+          },
+          "bands": {
+            "mean_dbfs": [
+              -62.520748138427734,
+              -67.48851776123047,
+              -72.3482894897461,
+              -78.2301254272461
+            ],
+            "fraction": [
+              0.689897119998932,
+              0.21978966891765594,
+              0.07178445160388947,
+              0.018528752028942108
+            ]
+          },
+          "hl": {
+            "mean_db": -10.03140640258789
+          },
+          "t1": {
+            "rms_stdev_db": 1.7475671768188477,
+            "rms_range_db": 4.932899475097656
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.20369216799736023
+          },
+          "t3": {
+            "crest_max_db": 12.151527404785156,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.17186354100704193
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 2067.226806640625,
+            "stdev": 119.08348846435547
+          },
+          "bandwidth_hz": {
+            "mean": 2090.47607421875,
+            "stdev": 87.99514770507812
+          },
+          "dominant_hz": {
+            "mean": 223.9583282470703,
+            "stdev": 105.84584045410156
+          },
+          "flatness": {
+            "mean": 0.6669093370437622,
+            "stdev": 0.03592338785529137
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.9928584098815918,
+            "stdev": 0.12385633587837219
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.4777081608772278,
+            "stdev": 0.09252887219190598
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 135.4166717529297,
+            "stdev": 93.1695022583008
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:40:20.246808Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1556,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:07Z",
+        "capture_timestamp_monotonic_us": 21541315088,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5998.671,
+        "episode_duration_ms": 97994.798,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -49.1097297668457,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -49.1097297668457,
+            "min_dbfs": -51.596839904785156,
+            "max_dbfs": -46.15610122680664
+          },
+          "bands": {
+            "mean_dbfs": [
+              -60.6488151550293,
+              -61.529632568359375,
+              -64.3585205078125,
+              -76.1636505126953
+            ],
+            "fraction": [
+              0.44050082564353943,
+              0.3596374988555908,
+              0.18748901784420013,
+              0.01237266231328249
+            ]
+          },
+          "hl": {
+            "mean_db": -6.02435541152954
+          },
+          "t1": {
+            "rms_stdev_db": 2.507002115249634,
+            "rms_range_db": 5.440738677978516
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.06404026597738266
+          },
+          "t3": {
+            "crest_max_db": 14.508094787597656,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.0947234630584717
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1663.960693359375,
+            "stdev": 64.25855255126953
+          },
+          "bandwidth_hz": {
+            "mean": 1803.008056640625,
+            "stdev": 146.69390869140625
+          },
+          "dominant_hz": {
+            "mean": 208.3333282470703,
+            "stdev": 77.9511947631836
+          },
+          "flatness": {
+            "mean": 0.5294750332832336,
+            "stdev": 0.03168955445289612
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.2077605724334717,
+            "stdev": 0.354222446680069
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.488483339548111,
+            "stdev": 0.03828556835651398
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 83.33333587646484,
+            "stdev": 77.9511947631836
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:40:14.266903Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1555,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:40:01Z",
+        "capture_timestamp_monotonic_us": 21535316417,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6001.324,
+        "episode_duration_ms": 91996.127,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -52.659210205078125,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -52.659210205078125,
+            "min_dbfs": -53.68583297729492,
+            "max_dbfs": -51.32367706298828
+          },
+          "bands": {
+            "mean_dbfs": [
+              -64.1227035522461,
+              -68.35858154296875,
+              -74.7531204223633,
+              -84.01721954345703
+            ],
+            "fraction": [
+              0.6785197854042053,
+              0.255843997001648,
+              0.05868421867489815,
+              0.006952016614377499
+            ]
+          },
+          "hl": {
+            "mean_db": -11.533722877502441
+          },
+          "t1": {
+            "rms_stdev_db": 0.8496459126472473,
+            "rms_range_db": 2.36215591430664
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.0021606613881886
+          },
+          "t3": {
+            "crest_max_db": 11.878963470458984,
+            "high_crest_count": 0,
+            "high_crest_rate": 0.0
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.2548982501029968
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1659.575927734375,
+            "stdev": 88.6180419921875
+          },
+          "bandwidth_hz": {
+            "mean": 1933.3104248046875,
+            "stdev": 63.22836685180664
+          },
+          "dominant_hz": {
+            "mean": 187.5,
+            "stdev": 0.0
+          },
+          "flatness": {
+            "mean": 0.5404313802719116,
+            "stdev": 0.03074279986321926
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.8742761611938477,
+            "stdev": 0.0758739188313484
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.4254249930381775,
+            "stdev": 0.10292664170265198
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 0.0,
+            "stdev": 0.0
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:40:08.497975Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1554,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:39:55Z",
+        "capture_timestamp_monotonic_us": 21529315093,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.005,
+        "episode_duration_ms": 85994.803,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -50.7095718383789,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -50.7095718383789,
+            "min_dbfs": -56.3854751586914,
+            "max_dbfs": -43.45409393310547
+          },
+          "bands": {
+            "mean_dbfs": [
+              -62.439453125,
+              -69.18055725097656,
+              -75.29186248779297,
+              -84.01600646972656
+            ],
+            "fraction": [
+              0.787036418914795,
+              0.16668036580085754,
+              0.0408087894320488,
+              0.0054744393564760685
+            ]
+          },
+          "hl": {
+            "mean_db": -13.139957427978516
+          },
+          "t1": {
+            "rms_stdev_db": 4.590325832366943,
+            "rms_range_db": 12.931381225585938
+          },
+          "t2": {
+            "rms_slope_db_per_s": 1.1979817152023315
+          },
+          "t3": {
+            "crest_max_db": 13.939384460449219,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.589645504951477
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1684.5074462890625,
+            "stdev": 69.9268798828125
+          },
+          "bandwidth_hz": {
+            "mean": 1950.37060546875,
+            "stdev": 48.2350730895996
+          },
+          "dominant_hz": {
+            "mean": 187.5,
+            "stdev": 0.0
+          },
+          "flatness": {
+            "mean": 0.5500460267066956,
+            "stdev": 0.02279701828956604
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.9294109344482422,
+            "stdev": 0.11806361377239227
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.4830944538116455,
+            "stdev": 0.1874021291732788
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 0.0,
+            "stdev": 0.0
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:40:02.279811Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1553,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:39:49Z",
+        "capture_timestamp_monotonic_us": 21523315088,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.001,
+        "episode_duration_ms": 79994.798,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -47.61064147949219,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -47.61064147949219,
+            "min_dbfs": -51.67237854003906,
+            "max_dbfs": -43.46836471557617
+          },
+          "bands": {
+            "mean_dbfs": [
+              -60.869693756103516,
+              -66.55543518066406,
+              -73.5792236328125,
+              -82.57476806640625
+            ],
+            "fraction": [
+              0.7516666054725647,
+              0.20297902822494507,
+              0.040278393775224686,
+              0.005075953900814056
+            ]
+          },
+          "hl": {
+            "mean_db": -13.232233047485352
+          },
+          "t1": {
+            "rms_stdev_db": 2.9931681156158447,
+            "rms_range_db": 8.20401382446289
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.9939745664596558
+          },
+          "t3": {
+            "crest_max_db": 11.126461029052734,
+            "high_crest_count": 0,
+            "high_crest_rate": 0.0
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.711688458919525
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1566.7537841796875,
+            "stdev": 166.81878662109375
+          },
+          "bandwidth_hz": {
+            "mean": 1862.5052490234375,
+            "stdev": 65.7912368774414
+          },
+          "dominant_hz": {
+            "mean": 161.4583282470703,
+            "stdev": 26.55739402770996
+          },
+          "flatness": {
+            "mean": 0.5147823095321655,
+            "stdev": 0.05690441653132439
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.087962031364441,
+            "stdev": 0.0746941640973091
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.4894721806049347,
+            "stdev": 0.08323799818754196
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 36.45833206176758,
+            "stdev": 26.55739402770996
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:39:56.369270Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1552,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:39:43Z",
+        "capture_timestamp_monotonic_us": 21517315087,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.0,
+        "episode_duration_ms": 73994.797,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -48.0396957397461,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -48.0396957397461,
+            "min_dbfs": -49.933109283447266,
+            "max_dbfs": -45.85408020019531
+          },
+          "bands": {
+            "mean_dbfs": [
+              -53.48017120361328,
+              -55.1877212524414,
+              -67.2651824951172,
+              -82.42947387695312
+            ],
+            "fraction": [
+              0.5820675492286682,
+              0.392842561006546,
+              0.024348510429263115,
+              0.000741384457796812
+            ]
+          },
+          "hl": {
+            "mean_db": -15.894657135009766
+          },
+          "t1": {
+            "rms_stdev_db": 1.3561421632766724,
+            "rms_range_db": 4.079029083251953
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.48759615421295166
+          },
+          "t3": {
+            "crest_max_db": 13.20108413696289,
+            "high_crest_count": 2,
+            "high_crest_rate": 0.3333333432674408
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.9882817268371582
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 950.5672607421875,
+            "stdev": 190.66725158691406
+          },
+          "bandwidth_hz": {
+            "mean": 1382.107666015625,
+            "stdev": 164.84066772460938
+          },
+          "dominant_hz": {
+            "mean": 187.5,
+            "stdev": 0.0
+          },
+          "flatness": {
+            "mean": 0.2746564745903015,
+            "stdev": 0.0720655471086502
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.1305341720581055,
+            "stdev": 0.06690266728401184
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.3245818614959717,
+            "stdev": 0.15018945932388306
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 7.8125,
+            "stdev": 17.469280242919922
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:39:50.254224Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1551,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:39:37Z",
+        "capture_timestamp_monotonic_us": 21511315087,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.97,
+        "episode_duration_ms": 67994.797,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -45.728206634521484,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -45.728206634521484,
+            "min_dbfs": -47.79941177368164,
+            "max_dbfs": -43.8747444152832
+          },
+          "bands": {
+            "mean_dbfs": [
+              -50.00381088256836,
+              -51.1823616027832,
+              -62.92219161987305,
+              -78.51084899902344
+            ],
+            "fraction": [
+              0.551020860671997,
+              0.4200616776943207,
+              0.028140373528003693,
+              0.0007770780939608812
+            ]
+          },
+          "hl": {
+            "mean_db": -15.260961532592773
+          },
+          "t1": {
+            "rms_stdev_db": 1.543929100036621,
+            "rms_range_db": 3.9246673583984375
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.6714600324630737
+          },
+          "t3": {
+            "crest_max_db": 12.795475006103516,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.4301220774650574
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 831.3125,
+            "stdev": 81.80562591552734
+          },
+          "bandwidth_hz": {
+            "mean": 1221.6719970703125,
+            "stdev": 80.6597213745117
+          },
+          "dominant_hz": {
+            "mean": 205.7291717529297,
+            "stdev": 58.05598068237305
+          },
+          "flatness": {
+            "mean": 0.22117219865322113,
+            "stdev": 0.03163957595825195
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.0502731800079346,
+            "stdev": 0.042526278644800186
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.20484425127506256,
+            "stdev": 0.0386241115629673
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 62.5,
+            "stdev": 52.60158920288086
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:39:44.258817Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1550,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:39:31Z",
+        "capture_timestamp_monotonic_us": 21505315117,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.017,
+        "episode_duration_ms": 61994.827,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -42.916080474853516,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -42.916080474853516,
+            "min_dbfs": -44.48881149291992,
+            "max_dbfs": -40.49402618408203
+          },
+          "bands": {
+            "mean_dbfs": [
+              -45.49244689941406,
+              -48.55656814575195,
+              -59.726680755615234,
+              -74.56224822998047
+            ],
+            "fraction": [
+              0.652400314807892,
+              0.32218262553215027,
+              0.02460881881415844,
+              0.000808228040114045
+            ]
+          },
+          "hl": {
+            "mean_db": -15.836936950683594
+          },
+          "t1": {
+            "rms_stdev_db": 1.3825249671936035,
+            "rms_range_db": 3.99478530883789
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.4663825035095215
+          },
+          "t3": {
+            "crest_max_db": 11.732719421386719,
+            "high_crest_count": 0,
+            "high_crest_rate": 0.0
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.7517111897468567
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 842.8079223632812,
+            "stdev": 129.9290008544922
+          },
+          "bandwidth_hz": {
+            "mean": 1227.10693359375,
+            "stdev": 148.85595703125
+          },
+          "dominant_hz": {
+            "mean": 158.8541717529297,
+            "stdev": 20.99546241760254
+          },
+          "flatness": {
+            "mean": 0.22740809619426727,
+            "stdev": 0.05358484759926796
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.8981705904006958,
+            "stdev": 0.04753436520695686
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.16409869492053986,
+            "stdev": 0.0499645583331585
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 18.22916603088379,
+            "stdev": 16.674802780151367
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:39:38.270825Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1549,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:39:25Z",
+        "capture_timestamp_monotonic_us": 21499315100,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.009,
+        "episode_duration_ms": 55994.81,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -36.47203063964844,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -36.47203063964844,
+            "min_dbfs": -39.520477294921875,
+            "max_dbfs": -34.017784118652344
+          },
+          "bands": {
+            "mean_dbfs": [
+              -38.160980224609375,
+              -40.99103927612305,
+              -54.08967590332031,
+              -74.1575927734375
+            ],
+            "fraction": [
+              0.6464233994483948,
+              0.33690786361694336,
+              0.016506219282746315,
+              0.00016250093176495284
+            ]
+          },
+          "hl": {
+            "mean_db": -17.707975387573242
+          },
+          "t1": {
+            "rms_stdev_db": 1.9759650230407715,
+            "rms_range_db": 5.50269317626953
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.985221028327942
+          },
+          "t3": {
+            "crest_max_db": 13.378265380859375,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.536527991294861
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 620.3746337890625,
+            "stdev": 84.41492462158203
+          },
+          "bandwidth_hz": {
+            "mean": 902.2233276367188,
+            "stdev": 128.75856018066406
+          },
+          "dominant_hz": {
+            "mean": 148.4375,
+            "stdev": 7.8125
+          },
+          "flatness": {
+            "mean": 0.12860432267189026,
+            "stdev": 0.037483032792806625
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.950400471687317,
+            "stdev": 0.09299834072589874
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.15079982578754425,
+            "stdev": 0.03168739005923271
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 5.208333492279053,
+            "stdev": 7.365695476531982
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:39:32.281531Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1548,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:39:19Z",
+        "capture_timestamp_monotonic_us": 21493315091,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.864,
+        "episode_duration_ms": 49994.801,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -38.9849624633789,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -38.9849624633789,
+            "min_dbfs": -40.05815124511719,
+            "max_dbfs": -37.4760627746582
+          },
+          "bands": {
+            "mean_dbfs": [
+              -40.938777923583984,
+              -43.8446044921875,
+              -55.57112121582031,
+              -75.71553802490234
+            ],
+            "fraction": [
+              0.6464444398880005,
+              0.33109205961227417,
+              0.02224830910563469,
+              0.00021520646987482905
+            ]
+          },
+          "hl": {
+            "mean_db": -16.386552810668945
+          },
+          "t1": {
+            "rms_stdev_db": 0.9205143451690674,
+            "rms_range_db": 2.5820884704589844
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.18248251080513
+          },
+          "t3": {
+            "crest_max_db": 14.829648971557617,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.24543723464012146
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 660.145263671875,
+            "stdev": 39.62517166137695
+          },
+          "bandwidth_hz": {
+            "mean": 902.8880615234375,
+            "stdev": 53.079505920410156
+          },
+          "dominant_hz": {
+            "mean": 156.25,
+            "stdev": 0.0
+          },
+          "flatness": {
+            "mean": 0.1313672810792923,
+            "stdev": 0.016035839915275574
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.8905762434005737,
+            "stdev": 0.07510825991630554
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.1843855381011963,
+            "stdev": 0.0679403617978096
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 0.0,
+            "stdev": 0.0
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:39:26.376541Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1547,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:39:13Z",
+        "capture_timestamp_monotonic_us": 21487315227,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.99,
+        "episode_duration_ms": 43994.937,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -35.2217674255371,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -35.2217674255371,
+            "min_dbfs": -38.45270538330078,
+            "max_dbfs": -32.16340637207031
+          },
+          "bands": {
+            "mean_dbfs": [
+              -37.701202392578125,
+              -38.29643630981445,
+              -49.9174690246582,
+              -70.31102752685547
+            ],
+            "fraction": [
+              0.5174646377563477,
+              0.4511878788471222,
+              0.031063755974173546,
+              0.000283725414192304
+            ]
+          },
+          "hl": {
+            "mean_db": -14.899653434753418
+          },
+          "t1": {
+            "rms_stdev_db": 2.3333756923675537,
+            "rms_range_db": 6.28929901123047
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.4731472432613373
+          },
+          "t3": {
+            "crest_max_db": 14.774784088134766,
+            "high_crest_count": 4,
+            "high_crest_rate": 0.6666666865348816
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.3098962903022766
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 683.6110229492188,
+            "stdev": 95.3794403076172
+          },
+          "bandwidth_hz": {
+            "mean": 858.87060546875,
+            "stdev": 127.1498794555664
+          },
+          "dominant_hz": {
+            "mean": 158.8541717529297,
+            "stdev": 20.99546241760254
+          },
+          "flatness": {
+            "mean": 0.12546734511852264,
+            "stdev": 0.04206770658493042
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.9474098682403564,
+            "stdev": 0.06332432478666306
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.178218737244606,
+            "stdev": 0.06961190700531006
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 46.875,
+            "stdev": 54.1265869140625
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:39:20.295229Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1546,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:39:07Z",
+        "capture_timestamp_monotonic_us": 21481315237,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.989,
+        "episode_duration_ms": 37994.947,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -31.262258529663086,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -31.262258529663086,
+            "min_dbfs": -32.791683197021484,
+            "max_dbfs": -28.187347412109375
+          },
+          "bands": {
+            "mean_dbfs": [
+              -33.732818603515625,
+              -34.6217041015625,
+              -46.73783874511719,
+              -67.6134796142578
+            ],
+            "fraction": [
+              0.536082923412323,
+              0.43686091899871826,
+              0.026836758479475975,
+              0.0002193641266785562
+            ]
+          },
+          "hl": {
+            "mean_db": -15.5582218170166
+          },
+          "t1": {
+            "rms_stdev_db": 1.6685892343521118,
+            "rms_range_db": 4.60433578491211
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.051620036363601685
+          },
+          "t3": {
+            "crest_max_db": 13.801485061645508,
+            "high_crest_count": 4,
+            "high_crest_rate": 0.6666666865348816
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.26758715510368347
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 610.8557739257812,
+            "stdev": 39.3471336364746
+          },
+          "bandwidth_hz": {
+            "mean": 737.9634399414062,
+            "stdev": 18.179113388061523
+          },
+          "dominant_hz": {
+            "mean": 229.1666717529297,
+            "stdev": 83.98184967041016
+          },
+          "flatness": {
+            "mean": 0.08357106894254684,
+            "stdev": 0.006152624264359474
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.9456238746643066,
+            "stdev": 0.1375056356191635
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.19435608386993408,
+            "stdev": 0.06515245884656906
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 93.75,
+            "stdev": 84.62539672851562
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:39:14.296973Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1545,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:39:01Z",
+        "capture_timestamp_monotonic_us": 21475315248,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.16,
+        "episode_duration_ms": 31994.958,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -31.67876625061035,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -31.67876625061035,
+            "min_dbfs": -35.604286193847656,
+            "max_dbfs": -28.2901668548584
+          },
+          "bands": {
+            "mean_dbfs": [
+              -33.896278381347656,
+              -34.457237243652344,
+              -46.0107192993164,
+              -66.64424896240234
+            ],
+            "fraction": [
+              0.5152475833892822,
+              0.45281434059143066,
+              0.03166444972157478,
+              0.000273664656560868
+            ]
+          },
+          "hl": {
+            "mean_db": -14.815938949584961
+          },
+          "t1": {
+            "rms_stdev_db": 2.750905990600586,
+            "rms_range_db": 7.314119338989258
+          },
+          "t2": {
+            "rms_slope_db_per_s": 1.0425561666488647
+          },
+          "t3": {
+            "crest_max_db": 12.451345443725586,
+            "high_crest_count": 4,
+            "high_crest_rate": 0.6666666865348816
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.824159801006317
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 666.8795166015625,
+            "stdev": 33.047603607177734
+          },
+          "bandwidth_hz": {
+            "mean": 779.5471801757812,
+            "stdev": 28.110403060913086
+          },
+          "dominant_hz": {
+            "mean": 302.0833435058594,
+            "stdev": 167.7212677001953
+          },
+          "flatness": {
+            "mean": 0.09149743616580963,
+            "stdev": 0.009549137204885483
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.9766239523887634,
+            "stdev": 0.07210712134838104
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.17257806658744812,
+            "stdev": 0.042240165174007416
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 234.375,
+            "stdev": 199.28256225585938
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:39:08.296582Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1544,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:38:55Z",
+        "capture_timestamp_monotonic_us": 21469315088,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.885,
+        "episode_duration_ms": 25994.798,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -33.343929290771484,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -33.343929290771484,
+            "min_dbfs": -34.7877311706543,
+            "max_dbfs": -30.9246826171875
+          },
+          "bands": {
+            "mean_dbfs": [
+              -36.934242248535156,
+              -36.36063766479492,
+              -46.06584548950195,
+              -66.39332580566406
+            ],
+            "fraction": [
+              0.44160544872283936,
+              0.5039589405059814,
+              0.0539354495704174,
+              0.0005001795943826437
+            ]
+          },
+          "hl": {
+            "mean_db": -12.398078918457031
+          },
+          "t1": {
+            "rms_stdev_db": 1.3112255334854126,
+            "rms_range_db": 3.863048553466797
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.3469459116458893
+          },
+          "t3": {
+            "crest_max_db": 13.151132583618164,
+            "high_crest_count": 3,
+            "high_crest_rate": 0.5
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.006649951916188002
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 735.9673461914062,
+            "stdev": 16.998891830444336
+          },
+          "bandwidth_hz": {
+            "mean": 809.77880859375,
+            "stdev": 4.99627447128296
+          },
+          "dominant_hz": {
+            "mean": 190.1041717529297,
+            "stdev": 60.121856689453125
+          },
+          "flatness": {
+            "mean": 0.10180392861366272,
+            "stdev": 0.0026403414085507393
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.976838529109955,
+            "stdev": 0.0792718529701233
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.15653201937675476,
+            "stdev": 0.053762566298246384
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 88.54166412353516,
+            "stdev": 57.527923583984375
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:39:02.249684Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1543,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:38:49Z",
+        "capture_timestamp_monotonic_us": 21463315203,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.115,
+        "episode_duration_ms": 19994.913,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -28.46464729309082,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -28.46464729309082,
+            "min_dbfs": -31.9031982421875,
+            "max_dbfs": -25.837919235229492
+          },
+          "bands": {
+            "mean_dbfs": [
+              -30.67711067199707,
+              -31.689971923828125,
+              -42.622032165527344,
+              -64.08099365234375
+            ],
+            "fraction": [
+              0.5386953353881836,
+              0.4266354441642761,
+              0.03442319482564926,
+              0.00024601101176813245
+            ]
+          },
+          "hl": {
+            "mean_db": -14.447322845458984
+          },
+          "t1": {
+            "rms_stdev_db": 2.3709816932678223,
+            "rms_range_db": 6.065279006958008
+          },
+          "t2": {
+            "rms_slope_db_per_s": -1.1332228183746338
+          },
+          "t3": {
+            "crest_max_db": 13.778148651123047,
+            "high_crest_count": 4,
+            "high_crest_rate": 0.6666666865348816
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.4184408485889435
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 641.601318359375,
+            "stdev": 54.7933120727539
+          },
+          "bandwidth_hz": {
+            "mean": 711.8070068359375,
+            "stdev": 41.56159973144531
+          },
+          "dominant_hz": {
+            "mean": 250.0,
+            "stdev": 88.3883514404297
+          },
+          "flatness": {
+            "mean": 0.07401586323976517,
+            "stdev": 0.00934470910578966
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.87291419506073,
+            "stdev": 0.07458381354808807
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.20815496146678925,
+            "stdev": 0.0715244337916374
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 31.25,
+            "stdev": 69.8771209716797
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:38:56.395589Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1542,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:38:43Z",
+        "capture_timestamp_monotonic_us": 21457315088,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.86,
+        "episode_duration_ms": 13994.798,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -34.372623443603516,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -34.372623443603516,
+            "min_dbfs": -38.125892639160156,
+            "max_dbfs": -28.516624450683594
+          },
+          "bands": {
+            "mean_dbfs": [
+              -37.00415802001953,
+              -36.042354583740234,
+              -46.2936019897461,
+              -68.9804229736328
+            ],
+            "fraction": [
+              0.4225987493991852,
+              0.5273613333702087,
+              0.04977182671427727,
+              0.00026810294366441667
+            ]
+          },
+          "hl": {
+            "mean_db": -12.783886909484863
+          },
+          "t1": {
+            "rms_stdev_db": 3.198523998260498,
+            "rms_range_db": 9.60926818847656
+          },
+          "t2": {
+            "rms_slope_db_per_s": 1.05880868434906
+          },
+          "t3": {
+            "crest_max_db": 12.8858585357666,
+            "high_crest_count": 2,
+            "high_crest_rate": 0.3333333432674408
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.4494568705558777
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 691.3753662109375,
+            "stdev": 41.40379333496094
+          },
+          "bandwidth_hz": {
+            "mean": 788.8954467773438,
+            "stdev": 56.87321090698242
+          },
+          "dominant_hz": {
+            "mean": 270.8333435058594,
+            "stdev": 65.46773529052734
+          },
+          "flatness": {
+            "mean": 0.10489821434020996,
+            "stdev": 0.018595222383737564
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.829309344291687,
+            "stdev": 0.03981950134038925
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.1776369959115982,
+            "stdev": 0.0770547315478325
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 33.85416793823242,
+            "stdev": 68.94896697998047
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:38:50.249672Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1541,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:38:37Z",
+        "capture_timestamp_monotonic_us": 21451315228,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.138,
+        "episode_duration_ms": 7994.938,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -36.42966079711914,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -36.42966079711914,
+            "min_dbfs": -37.9863395690918,
+            "max_dbfs": -33.1941032409668
+          },
+          "bands": {
+            "mean_dbfs": [
+              -39.626304626464844,
+              -38.92503356933594,
+              -51.7430648803711,
+              -74.09825897216797
+            ],
+            "fraction": [
+              0.4470229744911194,
+              0.5253602862358093,
+              0.027457065880298615,
+              0.00015963737678248435
+            ]
+          },
+          "hl": {
+            "mean_db": -15.466656684875488
+          },
+          "t1": {
+            "rms_stdev_db": 1.9871001243591309,
+            "rms_range_db": 4.792236328125
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.23301191627979279
+          },
+          "t3": {
+            "crest_max_db": 13.288652420043945,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.16238120198249817
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 635.1843872070312,
+            "stdev": 26.827056884765625
+          },
+          "bandwidth_hz": {
+            "mean": 806.9738159179688,
+            "stdev": 45.77349853515625
+          },
+          "dominant_hz": {
+            "mean": 278.6458435058594,
+            "stdev": 40.76165771484375
+          },
+          "flatness": {
+            "mean": 0.10727905482053757,
+            "stdev": 0.0113104609772563
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.7324752807617188,
+            "stdev": 0.05299251154065132
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.21528932452201843,
+            "stdev": 0.07722392678260803
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 36.45833206176758,
+            "stdev": 51.55986785888672
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:38:44.306259Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1540,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:38:31Z",
+        "capture_timestamp_monotonic_us": 21445315090,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.96,
+        "episode_duration_ms": 1994.8,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -42.00159454345703,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -42.00159454345703,
+            "min_dbfs": -46.965126037597656,
+            "max_dbfs": -36.03357696533203
+          },
+          "bands": {
+            "mean_dbfs": [
+              -44.8346290588379,
+              -43.63955307006836,
+              -55.91798400878906,
+              -77.45841217041016
+            ],
+            "fraction": [
+              0.41749608516693115,
+              0.5497432947158813,
+              0.0325324684381485,
+              0.00022817798890173435
+            ]
+          },
+          "hl": {
+            "mean_db": -14.701814651489258
+          },
+          "t1": {
+            "rms_stdev_db": 4.09831953048706,
+            "rms_range_db": 10.931549072265625
+          },
+          "t2": {
+            "rms_slope_db_per_s": 1.821424961090088
+          },
+          "t3": {
+            "crest_max_db": 13.299148559570312,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.77045875787735
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 941.6840209960938,
+            "stdev": 378.6332092285156
+          },
+          "bandwidth_hz": {
+            "mean": 1189.8876953125,
+            "stdev": 424.9658203125
+          },
+          "dominant_hz": {
+            "mean": 265.625,
+            "stdev": 55.60978317260742
+          },
+          "flatness": {
+            "mean": 0.24571692943573,
+            "stdev": 0.16207276284694672
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.8245705366134644,
+            "stdev": 0.06217460334300995
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.2464131861925125,
+            "stdev": 0.0706849917769432
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 65.10416412353516,
+            "stdev": 60.121856689453125
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            },
+            {
+              "id": "Helicopter",
+              "confidence": 0.7523104548454285
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:38:38.257233Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "5d82e0eb-2514-424a-b545-7635a3cea434",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1539,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:38:35Z",
+        "capture_timestamp_monotonic_us": 21443320290,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5000.0,
+        "episode_duration_ms": 5000.0,
+        "emission_kind": "start",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -43.432456970214844,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 0,
+          "clipped_window_count": 0,
+          "n_crest": 0,
+          "rms": {
+            "mean_dbfs": null,
+            "min_dbfs": null,
+            "max_dbfs": null
+          },
+          "bands": {
+            "mean_dbfs": [
+              null,
+              null,
+              null,
+              null
+            ],
+            "fraction": [
+              null,
+              null,
+              null,
+              null
+            ]
+          },
+          "hl": {
+            "mean_db": null
+          },
+          "t1": {
+            "rms_stdev_db": null,
+            "rms_range_db": null
+          },
+          "t2": {
+            "rms_slope_db_per_s": null
+          },
+          "t3": {
+            "crest_max_db": null,
+            "high_crest_count": null,
+            "high_crest_rate": null
+          },
+          "t6": {
+            "hl_slope_db_per_s": null
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 0,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "bandwidth_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "dominant_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "flatness": {
+            "mean": null,
+            "stdev": null
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 0,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          },
+          "envelope_cv": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          },
+          "dominant_delta_hz": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "AIRCRAFT",
+              "confidence": 0.8023104667663574
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:38:36.518830Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "3fd119cf-159f-4a24-8b82-343573cf730e",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1538,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:34:54Z",
+        "capture_timestamp_monotonic_us": 21223315089,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 1000.0,
+        "episode_duration_ms": 132000.0,
+        "emission_kind": "end",
+        "termination_reason": "natural",
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -54.74174118041992,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 0,
+          "clipped_window_count": 0,
+          "n_crest": 0,
+          "rms": {
+            "mean_dbfs": null,
+            "min_dbfs": null,
+            "max_dbfs": null
+          },
+          "bands": {
+            "mean_dbfs": [
+              null,
+              null,
+              null,
+              null
+            ],
+            "fraction": [
+              null,
+              null,
+              null,
+              null
+            ]
+          },
+          "hl": {
+            "mean_db": null
+          },
+          "t1": {
+            "rms_stdev_db": null,
+            "rms_range_db": null
+          },
+          "t2": {
+            "rms_slope_db_per_s": null
+          },
+          "t3": {
+            "crest_max_db": null,
+            "high_crest_count": null,
+            "high_crest_rate": null
+          },
+          "t6": {
+            "hl_slope_db_per_s": null
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 0,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "bandwidth_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "dominant_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "flatness": {
+            "mean": null,
+            "stdev": null
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 0,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          },
+          "envelope_cv": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          },
+          "dominant_delta_hz": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.8279618620872498
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:34:56.276411Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "3fd119cf-159f-4a24-8b82-343573cf730e",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1537,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:34:43Z",
+        "capture_timestamp_monotonic_us": 21217315086,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.975,
+        "episode_duration_ms": 125999.997,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -49.9449462890625,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -49.9449462890625,
+            "min_dbfs": -54.58391571044922,
+            "max_dbfs": -42.39629364013672
+          },
+          "bands": {
+            "mean_dbfs": [
+              -56.38975143432617,
+              -69.6894760131836,
+              -74.64146423339844,
+              -83.7451400756836
+            ],
+            "fraction": [
+              0.940228283405304,
+              0.04398060217499733,
+              0.014062494039535522,
+              0.0017286011716350913
+            ]
+          },
+          "hl": {
+            "mean_db": -17.94675064086914
+          },
+          "t1": {
+            "rms_stdev_db": 4.747366428375244,
+            "rms_range_db": 12.1876220703125
+          },
+          "t2": {
+            "rms_slope_db_per_s": -1.5416803359985352
+          },
+          "t3": {
+            "crest_max_db": 13.861309051513672,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": 1.0349856615066528
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1707.8572998046875,
+            "stdev": 48.51811981201172
+          },
+          "bandwidth_hz": {
+            "mean": 1942.752197265625,
+            "stdev": 46.296180725097656
+          },
+          "dominant_hz": {
+            "mean": 171.875,
+            "stdev": 34.938560485839844
+          },
+          "flatness": {
+            "mean": 0.558806598186493,
+            "stdev": 0.017140738666057587
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.9815576672554016,
+            "stdev": 0.1331377625465393
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.4300500452518463,
+            "stdev": 0.0709749609231949
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 31.25,
+            "stdev": 44.194175720214844
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.8279618620872498
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:34:50.231436Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "3fd119cf-159f-4a24-8b82-343573cf730e",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1536,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:34:37Z",
+        "capture_timestamp_monotonic_us": 21211315111,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.023,
+        "episode_duration_ms": 120000.022,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -49.591949462890625,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -49.591949462890625,
+            "min_dbfs": -53.53305435180664,
+            "max_dbfs": -47.43657684326172
+          },
+          "bands": {
+            "mean_dbfs": [
+              -62.9367790222168,
+              -69.69142150878906,
+              -74.52259063720703,
+              -83.68194580078125
+            ],
+            "fraction": [
+              0.7758217453956604,
+              0.1637939214706421,
+              0.05384936183691025,
+              0.00653500109910965
+            ]
+          },
+          "hl": {
+            "mean_db": -11.920257568359375
+          },
+          "t1": {
+            "rms_stdev_db": 2.2520971298217773,
+            "rms_range_db": 6.096477508544922
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.47672802209854126
+          },
+          "t3": {
+            "crest_max_db": 12.845550537109375,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.1666666716337204
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.7700432538986206
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1713.8392333984375,
+            "stdev": 54.59889221191406
+          },
+          "bandwidth_hz": {
+            "mean": 1938.076416015625,
+            "stdev": 28.866046905517578
+          },
+          "dominant_hz": {
+            "mean": 171.875,
+            "stdev": 34.938560485839844
+          },
+          "flatness": {
+            "mean": 0.559210181236267,
+            "stdev": 0.014284616336226463
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.0721566677093506,
+            "stdev": 0.28699320554733276
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.4029891788959503,
+            "stdev": 0.06484048068523407
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 31.25,
+            "stdev": 44.194175720214844
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.8279618620872498
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:34:44.271119Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "3fd119cf-159f-4a24-8b82-343573cf730e",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1535,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:34:31Z",
+        "capture_timestamp_monotonic_us": 21205315088,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5999.882,
+        "episode_duration_ms": 113999.999,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -50.11170196533203,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -50.11170196533203,
+            "min_dbfs": -53.417274475097656,
+            "max_dbfs": -47.32162857055664
+          },
+          "bands": {
+            "mean_dbfs": [
+              -63.7636489868164,
+              -69.60037994384766,
+              -72.8828811645508,
+              -79.0614013671875
+            ],
+            "fraction": [
+              0.707803189754486,
+              0.184603214263916,
+              0.08669402450323105,
+              0.020899556577205658
+            ]
+          },
+          "hl": {
+            "mean_db": -9.18776321411133
+          },
+          "t1": {
+            "rms_stdev_db": 2.5671823024749756,
+            "rms_range_db": 6.095645904541016
+          },
+          "t2": {
+            "rms_slope_db_per_s": 1.089377999305725
+          },
+          "t3": {
+            "crest_max_db": 11.533138275146484,
+            "high_crest_count": 0,
+            "high_crest_rate": 0.0
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.891886055469513
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1936.13037109375,
+            "stdev": 302.8268127441406
+          },
+          "bandwidth_hz": {
+            "mean": 2032.2952880859375,
+            "stdev": 83.96209716796875
+          },
+          "dominant_hz": {
+            "mean": 187.5,
+            "stdev": 0.0
+          },
+          "flatness": {
+            "mean": 0.6190064549446106,
+            "stdev": 0.07877246290445328
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 0.9336300492286682,
+            "stdev": 0.052906956523656845
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.41149207949638367,
+            "stdev": 0.0865454375743866
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 0.0,
+            "stdev": 0.0
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.8279618620872498
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:34:38.250948Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "1f19dbd5-c354-48c9-8d19-2f343f14c2af",
+        "node_id": "EAR-003",
+        "hub_id": "se-sth-01",
+        "sequence_number": 3558,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:34:31Z",
+        "capture_timestamp_monotonic_us": 4172584198,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 1000.0,
+        "episode_duration_ms": 167325.0,
+        "emission_kind": "end",
+        "termination_reason": "natural",
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -49.965518951416016,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 0,
+          "clipped_window_count": 0,
+          "n_crest": 0,
+          "rms": {
+            "mean_dbfs": null,
+            "min_dbfs": null,
+            "max_dbfs": null
+          },
+          "bands": {
+            "mean_dbfs": [
+              null,
+              null,
+              null,
+              null
+            ],
+            "fraction": [
+              null,
+              null,
+              null,
+              null
+            ]
+          },
+          "hl": {
+            "mean_db": null
+          },
+          "t1": {
+            "rms_stdev_db": null,
+            "rms_range_db": null
+          },
+          "t2": {
+            "rms_slope_db_per_s": null
+          },
+          "t3": {
+            "crest_max_db": null,
+            "high_crest_count": null,
+            "high_crest_rate": null
+          },
+          "t6": {
+            "hl_slope_db_per_s": null
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 0,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "bandwidth_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "dominant_hz": {
+            "mean": null,
+            "stdev": null
+          },
+          "flatness": {
+            "mean": null,
+            "stdev": null
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 0,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          },
+          "envelope_cv": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          },
+          "dominant_delta_hz": {
+            "valid_count": 0,
+            "mean": null,
+            "stdev": null
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.8812600374221802
+            },
+            {
+              "id": "SE_PUBLIC_ALERT",
+              "confidence": 0.8875120282173157
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:34:33.888952Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "1f19dbd5-c354-48c9-8d19-2f343f14c2af",
+        "node_id": "EAR-003",
+        "hub_id": "se-sth-01",
+        "sequence_number": 3557,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:34:26Z",
+        "capture_timestamp_monotonic_us": 4171579589,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5040.392,
+        "episode_duration_ms": 166320.391,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -47.022666931152344,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 5,
+          "clipped_window_count": 0,
+          "n_crest": 5,
+          "rms": {
+            "mean_dbfs": -47.022666931152344,
+            "min_dbfs": -49.9351921081543,
+            "max_dbfs": -44.731529235839844
+          },
+          "bands": {
+            "mean_dbfs": [
+              -58.35765838623047,
+              -61.257171630859375,
+              -64.86505126953125,
+              -72.06466674804688
+            ],
+            "fraction": [
+              0.5621139407157898,
+              0.2883186638355255,
+              0.12562745809555054,
+              0.02393994852900505
+            ]
+          },
+          "hl": {
+            "mean_db": -7.54802942276001
+          },
+          "t1": {
+            "rms_stdev_db": 2.001652240753174,
+            "rms_range_db": 5.203662872314453
+          },
+          "t2": {
+            "rms_slope_db_per_s": -1.11214017868042
+          },
+          "t3": {
+            "crest_max_db": 12.000411987304688,
+            "high_crest_count": 1,
+            "high_crest_rate": 0.20000000298023224
+          },
+          "t6": {
+            "hl_slope_db_per_s": -0.8459874987602234
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 5,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1885.3206787109375,
+            "stdev": 221.13790893554688
+          },
+          "bandwidth_hz": {
+            "mean": 1897.3201904296875,
+            "stdev": 139.33932495117188
+          },
+          "dominant_hz": {
+            "mean": 365.625,
+            "stdev": 210.70010375976562
+          },
+          "flatness": {
+            "mean": 0.5796809792518616,
+            "stdev": 0.06716227531433105
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 5,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 5,
+            "mean": 1.6551666259765625,
+            "stdev": 0.607895851135254
+          },
+          "envelope_cv": {
+            "valid_count": 5,
+            "mean": 0.47056302428245544,
+            "stdev": 0.09460385888814926
+          },
+          "dominant_delta_hz": {
+            "valid_count": 5,
+            "mean": 400.0,
+            "stdev": 74.34610748291016
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.8812600374221802
+            },
+            {
+              "id": "SE_PUBLIC_ALERT",
+              "confidence": 0.8875120282173157
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:34:32.952458Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "3fd119cf-159f-4a24-8b82-343573cf730e",
+        "node_id": "EAR-004",
+        "hub_id": "se-sth-01",
+        "sequence_number": 1534,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:34:25Z",
+        "capture_timestamp_monotonic_us": 21199315206,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 6000.112,
+        "episode_duration_ms": 108000.117,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -48.03132629394531,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 6,
+          "clipped_window_count": 0,
+          "n_crest": 6,
+          "rms": {
+            "mean_dbfs": -48.03132629394531,
+            "min_dbfs": -51.57575225830078,
+            "max_dbfs": -39.58805465698242
+          },
+          "bands": {
+            "mean_dbfs": [
+              -60.6767807006836,
+              -68.76597595214844,
+              -74.42211151123047,
+              -83.26122283935547
+            ],
+            "fraction": [
+              0.831256866455078,
+              0.12906712293624878,
+              0.03509150445461273,
+              0.00458448939025402
+            ]
+          },
+          "hl": {
+            "mean_db": -13.838899612426758
+          },
+          "t1": {
+            "rms_stdev_db": 4.392873287200928,
+            "rms_range_db": 11.98769760131836
+          },
+          "t2": {
+            "rms_slope_db_per_s": 0.23878821730613708
+          },
+          "t3": {
+            "crest_max_db": 13.622480392456055,
+            "high_crest_count": 2,
+            "high_crest_rate": 0.3333333432674408
+          },
+          "t6": {
+            "hl_slope_db_per_s": 0.7152280807495117
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 1660.609619140625,
+            "stdev": 192.24412536621094
+          },
+          "bandwidth_hz": {
+            "mean": 1922.973388671875,
+            "stdev": 81.52488708496094
+          },
+          "dominant_hz": {
+            "mean": 158.8541717529297,
+            "stdev": 40.76165771484375
+          },
+          "flatness": {
+            "mean": 0.542831540107727,
+            "stdev": 0.0620998665690422
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 6,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 6,
+            "mean": 1.7701398134231567,
+            "stdev": 1.5657449960708618
+          },
+          "envelope_cv": {
+            "valid_count": 6,
+            "mean": 0.575083315372467,
+            "stdev": 0.25047585368156433
+          },
+          "dominant_delta_hz": {
+            "valid_count": 6,
+            "mean": 57.29166793823242,
+            "stdev": 41.01045608520508
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.8279618620872498
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:34:32.311658Z"
+    },
+    {
+      "protocol_version": 1,
+      "message_type": "observation",
+      "identity": {
+        "observation_id": "1f19dbd5-c354-48c9-8d19-2f343f14c2af",
+        "node_id": "EAR-003",
+        "hub_id": "se-sth-01",
+        "sequence_number": 3556,
+        "track_id": null
+      },
+      "context": {
+        "event_time_utc": "2026-12-06T17:34:21Z",
+        "capture_timestamp_monotonic_us": 4166539197,
+        "timing_quality": "synchronized",
+        "clock_offset_ms": null,
+        "timestamp_uncertainty_ms": 100.0,
+        "interval_duration_ms": 5039.767,
+        "episode_duration_ms": 161279.999,
+        "emission_kind": "periodic",
+        "termination_reason": null,
+        "origin": null
+      },
+      "acoustic": {
+        "signal_level_dbfs": -44.42148208618164,
+        "measurements": {
+          "schema": "l0",
+          "version": 1,
+          "band_plan_version": 1,
+          "crest_threshold_version": 1,
+          "crest_threshold_db": 12.0,
+          "mic_index": 0,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "window_count": 5,
+          "clipped_window_count": 0,
+          "n_crest": 5,
+          "rms": {
+            "mean_dbfs": -44.42148208618164,
+            "min_dbfs": -49.00349426269531,
+            "max_dbfs": -38.78467559814453
+          },
+          "bands": {
+            "mean_dbfs": [
+              -60.85517883300781,
+              -60.81074142456055,
+              -67.23209381103516,
+              -75.77623748779297
+            ],
+            "fraction": [
+              0.439986914396286,
+              0.44451195001602173,
+              0.10133232921361923,
+              0.014168829657137394
+            ]
+          },
+          "hl": {
+            "mean_db": -8.84110927581787
+          },
+          "t1": {
+            "rms_stdev_db": 3.6903772354125977,
+            "rms_range_db": 10.218818664550781
+          },
+          "t2": {
+            "rms_slope_db_per_s": -0.9298042058944702
+          },
+          "t3": {
+            "crest_max_db": 8.895030975341797,
+            "high_crest_count": 0,
+            "high_crest_rate": 0.0
+          },
+          "t6": {
+            "hl_slope_db_per_s": -1.0517197847366333
+          }
+        },
+        "signature": {
+          "schema": "l1",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "window_count": 5,
+          "invalid_window_count": 0,
+          "centroid_hz": {
+            "mean": 2201.584228515625,
+            "stdev": 393.86651611328125
+          },
+          "bandwidth_hz": {
+            "mean": 2130.0693359375,
+            "stdev": 233.0708465576172
+          },
+          "dominant_hz": {
+            "mean": 181.25,
+            "stdev": 175.0
+          },
+          "flatness": {
+            "mean": 0.6751115918159485,
+            "stdev": 0.10908500850200653
+          }
+        },
+        "dynamics": {
+          "schema": "l2",
+          "version": 1,
+          "sample_rate_hz": 16000,
+          "analysis_window_ms": 1000,
+          "fft_size": 1024,
+          "freq_min_hz": 80.0,
+          "freq_max_hz": 7600.0,
+          "frame_hop_samples": 1024,
+          "window_count": 5,
+          "invalid_window_count": 0,
+          "history_overflow": false,
+          "spectral_flux": {
+            "valid_count": 5,
+            "mean": 1.4459155797958374,
+            "stdev": 0.2887691259384155
+          },
+          "envelope_cv": {
+            "valid_count": 5,
+            "mean": 0.49779224395751953,
+            "stdev": 0.19187505543231964
+          },
+          "dominant_delta_hz": {
+            "valid_count": 5,
+            "mean": 175.0,
+            "stdev": 214.33035278320312
+          }
+        },
+        "classification": null,
+        "assessment": {
+          "schema": "ear_hyp_v2",
+          "version": 1,
+          "path": [
+            {
+              "id": "ALARM",
+              "confidence": 0.8812600374221802
+            },
+            {
+              "id": "SE_PUBLIC_ALERT",
+              "confidence": 0.8875120282173157
+            }
+          ]
+        },
+        "evidence": null,
+        "debug": null
+      },
+      "spatial": {
+        "bearing": null,
+        "position": null
+      },
+      "received_time_utc": "2026-12-06T17:34:27.830447Z"
+    }
+  ]
+}

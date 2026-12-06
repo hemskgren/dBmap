@@ -1,0 +1,22 @@
+{
+  "accepted": true,
+  "entity_id": "media_player.vardagsrum",
+  "media_content_id": "http://192.168.96.5/dbmap/bbc_helicopter_nhu0509724.mp3",
+  "media_content_type": "music",
+  "note": "Home Assistant accepted the play_media request; this does not confirm that playback finished or that the player successfully fetched the URL.",
+  "playback_complete": false,
+  "verification": {
+    "attempts": 2,
+    "detail": "player state is playing and media_content_id matches the requested URL (HA state only; not acoustic)",
+    "entity_id": "media_player.vardagsrum",
+    "media_content_id": "http://192.168.96.5/dbmap/bbc_helicopter_nhu0509724.mp3",
+    "media_duration": 81.0,
+    "media_position": 0.0,
+    "note": "Verification checks Home Assistant player state only; it does not confirm acoustic playback.",
+    "requested_media_content_id": "http://192.168.96.5/dbmap/bbc_helicopter_nhu0509724.mp3",
+    "result": "verified",
+    "state": "playing",
+    "volume_level": 0.6
+  },
+  "volume_level": 0.6
+}

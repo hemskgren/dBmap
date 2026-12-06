@@ -1,0 +1,2 @@
+media_player.vardagsrum volume_level=0.25 (set)
+media_player.vardagsrum volume_level=0.25 (set)

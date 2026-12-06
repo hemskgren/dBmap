@@ -1,0 +1,25 @@
+entity_id: media_player.vardagsrum
+default: yes
+state: paused
+friendly_name: Vardagsrum
+volume_level: 0.25
+supported_features: 4127295
+media_title: n/a
+media_position: 0.000
+media_duration: 81.000
+attributes:
+  device_class: 'speaker'
+  friendly_name: 'Vardagsrum'
+  group_members: ['media_player.vardagsrum']
+  is_volume_muted: False
+  media_content_id: 'http://192.168.96.5/dbmap/bbc_helicopter_nhu0509724.mp3'
+  media_content_type: 'music'
+  media_duration: 81
+  media_position: 0
+  media_position_updated_at: '2026-12-06T14:52:27.090985+00:00'
+  queue_position: 1
+  queue_size: 1
+  repeat: 'off'
+  shuffle: False
+  supported_features: 4127295
+  volume_level: 0.25

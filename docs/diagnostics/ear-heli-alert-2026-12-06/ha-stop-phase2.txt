@@ -1,0 +1,7 @@
+{
+  "accepted": true,
+  "entity_id": "media_player.vardagsrum",
+  "note": "Home Assistant accepted media_stop; stop completion is not confirmed. Stop may discard playback position (unlike pause/resume).",
+  "playback_confirmed": false,
+  "service": "media_player.media_stop"
+}

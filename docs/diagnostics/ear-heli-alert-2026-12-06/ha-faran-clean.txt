@@ -1,0 +1,22 @@
+{
+  "accepted": true,
+  "entity_id": "media_player.vardagsrum",
+  "media_content_id": "https://www.mcf.se/contentassets/ffc078def2284745ae47c8282f83839f/02-faran-over-.mp3",
+  "media_content_type": "music",
+  "note": "Home Assistant accepted the play_media request; this does not confirm that playback finished or that the player successfully fetched the URL.",
+  "playback_complete": false,
+  "verification": {
+    "attempts": 2,
+    "detail": "player state is playing and media_content_id matches the requested URL (HA state only; not acoustic)",
+    "entity_id": "media_player.vardagsrum",
+    "media_content_id": "https://www.mcf.se/contentassets/ffc078def2284745ae47c8282f83839f/02-faran-over-.mp3",
+    "media_duration": 38.0,
+    "media_position": 0.0,
+    "note": "Verification checks Home Assistant player state only; it does not confirm acoustic playback.",
+    "requested_media_content_id": "https://www.mcf.se/contentassets/ffc078def2284745ae47c8282f83839f/02-faran-over-.mp3",
+    "result": "verified",
+    "state": "playing",
+    "volume_level": 0.25
+  },
+  "volume_level": 0.25
+}
