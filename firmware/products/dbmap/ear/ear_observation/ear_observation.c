@@ -34,6 +34,7 @@
 #include "sp_ota.h"
 #include "sp_time.h"
 #include "esp_heap_caps.h"
+#include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_private/esp_clk.h"
 #include "esp_random.h"
@@ -260,7 +261,6 @@ typedef struct {
     uint8_t usable; /* detector usable gate at capture association time */
 } ear_obs_l0_ring_entry_t;
 
-static ear_obs_l0_ring_entry_t s_l0_ring[EAR_OBS_L0_HIST_CAP];
 static uint32_t s_l0_ring_head;
 static uint32_t s_l0_ring_count;
 static uint32_t s_l0_last_window_seq;
@@ -280,7 +280,6 @@ typedef struct {
     uint8_t usable;
 } ear_obs_l1_ring_entry_t;
 
-static ear_obs_l1_ring_entry_t s_l1_ring[EAR_OBS_L0_HIST_CAP];
 static uint32_t s_l1_ring_head;
 static uint32_t s_l1_ring_count;
 #if defined(CONFIG_DBMAP_EAR_OBS_L2) && CONFIG_DBMAP_EAR_OBS_L2
@@ -289,13 +288,30 @@ typedef struct {
     uint8_t usable;
 } ear_obs_l2_ring_entry_t;
 
-static ear_obs_l2_ring_entry_t s_l2_ring[EAR_OBS_L0_HIST_CAP];
 static uint32_t s_l2_ring_head;
 static uint32_t s_l2_ring_count;
 static dbmap_l2_continuity_t s_l2_continuity;
 static dbmap_l2_interval_t s_l2_last_interval;
 static bool s_l2_last_interval_valid;
 #endif
+#endif
+
+typedef struct {
+    ear_obs_l0_ring_entry_t l0[EAR_OBS_L0_HIST_CAP];
+#if CONFIG_DBMAP_EAR_OBS_L1
+    ear_obs_l1_ring_entry_t l1[EAR_OBS_L0_HIST_CAP];
+#if CONFIG_DBMAP_EAR_OBS_L2
+    ear_obs_l2_ring_entry_t l2[EAR_OBS_L0_HIST_CAP];
+#endif
+#endif
+} ear_obs_history_t;
+
+#if ESP_IDF_VERSION_MAJOR >= 6 && CONFIG_SPIRAM
+#define EAR_OBS_HISTORY_IN_PSRAM 1
+static ear_obs_history_t *s_history;
+#else
+static ear_obs_history_t s_history_internal;
+static ear_obs_history_t *const s_history = &s_history_internal;
 #endif
 #endif
 #endif
@@ -952,7 +968,7 @@ static void l0_ring_push(const dbmap_l0_window_t *window, bool usable)
     if (window == NULL || !window->valid) {
         return;
     }
-    ear_obs_l0_ring_entry_t *slot = &s_l0_ring[s_l0_ring_head];
+    ear_obs_l0_ring_entry_t *slot = &s_history->l0[s_l0_ring_head];
     slot->window = *window;
     slot->usable = usable ? 1u : 0u;
     s_l0_ring_head = (s_l0_ring_head + 1u) % EAR_OBS_L0_HIST_CAP;
@@ -993,7 +1009,7 @@ static void l0_finalize_interval(
     const uint32_t n = s_l0_ring_count;
     const uint32_t start = (s_l0_ring_head + EAR_OBS_L0_HIST_CAP - n) % EAR_OBS_L0_HIST_CAP;
     for (uint32_t i = 0; i < n; ++i) {
-        const ear_obs_l0_ring_entry_t *e = &s_l0_ring[(start + i) % EAR_OBS_L0_HIST_CAP];
+        const ear_obs_l0_ring_entry_t *e = &s_history->l0[(start + i) % EAR_OBS_L0_HIST_CAP];
         if (e->usable == 0) {
             continue;
         }
@@ -1025,7 +1041,7 @@ static void l1_ring_push(const dbmap_l1_window_t *window, bool usable)
     if (window == NULL) {
         return;
     }
-    ear_obs_l1_ring_entry_t *slot = &s_l1_ring[s_l1_ring_head];
+    ear_obs_l1_ring_entry_t *slot = &s_history->l1[s_l1_ring_head];
     slot->window = *window;
     slot->usable = usable ? 1u : 0u;
     s_l1_ring_head = (s_l1_ring_head + 1u) % EAR_OBS_L0_HIST_CAP;
@@ -1054,7 +1070,7 @@ static void l1_finalize_interval(
     const uint32_t n = s_l1_ring_count;
     const uint32_t start = (s_l1_ring_head + EAR_OBS_L0_HIST_CAP - n) % EAR_OBS_L0_HIST_CAP;
     for (uint32_t i = 0; i < n; ++i) {
-        const ear_obs_l1_ring_entry_t *e = &s_l1_ring[(start + i) % EAR_OBS_L0_HIST_CAP];
+        const ear_obs_l1_ring_entry_t *e = &s_history->l1[(start + i) % EAR_OBS_L0_HIST_CAP];
         if (e->usable == 0) {
             /* Still associate for invalid count when timestamp matches. */
             if (interval_start_mono_us < e->window.window_end_mono_us &&
@@ -1079,7 +1095,7 @@ static void l2_ring_push(const dbmap_l2_window_t *window, bool usable)
     if (window == NULL) {
         return;
     }
-    ear_obs_l2_ring_entry_t *slot = &s_l2_ring[s_l2_ring_head];
+    ear_obs_l2_ring_entry_t *slot = &s_history->l2[s_l2_ring_head];
     slot->window = *window;
     slot->usable = usable ? 1u : 0u;
     s_l2_ring_head = (s_l2_ring_head + 1u) % EAR_OBS_L0_HIST_CAP;
@@ -1118,7 +1134,7 @@ static void l2_finalize_interval(
     const uint32_t n = s_l2_ring_count;
     const uint32_t start = (s_l2_ring_head + EAR_OBS_L0_HIST_CAP - n) % EAR_OBS_L0_HIST_CAP;
     for (uint32_t i = 0; i < n; ++i) {
-        const ear_obs_l2_ring_entry_t *e = &s_l2_ring[(start + i) % EAR_OBS_L0_HIST_CAP];
+        const ear_obs_l2_ring_entry_t *e = &s_history->l2[(start + i) % EAR_OBS_L0_HIST_CAP];
         if (!(interval_start_mono_us < e->window.window_end_mono_us &&
               e->window.window_end_mono_us <= interval_end_mono_us)) {
             continue;
@@ -3604,12 +3620,25 @@ esp_err_t dbmap_ear_observation_start(const sp_effective_t *cfg)
      * Stack depth is bytes on ESP-IDF 5.4.4 / Xtensa (StackType_t = uint8_t).
      * 8192 = prior 6144 + 2048 for AE/OM/diag margin under active acoustic load.
      */
+#if EAR_OBS_HISTORY_IN_PSRAM
+    /* Allocate the three rings together so startup cannot leave a partial history. */
+    s_history = heap_caps_calloc(1, sizeof(*s_history), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_history == NULL) {
+        ESP_LOGE(TAG, "Observation PSRAM history allocation failed (%u bytes)",
+                 (unsigned)sizeof(*s_history));
+        return ESP_ERR_NO_MEM;
+    }
+#endif
     TaskHandle_t obs_task = NULL;
     BaseType_t ok = xTaskCreate(activity_task, "ear_obs", 8192, NULL, 4, &obs_task);
     if (ok == pdPASS && obs_task != NULL) {
         sp_diag_register_task("ear_obs", obs_task);
     }
     if (ok != pdPASS) {
+#if EAR_OBS_HISTORY_IN_PSRAM
+        heap_caps_free(s_history);
+        s_history = NULL;
+#endif
         return ESP_ERR_NO_MEM;
     }
     ESP_LOGI(

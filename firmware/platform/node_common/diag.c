@@ -505,6 +505,16 @@ void sp_diag_log_resources(const char *ctx)
         hwm_bytes
     );
 
+#if CONFIG_DBMAP_DIAG_DMA_HEAP
+    const uint32_t dma_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
+    ESP_LOGI(TAG_SP,
+             "res ctx=%s free_dma_internal=%lu min_free_dma_internal=%lu largest_dma_internal=%lu",
+             (ctx != NULL && ctx[0] != '\0') ? ctx : "-",
+             (unsigned long)heap_caps_get_free_size(dma_caps),
+             (unsigned long)heap_caps_get_minimum_free_size(dma_caps),
+             (unsigned long)heap_caps_get_largest_free_block(dma_caps));
+#endif
+
     for (uint32_t i = 0; i < SP_DIAG_TRACKED_TASKS; ++i) {
         if (!s_tracked_tasks[i].used || s_tracked_tasks[i].handle == NULL) {
             continue;

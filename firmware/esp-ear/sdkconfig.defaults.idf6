@@ -1,0 +1,7 @@
+# Use the existing PSRAM malloc threshold and retain internal fallback.
+# Keep the ESP-IDF 5.4 compatibility build on its original allocator.
+# CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC is not set
+CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
+
+# Preserve the existing MQTT buffer sizes; move their storage only.
+CONFIG_MQTT_BUFFERS_ON_EXTERNAL_MEMORY=y

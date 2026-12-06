@@ -1,7 +1,7 @@
 /**
  * UART format contract for CONFIG_SP_MIC_CAPTURE_DIAG.
  *
- * Host-testable string fragments — keep in sync with capture_diag_maybe_log().
+ * Host-testable string fragments — keep in sync with capture_diag_log().
  * Fleet images leave the Kconfig off; bench builds use
  * firmware/esp-ear/sdkconfig.defaults.capture_diag.
  */
