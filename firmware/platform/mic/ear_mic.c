@@ -1404,6 +1404,37 @@ static void accumulate_din_slots(
  * channels; per-channel RMS/peak/clip/presence differ. Analysis PCM retains
  * every live microphone when allocation succeeded.
  */
+static void log_startup_window(
+    const ear_audio_snapshot_t *out, uint8_t live_count, uint32_t incomplete, uint32_t measure_us
+)
+{
+    ESP_LOGI(
+        TAG,
+        "win#%lu mode=%s t+%lums dins=%u "
+        "ch0_n=%lu ch1_n=%lu ch2_n=%lu ch3_n=%lu "
+        "incomplete=%lu rms0=%.1f rms1=%.1f rms2=%.1f rms3=%.1f "
+        "pres0=%s pres1=%s pres2=%s pres3=%s measure_us=%lu",
+        (unsigned long)out[0].window_seq,
+        s_slot_mode_name,
+        (unsigned long)out[0].ms_since_i2s_enable,
+        (unsigned)s_open_din_count,
+        (unsigned long)out[0].sample_count,
+        (unsigned long)(live_count > 1 ? out[1].sample_count : 0),
+        (unsigned long)(live_count > 2 ? out[2].sample_count : 0),
+        (unsigned long)(live_count > 3 ? out[3].sample_count : 0),
+        (unsigned long)incomplete,
+        (double)out[0].rms_dbfs,
+        (double)(live_count > 1 ? out[1].rms_dbfs : -120.0f),
+        (double)(live_count > 2 ? out[2].rms_dbfs : -120.0f),
+        (double)(live_count > 3 ? out[3].rms_dbfs : -120.0f),
+        out[0].channel_presence,
+        live_count > 1 ? out[1].channel_presence : "n/a",
+        live_count > 2 ? out[2].channel_presence : "n/a",
+        live_count > 3 ? out[3].channel_presence : "n/a",
+        (unsigned long)measure_us
+    );
+}
+
 static void measure_window(ear_audio_snapshot_t *out, uint8_t live_count)
 {
     const uint32_t window_ms = (uint32_t)CONFIG_SP_MIC_WINDOW_MS;
@@ -1764,74 +1795,86 @@ static void measure_window(ear_audio_snapshot_t *out, uint8_t live_count)
 
     s_measure_window_us_last = (uint32_t)(esp_timer_get_time() - t_measure0);
 
+#if !CONFIG_SP_MIC_CAPTURE_DIAG
     if (out[0].window_seq <= 30u) {
-        ESP_LOGI(
-            TAG,
-            "win#%lu mode=%s t+%lums dins=%u "
-            "ch0_n=%lu ch1_n=%lu ch2_n=%lu ch3_n=%lu "
-            "incomplete=%lu rms0=%.1f rms1=%.1f rms2=%.1f rms3=%.1f "
-            "pres0=%s pres1=%s pres2=%s pres3=%s measure_us=%lu",
-            (unsigned long)out[0].window_seq,
-            s_slot_mode_name,
-            (unsigned long)out[0].ms_since_i2s_enable,
-            (unsigned)s_open_din_count,
-            (unsigned long)out[0].sample_count,
-            (unsigned long)(live_count > 1 ? out[1].sample_count : 0),
-            (unsigned long)(live_count > 2 ? out[2].sample_count : 0),
-            (unsigned long)(live_count > 3 ? out[3].sample_count : 0),
-            (unsigned long)incomplete_stereo,
-            (double)out[0].rms_dbfs,
-            (double)(live_count > 1 ? out[1].rms_dbfs : -120.0f),
-            (double)(live_count > 2 ? out[2].rms_dbfs : -120.0f),
-            (double)(live_count > 3 ? out[3].rms_dbfs : -120.0f),
-            out[0].channel_presence,
-            live_count > 1 ? out[1].channel_presence : "n/a",
-            live_count > 2 ? out[2].channel_presence : "n/a",
-            live_count > 3 ? out[3].channel_presence : "n/a",
-            (unsigned long)s_measure_window_us_last
-        );
+        log_startup_window(out, live_count, incomplete_stereo, s_measure_window_us_last);
     }
+#endif
 }
 
 #if CONFIG_SP_MIC_CAPTURE_DIAG
+#define CAPTURE_DIAG_TASK_STACK 4096
+#define CAPTURE_DIAG_PERIOD_US 5000000LL
+
+typedef struct {
+    ear_audio_snapshot_t channels[SP_MIC_COUNT_MAX];
+    sp_mic_window_diag_t slots;
+    sp_mic_time_diag_t collection_time;
+    sp_mic_time_diag_t window_cadence;
+    sp_mic_time_diag_t attempt_interval;
+    sp_mic_time_diag_t inter_attempt_delay;
+    struct {
+        ear_i2s_read_diag_t driver;
+        sp_mic_din_diag_t totals;
+        uint64_t incomplete_frames;
+        uint64_t discarded_frames;
+        uint16_t carry_out;
+    } din[EAR_MIC_DIN_COUNT_MAX];
+    uint64_t short_attempts;
+    uint64_t empty_attempts;
+    uint64_t stalled_attempts;
+    uint64_t deadline_attempts;
+    uint64_t carried_frames;
+    uint64_t software_missing_frames;
+    int64_t captured_at_us;
+    uint32_t measure_us;
+    uint32_t incomplete;
+    uint32_t reports_skipped;
+    bool periodic;
+} capture_diag_report_t;
+
+/* A single bounded slot stays reserved until the reporter finishes printing.
+ * The capture task only takes the short ownership lock, never a console lock. */
+static capture_diag_report_t s_capture_report;
+static portMUX_TYPE s_capture_report_lock = portMUX_INITIALIZER_UNLOCKED;
+static bool s_capture_report_busy;
+static TaskHandle_t s_capture_report_task;
+static uint32_t s_capture_reports_skipped;
+
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 1)
+static i2s_chan_info_t s_capture_driver_info[EAR_MIC_DIN_COUNT_MAX];
+
 static void capture_diag_log_driver_config(uint8_t din)
 {
-    i2s_chan_info_t info = {0};
-    if (i2s_channel_get_info(s_rx[din], &info) != ESP_OK
-        || info.mode != I2S_COMM_MODE_STD || info.mode_cfg == NULL) {
+    const i2s_chan_info_t *info = &s_capture_driver_info[din];
+    if (info->mode != I2S_COMM_MODE_STD || info->mode_cfg == NULL) {
         ESP_LOGI(TAG, "capture_diag driver_config din=%u unavailable", (unsigned)din);
         return;
     }
-    const i2s_std_config_t *config = info.mode_cfg;
+    const i2s_std_config_t *config = info->mode_cfg;
     const i2s_std_slot_config_t *slot = &config->slot_cfg;
     ESP_LOGI(TAG, "capture_diag driver_config din=%u controller=%d role=%s "
              "data_bits=%u slot_bits=%u slot_mode=%s slot_mask=0x%x bit_shift=%u "
              "nominal_bclk_hz=%lu dma_payload_bytes=%lu read_timeout_ms=%lu",
-             (unsigned)din, info.id, info.role == I2S_ROLE_MASTER ? "master" : "slave",
+             (unsigned)din, info->id, info->role == I2S_ROLE_MASTER ? "master" : "slave",
              (unsigned)slot->data_bit_width, (unsigned)slot->slot_bit_width,
              slot->slot_mode == I2S_SLOT_MODE_MONO ? "mono" : "stereo",
              (unsigned)slot->slot_mask, (unsigned)slot->bit_shift,
-             (unsigned long)info.bclk_hz, (unsigned long)info.total_dma_buf_size,
+             (unsigned long)info->bclk_hz, (unsigned long)info->total_dma_buf_size,
              (unsigned long)i2s_read_timeout_ms());
 }
 #endif
 
-static void capture_diag_maybe_log(const ear_audio_snapshot_t *snaps, uint8_t live_count)
+static void capture_diag_log(
+    const capture_diag_report_t *report, uint8_t live_count, int64_t dequeued_at_us
+)
 {
-    const int64_t now = esp_timer_get_time();
-    if (s_capture_diag_last_us != 0 && (now - s_capture_diag_last_us) < 5000000LL) {
-        return;
-    }
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 1)
-    if (s_capture_diag_last_us == 0) {
-        for (uint8_t din = 0; din < s_open_din_count; ++din) {
-            capture_diag_log_driver_config(din);
-        }
-    }
-#endif
-    s_capture_diag_last_us = now;
-
+    const ear_audio_snapshot_t *snaps = report->channels;
+    ESP_LOGI(TAG, "capture_diag reporter seq=%lu captured_at_us=%llu queue_us=%llu skipped=%lu",
+             (unsigned long)snaps[0].window_seq,
+             (unsigned long long)report->captured_at_us,
+             (unsigned long long)(dequeued_at_us - report->captured_at_us),
+             (unsigned long)report->reports_skipped);
     const uint32_t dma_buf_bytes =
         s_dma_frame_num * s_slot_words_per_frame * (uint32_t)sizeof(uint32_t);
     /* Mono comparison: same DMA frame count with 1 slot word — configured formula, not a
@@ -1857,24 +1900,23 @@ static void capture_diag_maybe_log(const ear_audio_snapshot_t *snaps, uint8_t li
         (unsigned long)sizeof(s_slot_buf),
         (unsigned long)mono_slot_buf_bytes,
         (unsigned long)s_request_bytes,
-        (unsigned long)s_measure_window_us_last,
-        (unsigned long)s_incomplete_stereo_frames_window,
+        (unsigned long)report->measure_us,
+        (unsigned long)report->incomplete,
         (unsigned long)free_heap,
         (unsigned long)free_spiram
     );
-    sp_mic_window_diag_t slots;
-    sp_mic_get_window_diag(&slots);
+    const sp_mic_window_diag_t slots = report->slots;
     ESP_LOGI(
         TAG,
         "capture_diag totals windows=%llu collection_us_min=%llu collection_us_max=%llu "
         "cadence_n=%llu cadence_us_min=%llu cadence_us_max=%llu produced=%lu replacements=%lu "
         "slot_counters_saturated=%u",
-        (unsigned long long)s_collection_time.count,
-        (unsigned long long)s_collection_time.min_us,
-        (unsigned long long)s_collection_time.max_us,
-        (unsigned long long)s_window_cadence.count,
-        (unsigned long long)s_window_cadence.min_us,
-        (unsigned long long)s_window_cadence.max_us,
+        (unsigned long long)report->collection_time.count,
+        (unsigned long long)report->collection_time.min_us,
+        (unsigned long long)report->collection_time.max_us,
+        (unsigned long long)report->window_cadence.count,
+        (unsigned long long)report->window_cadence.min_us,
+        (unsigned long long)report->window_cadence.max_us,
         (unsigned long)slots.published,
         (unsigned long)slots.overwrites,
         (unsigned)slots.saturated
@@ -1896,30 +1938,27 @@ static void capture_diag_maybe_log(const ear_audio_snapshot_t *snaps, uint8_t li
         "capture_diag assembly seq=%lu target=%lu short=%llu empty=%llu stalled=%llu "
         "deadline=%llu carried=%llu software_missing=%llu",
         (unsigned long)snaps[0].window_seq, (unsigned long)s_target_frames,
-        (unsigned long long)s_short_attempts, (unsigned long long)s_empty_attempts,
-        (unsigned long long)s_stalled_attempts, (unsigned long long)s_deadline_attempts,
-        (unsigned long long)s_carried_frames,
-        (unsigned long long)s_software_missing_frames
+        (unsigned long long)report->short_attempts, (unsigned long long)report->empty_attempts,
+        (unsigned long long)report->stalled_attempts, (unsigned long long)report->deadline_attempts,
+        (unsigned long long)report->carried_frames,
+        (unsigned long long)report->software_missing_frames
     );
     ESP_LOGI(TAG, "capture_diag attempt_timing interval_n=%llu interval_max_us=%llu "
              "delay_n=%llu delay_min_us=%llu delay_max_us=%llu",
-             (unsigned long long)s_attempt_interval.count,
-             (unsigned long long)s_attempt_interval.max_us,
-             (unsigned long long)s_inter_attempt_delay.count,
-             (unsigned long long)s_inter_attempt_delay.min_us,
-             (unsigned long long)s_inter_attempt_delay.max_us);
+             (unsigned long long)report->attempt_interval.count,
+             (unsigned long long)report->attempt_interval.max_us,
+             (unsigned long long)report->inter_attempt_delay.count,
+             (unsigned long long)report->inter_attempt_delay.min_us,
+             (unsigned long long)report->inter_attempt_delay.max_us);
     for (uint8_t din = 0; din < s_open_din_count && din < EAR_MIC_DIN_COUNT_MAX; ++din) {
-        const ear_i2s_read_diag_t *diag = &s_i2s_diag[din];
-        portENTER_CRITICAL(&s_i2s_diag_lock);
-        const uint32_t evictions = diag->evictions;
-        portEXIT_CRITICAL(&s_i2s_diag_lock);
+        const ear_i2s_read_diag_t *diag = &report->din[din].driver;
         ESP_LOGI(TAG, "capture_diag driver din=%u slot_words=%lu calls=%llu "
                  "reported_bytes=%llu complete_frames=%llu evictions=%lu "
                  "read_us_total=%llu read_us_max=%llu service_interval_us_max=%llu",
                  (unsigned)din, (unsigned long)s_slot_words_per_din[din],
                  (unsigned long long)diag->read_time.count,
                  (unsigned long long)diag->reported_bytes,
-                 (unsigned long long)diag->complete_frames, (unsigned long)evictions,
+                 (unsigned long long)diag->complete_frames, (unsigned long)diag->evictions,
                  (unsigned long long)diag->read_us_total,
                  (unsigned long long)diag->read_time.max_us,
                  (unsigned long long)diag->service_interval.max_us);
@@ -1938,7 +1977,7 @@ static void capture_diag_maybe_log(const ear_audio_snapshot_t *snaps, uint8_t li
 #else
         ESP_LOGI(TAG, "capture_diag occupancy din=%u unsupported", (unsigned)din);
 #endif
-        const sp_mic_din_diag_t *totals = &s_din_totals[din];
+        const sp_mic_din_diag_t *totals = &report->din[din].totals;
         ESP_LOGI(
             TAG,
             "capture_diag din=%u read_errors=%llu timeouts=%llu empty=%llu partial=%llu "
@@ -1950,9 +1989,9 @@ static void capture_diag_maybe_log(const ear_audio_snapshot_t *snaps, uint8_t li
             (unsigned long long)totals->partial_reads,
             (unsigned long long)totals->incomplete_stereo,
             (unsigned long long)totals->capped_windows,
-            (unsigned long long)s_incomplete_frames[din],
-            (unsigned long long)s_discarded_frames[din],
-            (unsigned)s_frame_cursor[din].frames
+            (unsigned long long)report->din[din].incomplete_frames,
+            (unsigned long long)report->din[din].discarded_frames,
+            (unsigned)report->din[din].carry_out
         );
     }
     for (uint8_t i = 0; i < live_count; ++i) {
@@ -1981,6 +2020,89 @@ static void capture_diag_maybe_log(const ear_audio_snapshot_t *snaps, uint8_t li
         );
     }
 }
+static void capture_diag_reporter(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        const int64_t dequeued_at_us = esp_timer_get_time();
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 1)
+        if (s_capture_report.channels[0].window_seq == 1u) {
+            for (uint8_t din = 0; din < s_open_din_count; ++din) {
+                capture_diag_log_driver_config(din);
+            }
+        }
+#endif
+        if (s_capture_report.channels[0].window_seq <= 30u) {
+            log_startup_window(s_capture_report.channels, s_live_mic_count,
+                               s_capture_report.incomplete, s_capture_report.measure_us);
+        }
+        if (s_capture_report.periodic) {
+            capture_diag_log(&s_capture_report, s_live_mic_count, dequeued_at_us);
+        }
+        portENTER_CRITICAL(&s_capture_report_lock);
+        s_capture_report_busy = false;
+        portEXIT_CRITICAL(&s_capture_report_lock);
+    }
+}
+
+static void capture_diag_maybe_submit(const ear_audio_snapshot_t *snaps)
+{
+    if (s_capture_report_task == NULL) {
+        return;
+    }
+    const int64_t now = esp_timer_get_time();
+    const bool periodic = s_capture_diag_last_us == 0
+        || now - s_capture_diag_last_us >= CAPTURE_DIAG_PERIOD_US;
+    if (!periodic && snaps[0].window_seq > 30u) {
+        return;
+    }
+    portENTER_CRITICAL(&s_capture_report_lock);
+    const bool busy = s_capture_report_busy;
+    s_capture_report_busy = true;
+    portEXIT_CRITICAL(&s_capture_report_lock);
+    if (busy) {
+        if (s_capture_reports_skipped != UINT32_MAX) {
+            ++s_capture_reports_skipped;
+        }
+        /* Retry a due periodic snapshot on the next window. */
+        return;
+    }
+
+    capture_diag_report_t *report = &s_capture_report;
+    memcpy(report->channels, snaps, s_live_mic_count * sizeof(snaps[0]));
+    report->measure_us = s_measure_window_us_last;
+    report->incomplete = s_incomplete_stereo_frames_window;
+    report->periodic = periodic;
+    if (periodic) {
+        s_capture_diag_last_us = now;
+        report->captured_at_us = now;
+        report->reports_skipped = s_capture_reports_skipped;
+        sp_mic_get_window_diag(&report->slots);
+        report->collection_time = s_collection_time;
+        report->window_cadence = s_window_cadence;
+        report->attempt_interval = s_attempt_interval;
+        report->inter_attempt_delay = s_inter_attempt_delay;
+        report->short_attempts = s_short_attempts;
+        report->empty_attempts = s_empty_attempts;
+        report->stalled_attempts = s_stalled_attempts;
+        report->deadline_attempts = s_deadline_attempts;
+        report->carried_frames = s_carried_frames;
+        report->software_missing_frames = s_software_missing_frames;
+        for (uint8_t din = 0; din < s_open_din_count; ++din) {
+            /* The overflow callback can update evictions from interrupt context. */
+            portENTER_CRITICAL(&s_i2s_diag_lock);
+            report->din[din].driver = s_i2s_diag[din];
+            portEXIT_CRITICAL(&s_i2s_diag_lock);
+            report->din[din].totals = s_din_totals[din];
+            report->din[din].incomplete_frames = s_incomplete_frames[din];
+            report->din[din].discarded_frames = s_discarded_frames[din];
+            report->din[din].carry_out = s_frame_cursor[din].frames;
+        }
+    }
+    xTaskNotifyGive(s_capture_report_task);
+}
+
 #endif
 
 #if CONFIG_SP_MIC_I2S_TEST_SEQUENCE
@@ -2050,7 +2172,7 @@ static void ear_mic_task(void *arg)
         portEXIT_CRITICAL(&s_lock);
 
 #if CONFIG_SP_MIC_CAPTURE_DIAG
-        capture_diag_maybe_log(snaps, s_live_mic_count);
+        capture_diag_maybe_submit(snaps);
 #endif
 
 #if CONFIG_SP_MIC_I2S_TEST_SEQUENCE
@@ -2240,6 +2362,21 @@ esp_err_t sp_mic_start(const sp_effective_t *cfg, const sp_mic_config_t *mic_cfg
 
     sp_health_set_enricher(enrich_health);
 
+#if CONFIG_SP_MIC_CAPTURE_DIAG
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 1)
+    /* Cache driver metadata before capture starts. get_info takes the I2S read mutex. */
+    for (uint8_t din = 0; din < s_open_din_count; ++din) {
+        if (i2s_channel_get_info(s_rx[din], &s_capture_driver_info[din]) != ESP_OK) {
+            s_capture_driver_info[din].mode_cfg = NULL;
+        }
+    }
+#endif
+    if (xTaskCreate(capture_diag_reporter, "sp_mic_diag", CAPTURE_DIAG_TASK_STACK,
+                    NULL, tskIDLE_PRIORITY + 1, &s_capture_report_task) != pdPASS) {
+        ESP_LOGW(TAG, "capture diagnostic reporter unavailable");
+    }
+#endif
+
     TaskHandle_t mic_task = NULL;
     BaseType_t ok =
         xTaskCreate(ear_mic_task, "sp_mic", EAR_MIC_TASK_STACK, NULL, 5, &mic_task);
@@ -2247,6 +2384,12 @@ esp_err_t sp_mic_start(const sp_effective_t *cfg, const sp_mic_config_t *mic_cfg
         sp_diag_register_task("sp_mic", mic_task);
     }
     if (ok != pdPASS) {
+#if CONFIG_SP_MIC_CAPTURE_DIAG
+        if (s_capture_report_task != NULL) {
+            vTaskDelete(s_capture_report_task);
+            s_capture_report_task = NULL;
+        }
+#endif
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;

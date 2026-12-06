@@ -208,6 +208,23 @@ With `microphone_count=2`, health already reports both channels; Observation / a
 
 ### Capture diagnostics (dual-mic Test A/B/C)
 
+With capture diagnostics enabled, `sp_mic_diag` prints the startup window
+lines and periodic capture snapshots outside the mic task. In the
+`capture_diag reporter` line, `captured_at_us` is the snapshot's device
+monotonic timestamp, `queue_us` is the delay until the reporter wakes, and
+`skipped` counts submission attempts while the report slot was busy. The next
+periodic snapshot includes cumulative counters even after a skipped submission.
+The heap fields describe memory when the reporter prints the snapshot.
+
+For the #101 comparison, use the same EAR, Full Diagnostics profile, console
+connection and reader. Compare the inline and deferred revisions at 115200
+first. Use steady-state deltas for DMA evictions and window count against
+`captured_at_us` (or the matching baseline firmware timestamps), alongside
+the read-service interval, attempt-delay and occupancy counters. Confirm the
+result with the supported multi-mic topologies, including two DINs. See the
+[separate UART baud trial](../../docs/ear-usb-console.md#uart-baud-trial) for
+testing 460800 on the deferred revision.
+
 Build with the project defaults (capture diag on) or force the bench overlay:
 
 ```bash

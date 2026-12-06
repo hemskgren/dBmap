@@ -74,6 +74,23 @@ idf.py -p "$PORT" flash monitor
 
 Alternatives: `screen "$PORT" 115200` or `picocom -b 115200 "$PORT"`.
 
+### UART baud trial
+
+For a separate #101 bench comparison, build the same deferred-reporting
+revision and profile using the ESP-IDF **Custom UART** console on UART0,
+TX GPIO 43, RX GPIO 44, and `CONFIG_ESP_CONSOLE_UART_BAUDRATE=460800`.
+Verify the generated configuration preserves the secondary USB Serial/JTAG
+output. Open the physical USB-UART bridge at 460800, for example with
+`picocom -b 460800 "$PORT"`, and compare against the deferred 115200 build
+with the same bridge and diagnostics. Verify readable app output and UART
+provisioning with a matched client on the bench. An app-only OTA can leave
+the bootloader at its original rate until the app takes over.
+
+The dBmap USB Console, USB identity read and provisioning currently open at
+115200. The bundled ESPConnect starts at 115200, and its flash speed setting
+negotiates the bootloader transfer speed. Native USB Serial/JTAG throughput
+is independent of the host's baud selection.
+
 ## What “EAR log” looks like
 
 With serial diagnostics enabled on the image, expect recurring lines such as:
