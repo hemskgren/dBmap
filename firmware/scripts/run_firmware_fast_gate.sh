@@ -502,6 +502,10 @@ run_host_tests() {
         "${EAR_OBS}/ear_obs_manager.c" \
         "${EAR_OBS}/ear_promotion_policy.c" \
         "${EAR_OBS}/test_host/test_ear_siren_se_public.c" || host_fail=1
+      run_host_one ear_mic_levels \
+        "-I${EAR_OBS}/include" \
+        "${EAR_OBS}/ear_mic_levels.c" \
+        "${EAR_OBS}/test_host/test_ear_mic_levels.c" || host_fail=1
       # AS-001 assessment fill + Observation JSON (requires IDF cJSON).
       if [[ -n "$CJSON_DIR" ]]; then
         local EAR_ACOU_INC="${FIRMWARE_ROOT}/products/dbmap/ear/ear_acoustic/include"
@@ -509,9 +513,18 @@ run_host_tests() {
           ${ae_inc} "-I${EAR_OBS}/include" "-I${EAR_ACOU_INC}" "-I${PLAT_OBS}/include" \
           "-I${CJSON_DIR}" \
           "${EAR_OBS}/ear_cls_as001.c" \
+          "${EAR_OBS}/ear_mic_levels.c" \
           "${EAR_OBS}/observation_payload.c" \
           "${CJSON_DIR}/cJSON.c" \
           "${EAR_OBS}/test_host/test_ear_cls_as001.c" || host_fail=1
+        run_host_one observation_payload \
+          ${ae_inc} "-I${EAR_OBS}/include" "-I${PLAT_OBS}/include" \
+          "-I${CJSON_DIR}" \
+          "${EAR_OBS}/ear_cls_as001.c" \
+          "${EAR_OBS}/ear_mic_levels.c" \
+          "${EAR_OBS}/observation_payload.c" \
+          "${CJSON_DIR}/cJSON.c" \
+          "${EAR_OBS}/test_host/test_observation_payload.c" || host_fail=1
       else
         record_skip "host/ear_cls_as001 (cJSON source unavailable)"
       fi
@@ -993,7 +1006,8 @@ run_observation_publish_contract() {
       "${ear_obs}/ear_sig_product.c" "${ear_obs}/ear_obs_lifecycle_section.c" \
       "${plat_obs}/observation_lifecycle.c" \
       "${ear_obs}/ear_critical_path.c" \
-      "${ear_obs}/ear_obs_ota_cleanup.c" "${ear_obs}/observation_payload.c" \
+      "${ear_obs}/ear_obs_ota_cleanup.c" "${ear_obs}/ear_mic_levels.c" \
+      "${ear_obs}/observation_payload.c" \
       ${cjson_src} \
       "${nc}/identity.c" \
       "${ear_obs}/test_host/test_ear_critical_integration.c" \

@@ -39,6 +39,70 @@ static void json_heap_sample(uint32_t *internal_free, uint32_t *spiram_free)
  * once. Host builds always use cJSON's printer so installed allocator hooks
  * still own the buffer. A successful print is not copied again.
  */
+static int add_mic_levels(cJSON *acoustic, const ear_mic_levels_interval_t *levels)
+{
+    cJSON *object;
+    cJSON *mics;
+    uint8_t i;
+
+    if (acoustic == NULL || levels == NULL || levels->microphone_count < 1u
+        || levels->microphone_count > EAR_MIC_LEVELS_MAX) {
+        return 0;
+    }
+    object = cJSON_AddObjectToObject(acoustic, "channels");
+    if (object == NULL
+        || cJSON_AddStringToObject(object, "schema", "ear_mic_levels_v1") == NULL
+        || cJSON_AddNumberToObject(object, "version", 1) == NULL
+        || cJSON_AddStringToObject(
+               object, "coverage", ear_mic_levels_coverage_name(levels->coverage)
+           ) == NULL
+        || cJSON_AddNumberToObject(object, "window_count", (double)levels->window_count)
+               == NULL) {
+        return 0;
+    }
+    if (levels->has_span) {
+        if (cJSON_AddNumberToObject(
+                object, "first_window_end_mono_us", (double)levels->first_window_end_mono_us
+            ) == NULL
+            || cJSON_AddNumberToObject(
+                   object,
+                   "last_window_end_mono_us",
+                   (double)levels->last_window_end_mono_us
+               ) == NULL) {
+            return 0;
+        }
+    } else if (cJSON_AddNullToObject(object, "first_window_end_mono_us") == NULL
+               || cJSON_AddNullToObject(object, "last_window_end_mono_us") == NULL) {
+        return 0;
+    }
+    mics = cJSON_AddArrayToObject(object, "microphones");
+    if (mics == NULL) {
+        return 0;
+    }
+    for (i = 0; i < levels->microphone_count; ++i) {
+        const ear_mic_level_channel_t *ch = &levels->microphones[i];
+        cJSON *item = cJSON_CreateObject();
+        if (item == NULL) {
+            return 0;
+        }
+        cJSON_AddNumberToObject(item, "index", (double)ch->index);
+        cJSON_AddNumberToObject(item, "valid_window_count", (double)ch->valid_window_count);
+        cJSON_AddNumberToObject(item, "invalid_window_count", (double)ch->invalid_window_count);
+        cJSON_AddNumberToObject(item, "valid_sample_count", (double)ch->valid_sample_count);
+        cJSON_AddNumberToObject(item, "clipped_window_count", (double)ch->clipped_window_count);
+        if (ch->has_levels) {
+            cJSON_AddNumberToObject(item, "rms_dbfs", (double)ch->rms_dbfs);
+            cJSON_AddNumberToObject(item, "peak_dbfs", (double)ch->peak_dbfs);
+        } else if (cJSON_AddNullToObject(item, "rms_dbfs") == NULL
+                   || cJSON_AddNullToObject(item, "peak_dbfs") == NULL) {
+            cJSON_Delete(item);
+            return 0;
+        }
+        cJSON_AddItemToArray(mics, item);
+    }
+    return 1;
+}
+
 static char *print_observation_json(cJSON *root)
 {
     json_heap_sample(
@@ -696,6 +760,10 @@ char *dbmap_observation_build_json(const dbmap_observation_fields_t *fields)
             cJSON_Delete(root);
             return NULL;
         }
+    }
+    if (fields->mic_levels != NULL && !add_mic_levels(acoustic, fields->mic_levels)) {
+        cJSON_Delete(root);
+        return NULL;
     }
 
     cJSON *spatial = cJSON_CreateObject();

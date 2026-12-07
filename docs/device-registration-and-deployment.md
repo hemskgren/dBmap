@@ -98,19 +98,22 @@ preserves existing behavior, including CSV capture when enabled in the
 standard EAR defaults. Selecting a profile leaves the target, firmware ID
 format, hardware compatibility, catalog schema and OTA flow intact.
 
-| UI profile | Request value | Mic capture | AE diagnostics | AE cadence | Observation serial | Classifier decision trace | AE CSV capture |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Production | `production` | n | n | inactive | n | n | n |
-| Development | `development` | n | n | inactive | y | n | n |
-| PCM verification | `pcm-verification` | y | y | 10 | y | n | n |
-| Acoustic diagnosis | `acoustic-diagnosis` | n | n | inactive | y | y | n |
-| Full diagnostics | `full-diagnostics` | y | y | 10 | y | y | y |
-| Calibration | `calibration` | n | n | inactive | y | y | y |
+| UI profile | Request value | Mic capture | AE diagnostics | AE cadence | Observation serial | Classifier decision trace | AE CSV capture | Mic levels |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Production | `production` | n | n | inactive | n | n | n | n |
+| Development | `development` | n | n | inactive | y | n | n | n |
+| PCM verification | `pcm-verification` | y | y | 10 | y | n | n | y |
+| Acoustic diagnosis | `acoustic-diagnosis` | n | n | inactive | y | y | n | n |
+| Full diagnostics | `full-diagnostics` | y | y | 10 | y | y | y | y |
+| Calibration | `calibration` | n | n | inactive | y | y | y | n |
 
 The varying symbols, in table order with the `CONFIG_` prefix implied, are
 `SP_MIC_CAPTURE_DIAG`, `DBMAP_EAR_AE_DIAG`,
 `DBMAP_EAR_AE_DIAG_EVERY_N`, `DBMAP_EAR_OBS_SERIAL_DIAG`,
 `DBMAP_EAR_OBS_DECISION_DIAG` and `DBMAP_EAR_AE_SIG_CAPTURE`.
+`DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS` stays at its Kconfig default `n` except in
+`pcm-verification` and `full-diagnostics`, which set it `y`. Deploy the Hub
+reader that accepts `acoustic.channels` before running either of those images.
 Every named profile explicitly sets `DBMAP_EAR_AUDIO_ENGINE=y`,
 `DBMAP_DIAG_ENABLED=y` and `FREERTOS_GENERATE_RUN_TIME_STATS=n`.
 Full diagnostics reproduces the current P4/P5 diagnostic inputs.

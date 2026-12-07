@@ -152,6 +152,37 @@ identity, and Ear registration before persistence.
 slots may be JSON null when insufficient data. Unknown keys inside
 `measurements` are rejected. Full field rules:
 [L0 measurement contract](./ear-l0-measurement-contract.md).
+Schema `l0` `rms.mean_dbfs` remains the arithmetic mean of per-window dBFS for
+the activity-usable microphone 0 scene. It is not a per-microphone level.
+
+Optional `acoustic.channels` (`schema: "ear_mic_levels_v1"`, `version: 1`) is
+per-microphone report-interval energy. Omit it on legacy reports. Version 1
+fixes the formula: RMS is the sample-count-weighted mean of linear power
+(`10*log10(sum(power*n)/sum(n))`, power `10^(rms_dbfs/10)`), and `peak_dbfs`
+is the maximum valid-window peak. Both are finite and in [-120, 0], or both
+null. -120 dBFS is digital silence. `coverage` is `complete`, `partial`,
+`empty`, or `unavailable`. `complete` is used only when retained history can
+prove every acquired window in `(interval start, interval end]` is included.
+A contiguous retained sequence can still be `partial` after ring eviction.
+`empty` is a zero-length interval, or history that proves no acquired window
+ended inside it, including a ring that has never evicted and starts after the
+interval. `unavailable` is a positive interval whose contents cannot be proved,
+including a full ring whose oldest retained window is already past the interval.
+The object is omitted when its history cannot be allocated, and when the live
+microphone count cannot be established. A count of zero is not reported as one
+silent microphone. Valid digital silence remains -120 dBFS on a known count.
+`first_window_end_mono_us` and `last_window_end_mono_us` are null except for a
+partial aggregate that still has coherent windows; the requested interval stays
+on `context`. `window_count` counts coherent software measure windows. Each
+microphone lists `valid_window_count`, `invalid_window_count`,
+`valid_sample_count`, and `clipped_window_count`. Absent windows are
+`window_count - valid_window_count - invalid_window_count`. Equal valid counts
+on two microphones do not mean the same windows and are not simultaneous
+level-difference evidence. `index` is the platform channel index 0..3.
+Firmware emission stays off until this reader is deployed
+(`CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS`, default off). The object does not
+carry a bearing, a share, or a dominant microphone. `spatial.bearing` is
+unchanged.
 `acoustic.signature` is JSON null when L1 is disabled; otherwise a
 `schema: "l1"` object (may be empty). See
 [L1 signature contract](./ear-l1-signature-contract.md).

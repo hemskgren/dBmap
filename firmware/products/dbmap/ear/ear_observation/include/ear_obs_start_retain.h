@@ -9,6 +9,20 @@
 #include "dbmap_acoustic_l2.h"
 #include "sp_episode_registry.h"
 
+/*
+ * sdkconfig.h arrives through newlib after this header in some call sites.
+ * The struct layout has to see the publication flag at the point it is parsed.
+ */
+#if defined(__has_include)
+#  if __has_include("sdkconfig.h")
+#    include "sdkconfig.h"
+#  endif
+#endif
+
+#if defined(CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS) && CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+#include "ear_mic_levels.h"
+#endif
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -26,6 +40,9 @@ typedef struct {
     dbmap_l1_interval_t l1;
     bool have_l2;
     dbmap_l2_interval_t l2;
+#if defined(CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS) && CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+    ear_mic_levels_interval_t mic_levels;
+#endif
 } ear_obs_start_measure_t;
 
 void ear_obs_start_retain_reset(void);
@@ -53,6 +70,9 @@ typedef struct {
     dbmap_l1_interval_t l1;
     bool have_l2;
     dbmap_l2_interval_t l2;
+#if defined(CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS) && CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+    ear_mic_levels_interval_t mic_levels;
+#endif
 } ear_obs_start_aggregates_t;
 
 typedef void (*ear_obs_start_build_fn)(

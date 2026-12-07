@@ -323,6 +323,23 @@ def test_named_ear_profile(
         profile=profile,
     )
     assert catalog["product"]["dbmap"]["observation"]["EAR_AE_SIG_CAPTURE"] is csv
+    mic_levels = profile in {"pcm-verification", "full-diagnostics"}
+    observation = resolved["config"]["product"]["dbmap"]["observation"]
+    assert observation["EAR_OBS_PUBLISH_MIC_LEVELS"] is mic_levels
+    catalog_obs = catalog["product"]["dbmap"]["observation"]
+    if mic_levels:
+        assert catalog_obs["EAR_OBS_PUBLISH_MIC_LEVELS"] is True
+    else:
+        assert "EAR_OBS_PUBLISH_MIC_LEVELS" not in catalog_obs
+    highlight = {
+        row["key"]: row["vs_kconfig_default"]
+        for row in resolved["highlights"]
+        if row["key"] == "EAR_OBS_PUBLISH_MIC_LEVELS"
+    }
+    if mic_levels:
+        assert highlight == {"EAR_OBS_PUBLISH_MIC_LEVELS": False}
+    else:
+        assert highlight == {}
     assert "diagnostics" not in catalog
 
 

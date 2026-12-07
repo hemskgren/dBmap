@@ -58,6 +58,40 @@ paths:
       description: Returns the role of the presented local bearer token after the OPA `session.read` check.
       security:
         - bearerAuth: []
+  /api/v1/regional/integration:
+    get:
+      summary: Regional integration identity
+      operationId: getRegionalIntegration
+      responses:
+        "200":
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegionalIntegrationResponse"
+        "401":
+          description: Missing or invalid local bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "403":
+          description: "Authenticated, but OPA denied the action."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "503":
+          description: "OPA, MQTT, or a required Hub dependency is unavailable."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+      tags:
+        - Hub
+      description: "Returns this Local Hub id, the authenticated principal, and the public device route when one is configured. Regional Hub uses it before device synchronization. The route does not include LAN addresses or bootstrap tokens."
+      security:
+        - bearerAuth: []
   /api/v1/users:
     get:
       summary: List internal users
@@ -230,6 +264,60 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
       tags:
         - Users
+      security:
+        - bearerAuth: []
+  /api/v1/identity-sync/assignments:
+    post:
+      summary: Import authoritative Regional device ownership history
+      operationId: importRegionalAssignments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegionalAssignmentImport"
+      responses:
+        "200":
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Import Regional Assignments Api V1 Identity Sync Assignments Post
+        "422":
+          description: Request body or query failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          description: Missing or invalid local bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "403":
+          description: "Authenticated, but OPA denied the action."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The request conflicts with current Hub state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "503":
+          description: "OPA, MQTT, or a required Hub dependency is unavailable."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+      tags:
+        - Hub
+      description: "Local administrator only. Validates Hub and device bindings and applies each history atomically. Dry run uses the same reconciliation without persisting the proposed identities, histories, or revisions."
       security:
         - bearerAuth: []
   "/api/v1/users/{user_id}/status":
@@ -1749,38 +1837,6 @@ paths:
         - Hub
       security:
         - bearerAuth: []
-  /api/v1/nodes/{node_id}/management-source:
-    put:
-      summary: Set publication eligibility as a Local Hub administrator
-      operationId: setManagementSource
-      parameters:
-        - name: node_id
-          in: path
-          required: true
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [management_source]
-              properties:
-                management_source:
-                  type: string
-                  enum: [local, regional]
-      responses:
-        "200":
-          description: Updated device
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/NodeView"
-        "403":
-          description: Local administrator access required
-        "409":
-          description: Regional Hub identity unavailable or mismatched
   /api/v1/nodes:
     post:
       summary: Register a node
@@ -1897,23 +1953,22 @@ paths:
         - name: reported_node_id
           in: query
           required: false
-          description: >-
-            Return scoped registration matches for the physical MAC and reported ID.
-            Available to Local administrators and the Regional service identity.
-            A successful lookup returns null for each missing match.
           schema:
+            title: Reported Node Id
             type: string
             pattern: "^[A-Za-z0-9_-]{1,64}$"
+            nullable: true
       responses:
         "200":
           description: Successful Response
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: "#/components/schemas/NodeView"
                   - $ref: "#/components/schemas/RegistrationChipView"
                   - $ref: "#/components/schemas/RegistrationIdentityView"
+                title: Response Get Node By Chip Mac Api V1 Nodes By Chip Mac  Chip Mac  Get
         "422":
           description: Request body or query failed validation.
           content:
@@ -1997,37 +2052,49 @@ paths:
     delete:
       summary: Permanently delete a deactivated Local Hub device
       operationId: deleteNode
-      description: >-
-        Admin only. Removes device credentials, installation and operational history,
-        including observation statistics. Recorded observations retain their original device ID.
-        The physical MAC address becomes available for registration under a new device ID.
       parameters:
         - name: node_id
           in: path
           required: true
           schema:
             type: string
+            title: Node Id
       responses:
         "204":
-          description: Device deleted.
+          description: Successful Response
         "401":
-          description: Missing or invalid Local bearer token.
-        "403":
-          description: OPA denied the action.
-        "404":
-          description: Unknown device.
-        "409":
-          description: Deactivate the device before deleting it.
+          description: Missing or invalid local bearer token.
           content:
             application/json:
-              example:
-                detail:
-                  code: device_must_be_deactivated
-                  message: Deactivate the device before deleting it.
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "403":
+          description: "Authenticated, but OPA denied the action."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: The requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The request conflicts with current Hub state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
         "503":
-          description: OPA or the MQTT credential service is unavailable.
+          description: "OPA, MQTT, or a required Hub dependency is unavailable."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
       tags:
         - Nodes
+      description: "Admin only. Removes device credentials, installation and operational history, including observation statistics. Recorded observations retain their original device ID. The physical MAC address becomes available for registration under a new device ID. The device must already be deactivated."
       security:
         - bearerAuth: []
   "/api/v1/nodes/{node_id}/monitoring/events":
@@ -2049,7 +2116,7 @@ paths:
             type: integer
             maximum: 50
             minimum: 1
-            default: 15
+            default: 30
             title: Limit
       responses:
         "200":
@@ -2141,87 +2208,6 @@ paths:
       description: Allowed only while the node is still pending. The previous unused token is invalidated.
       security:
         - bearerAuth: []
-  /api/v1/identity-sync/assignments:
-    post:
-      summary: Import authoritative Regional device ownership history
-      operationId: importRegionalAssignments
-      description: >-
-        Local administrator only. Validates Hub and device bindings and applies
-        each history atomically. Dry run uses the same reconciliation without
-        persisting the proposed identities, histories, or revisions.
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [hub_id, regional_hub_id, items]
-              properties:
-                hub_id:
-                  type: string
-                regional_hub_id:
-                  type: string
-                dry_run:
-                  type: boolean
-                  default: false
-                planned_identities:
-                  type: array
-                  description: Optional Regional owner upsert items for a dry run.
-                  items:
-                    type: object
-                items:
-                  type: array
-                  items:
-                    type: object
-                    required: [regional_device_id, local_device_id, revision, current_assignment_id, assignments]
-                    properties:
-                      regional_device_id:
-                        type: string
-                        format: uuid
-                      local_device_id:
-                        type: string
-                      revision:
-                        type: integer
-                        minimum: 0
-                      current_assignment_id:
-                        type: string
-                        format: uuid
-                        nullable: true
-                      assignments:
-                        type: array
-                        items:
-                          type: object
-                          required: [assignment_id, owner_type, owner_id, valid_from, valid_to]
-                          properties:
-                            assignment_id:
-                              type: string
-                              format: uuid
-                            owner_type:
-                              type: string
-                              enum: [user, group]
-                            owner_id:
-                              type: string
-                              format: uuid
-                            valid_from:
-                              type: string
-                              format: date-time
-                            valid_to:
-                              type: string
-                              format: date-time
-                              nullable: true
-      responses:
-        "200":
-          description: Per-device results and changed, unchanged, and conflict counts.
-        "401":
-          description: Missing or invalid Local bearer token.
-        "403":
-          description: OPA denied the action.
-        "409":
-          description: Inventory belongs to another Hub.
-        "422":
-          description: Invalid history, revision, or request shape.
   "/api/v1/nodes/{node_id}/ownership":
     get:
       summary: Get ownership history
@@ -2269,7 +2255,7 @@ paths:
       security:
         - bearerAuth: []
     put:
-      summary: Assign or clear the current owner of a Local-managed device
+      summary: Assign or clear the current owner
       operationId: putNodeOwnership
       parameters:
         - name: node_id
@@ -2389,6 +2375,71 @@ paths:
         - Nodes
       security:
         - bearerAuth: []
+  "/api/v1/nodes/{node_id}/management-source":
+    put:
+      summary: Set publication eligibility as a Local Hub administrator
+      operationId: setManagementSource
+      parameters:
+        - name: node_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Node Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManagementSourceBody"
+      responses:
+        "200":
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeView"
+        "422":
+          description: Request body or query failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          description: Missing or invalid local bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "403":
+          description: "Authenticated, but OPA denied the action."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: The requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The request conflicts with current Hub state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "503":
+          description: "OPA, MQTT, or a required Hub dependency is unavailable."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+      tags:
+        - Nodes
+      description: Chooses local or regional management for one device. Regional selection requires this Hub's regional identity.
+      security:
+        - bearerAuth: []
   "/api/v1/nodes/{node_id}/lifecycle":
     put:
       summary: Activate or deactivate a node
@@ -2403,9 +2454,10 @@ paths:
         - name: X-Dbmap-Actor
           in: header
           required: false
-          description: Regional user id when the caller is the Regional service. Ignored for local admin and viewer tokens.
           schema:
+            title: X-Dbmap-Actor
             type: string
+            nullable: true
       requestBody:
         required: true
         content:
@@ -3177,19 +3229,22 @@ components:
           title: Owner Id
           type: string
           nullable: true
-        management_source:
-          type: string
-          enum: [local, regional]
-          default: local
-          description: Regional registration requires the dedicated Regional service credential and an idempotency key.
-        replaces_node_id:
-          type: string
-          nullable: true
-          description: Exact deactivated Regional-managed node being replaced by the Regional service.
         replace_existing_chip_mac:
           type: boolean
           title: Replace Existing Chip Mac
           default: false
+        management_source:
+          type: string
+          enum:
+            - local
+            - regional
+          title: Management Source
+          default: local
+        replaces_node_id:
+          title: Replaces Node Id
+          type: string
+          maxLength: 64
+          nullable: true
       type: object
       title: CreateNodeRequest
     CreateNodeResponse:
@@ -3398,10 +3453,10 @@ components:
           type: array
           title: Assignments
         superseded_assignments:
-          type: array
-          description: Original assignment records retained separately for audit.
           items:
             $ref: "#/components/schemas/OwnershipAssignmentView"
+          type: array
+          title: Superseded Assignments
       type: object
       required:
         - node_id
@@ -3414,9 +3469,13 @@ components:
       properties:
         management_source:
           type: string
-          enum: [local, regional]
+          enum:
+            - local
+            - regional
+          title: Management Source
           default: local
         regional_hub_id:
+          title: Regional Hub Id
           type: string
           nullable: true
         node_id:
@@ -3565,9 +3624,13 @@ components:
       properties:
         identity_source:
           type: string
-          enum: [local, regional]
+          enum:
+            - local
+            - regional
+          title: Identity Source
           default: local
         regional_hub_id:
+          title: Regional Hub Id
           type: string
           nullable: true
         group_id:
@@ -3583,9 +3646,9 @@ components:
             - disabled
           title: Status
         created_by_user_id:
+          title: Created By User Id
           type: string
           nullable: true
-          title: Created By User Id
         created_at:
           type: string
           format: date-time
@@ -3696,6 +3759,19 @@ components:
         - provider
         - provider_subject
       title: LinkExternalIdentityBody
+    ManagementSourceBody:
+      properties:
+        management_source:
+          type: string
+          enum:
+            - local
+            - regional
+          title: Management Source
+      additionalProperties: false
+      type: object
+      required:
+        - management_source
+      title: ManagementSourceBody
     MqttEndpoint:
       properties:
         host:
@@ -3738,65 +3814,19 @@ components:
       required:
         - lifecycle_state
       title: NodeLifecycleBody
-    RegistrationChipView:
-      type: object
-      additionalProperties: false
-      required: [node_id, node_type, lifecycle_state, provisioning_state, management_source, regional_hub_id, owner_type, owner_id]
-      properties:
-        node_id:
-          type: string
-        node_type:
-          type: string
-        lifecycle_state:
-          type: string
-        provisioning_state:
-          type: string
-        management_source:
-          type: string
-        regional_hub_id:
-          type: [string, "null"]
-        owner_type:
-          type: [string, "null"]
-        owner_id:
-          type: [string, "null"]
-    RegistrationIdentityView:
-      type: object
-      required: [by_mac, by_reported_id]
-      properties:
-        by_mac:
-          anyOf:
-            - $ref: "#/components/schemas/RegistrationChipView"
-            - type: "null"
-        by_reported_id:
-          anyOf:
-            - $ref: "#/components/schemas/RegistrationChipView"
-            - type: "null"
     NodeView:
       properties:
         management_source:
           type: string
-          enum: [local, regional]
+          enum:
+            - local
+            - regional
+          title: Management Source
           default: local
         regional_hub_id:
+          title: Regional Hub Id
           type: string
           nullable: true
-        created_at:
-          type: string
-          format: date-time
-          nullable: true
-        first_installation_completed_at:
-          type: string
-          format: date-time
-          nullable: true
-          description: First completed installation recorded by the Hub, or null for legacy rows with no recorded first completion.
-        installation_updated_at:
-          type: string
-          format: date-time
-          nullable: true
-        observation_statistics:
-          type: object
-          nullable: true
-          description: Retention-independent lifetime counters and bounded UTC aggregations in Ear device details.
         node_id:
           type: string
           title: Node Id
@@ -3849,6 +3879,23 @@ components:
           nullable: true
         installation:
           $ref: "#/components/schemas/InstallationMetadataBody"
+          nullable: true
+        created_at:
+          title: Created At
+          type: string
+          nullable: true
+        first_installation_completed_at:
+          title: First Installation Completed At
+          type: string
+          nullable: true
+        installation_updated_at:
+          title: Installation Updated At
+          type: string
+          nullable: true
+        observation_statistics:
+          title: Observation Statistics
+          additionalProperties: true
+          type: object
           nullable: true
         owner_type:
           title: Owner Type
@@ -3909,6 +3956,7 @@ components:
             - $ref: "#/components/schemas/ObservationAssessmentV2"
           nullable: true
         evidence:
+          title: Evidence
           oneOf:
             - $ref: "#/components/schemas/ObservationEvidence"
             - $ref: "#/components/schemas/ObservationEvidenceV2"
@@ -3921,11 +3969,78 @@ components:
         debug:
           $ref: "#/components/schemas/ObservationDebug"
           nullable: true
+        channels:
+          $ref: "#/components/schemas/ObservationMicLevels"
+          nullable: true
       additionalProperties: false
       type: object
       required:
         - measurements
       title: ObservationAcoustic
+    ObservationAdmissionEvidence:
+      properties:
+        candidate_id:
+          type: string
+          maxLength: 32
+          minLength: 1
+          title: Candidate Id
+        created_ms:
+          type: integer
+          title: Created Ms
+        promoted_ms:
+          type: integer
+          title: Promoted Ms
+        first_evidence_start_ms:
+          type: integer
+          title: First Evidence Start Ms
+        last_evidence_end_ms:
+          type: integer
+          title: Last Evidence End Ms
+        evidence_count:
+          type: integer
+          minimum: 0.0
+          exclusiveMinimum: true
+          title: Evidence Count
+        gap_events:
+          type: integer
+          minimum: 0.0
+          title: Gap Events
+        invalid_levels:
+          type: integer
+          minimum: 0.0
+          title: Invalid Levels
+        retention_omitted:
+          type: integer
+          minimum: 0.0
+          title: Retention Omitted
+        payload_omitted:
+          type: integer
+          minimum: 0.0
+          title: Payload Omitted
+        qualifier:
+          $ref: "#/components/schemas/ObservationEvidenceQualifier"
+        levels:
+          items:
+            $ref: "#/components/schemas/ObservationEvidenceLevel"
+          type: array
+          maxItems: 32
+          title: Levels
+      additionalProperties: false
+      type: object
+      required:
+        - candidate_id
+        - created_ms
+        - promoted_ms
+        - first_evidence_start_ms
+        - last_evidence_end_ms
+        - evidence_count
+        - gap_events
+        - invalid_levels
+        - retention_omitted
+        - payload_omitted
+        - qualifier
+        - levels
+      title: ObservationAdmissionEvidence
     ObservationAssessmentPathNode:
       properties:
         id:
@@ -4068,6 +4183,7 @@ components:
           format: date-time
           title: Event Time Utc
         report_generated_time_utc:
+          title: Report Generated Time Utc
           type: string
           format: date-time
           nullable: true
@@ -4228,273 +4344,6 @@ components:
         - seq
       title: ObservationDebugWindowSnapshot
       description: One analysis-window snapshot for development diagnostics.
-    ObservationAdmissionEvidence:
-      additionalProperties: false
-      properties:
-        candidate_id:
-          maxLength: 32
-          minLength: 1
-          title: Candidate Id
-          type: string
-        created_ms:
-          title: Created Ms
-          type: integer
-        promoted_ms:
-          title: Promoted Ms
-          type: integer
-        first_evidence_start_ms:
-          title: First Evidence Start Ms
-          type: integer
-        last_evidence_end_ms:
-          title: Last Evidence End Ms
-          type: integer
-        evidence_count:
-          exclusiveMinimum: true
-          title: Evidence Count
-          type: integer
-          minimum: 0
-        gap_events:
-          minimum: 0
-          title: Gap Events
-          type: integer
-        invalid_levels:
-          minimum: 0
-          title: Invalid Levels
-          type: integer
-        retention_omitted:
-          minimum: 0
-          title: Retention Omitted
-          type: integer
-        payload_omitted:
-          minimum: 0
-          title: Payload Omitted
-          type: integer
-        qualifier:
-          $ref: '#/components/schemas/ObservationEvidenceQualifier'
-        levels:
-          items:
-            $ref: '#/components/schemas/ObservationEvidenceLevel'
-          maxItems: 32
-          title: Levels
-          type: array
-      required:
-      - candidate_id
-      - created_ms
-      - promoted_ms
-      - first_evidence_start_ms
-      - last_evidence_end_ms
-      - evidence_count
-      - gap_events
-      - invalid_levels
-      - retention_omitted
-      - payload_omitted
-      - qualifier
-      - levels
-      title: ObservationAdmissionEvidence
-      type: object
-    ObservationEvidenceLevel:
-      additionalProperties: false
-      properties:
-        from_ms:
-          title: From Ms
-          type: integer
-        duration_ms:
-          exclusiveMinimum: true
-          title: Duration Ms
-          type: integer
-          minimum: 0
-        quality:
-          enum:
-          - ok
-          - degraded
-          title: Quality
-          type: string
-        rms_dbfs:
-          maximum: 0
-          title: Rms Dbfs
-          type: number
-      required:
-      - from_ms
-      - duration_ms
-      - quality
-      - rms_dbfs
-      title: ObservationEvidenceLevel
-      type: object
-    ObservationEvidenceQualifier:
-      additionalProperties: false
-      properties:
-        from_ms:
-          title: From Ms
-          type: integer
-        duration_ms:
-          exclusiveMinimum: true
-          title: Duration Ms
-          type: integer
-          minimum: 0
-        quality:
-          enum:
-          - ok
-          - degraded
-          title: Quality
-          type: string
-        producer:
-          maxLength: 64
-          minLength: 1
-          title: Producer
-          type: string
-        window_seq:
-          exclusiveMinimum: true
-          title: Window Seq
-          type: integer
-          minimum: 0
-        distance:
-          default: null
-          title: Distance
-          minimum: 0
-          type: number
-          nullable: true
-        streak_windows:
-          default: null
-          title: Streak Windows
-          exclusiveMinimum: true
-          type: integer
-          minimum: 0
-          nullable: true
-      required:
-      - from_ms
-      - duration_ms
-      - quality
-      - producer
-      - window_seq
-      title: ObservationEvidenceQualifier
-      type: object
-    ObservationEvidenceResult:
-      additionalProperties: false
-      properties:
-        result_id:
-          maxLength: 64
-          minLength: 1
-          title: Result Id
-          type: string
-        input_start_offset_ms:
-          title: Input Start Offset Ms
-          type: integer
-        input_end_offset_ms:
-          title: Input End Offset Ms
-          type: integer
-        available_offset_ms:
-          default: null
-          title: Available Offset Ms
-          type: integer
-          nullable: true
-        validity:
-          enum:
-          - usable
-          - degraded
-          - invalid
-          title: Validity
-          type: string
-      required:
-      - result_id
-      - input_start_offset_ms
-      - input_end_offset_ms
-      - validity
-      title: ObservationEvidenceResult
-      type: object
-    ObservationProducerCoverage:
-      additionalProperties: false
-      properties:
-        producer:
-          maxLength: 64
-          minLength: 1
-          title: Producer
-          type: string
-        scope:
-          enum:
-          - admission
-          - current
-          - observation
-          title: Scope
-          type: string
-        association:
-          title: Association
-          type: string
-          enum:
-          - candidate_owned
-        status:
-          enum:
-          - supported
-          - non_supporting
-          - unavailable
-          - insufficient
-          title: Status
-          type: string
-        unavailable_reason:
-          default: null
-          title: Unavailable Reason
-          enum:
-          - missing
-          - invalid
-          - stale
-          type: string
-          nullable: true
-        eligible_windows:
-          minimum: 0
-          title: Eligible Windows
-          type: integer
-        supporting_windows:
-          minimum: 0
-          title: Supporting Windows
-          type: integer
-        first_input_offset_ms:
-          type: integer
-          nullable: true
-        last_input_offset_ms:
-          type: integer
-          nullable: true
-        representative:
-          default: null
-          allOf:
-          - $ref: '#/components/schemas/ObservationEvidenceResult'
-          nullable: true
-      required:
-      - producer
-      - scope
-      - association
-      - status
-      - eligible_windows
-      - supporting_windows
-      title: ObservationProducerCoverage
-      type: object
-    ObservationEvidenceV2:
-      additionalProperties: false
-      properties:
-        schema:
-          title: Schema
-          type: string
-          enum:
-          - ear_ev_v2
-        version:
-          title: Version
-          type: integer
-          enum:
-          - 2
-        admission:
-          default: null
-          allOf:
-          - $ref: '#/components/schemas/ObservationAdmissionEvidence'
-          nullable: true
-        coverage:
-          items:
-            $ref: '#/components/schemas/ObservationProducerCoverage'
-          maxItems: 8
-          title: Coverage
-          type: array
-      required:
-      - schema
-      - version
-      title: ObservationEvidenceV2
-      type: object
     ObservationEvidence:
       properties:
         schema:
@@ -4546,6 +4395,34 @@ components:
         - schema
       title: ObservationEvidence
       description: Compact structured evidence supporting assessment (schema ear_ev_v1).
+    ObservationEvidenceLevel:
+      properties:
+        from_ms:
+          type: integer
+          title: From Ms
+        duration_ms:
+          type: integer
+          minimum: 0.0
+          exclusiveMinimum: true
+          title: Duration Ms
+        quality:
+          type: string
+          enum:
+            - ok
+            - degraded
+          title: Quality
+        rms_dbfs:
+          type: number
+          maximum: 0.0
+          title: Rms Dbfs
+      additionalProperties: false
+      type: object
+      required:
+        - from_ms
+        - duration_ms
+        - quality
+        - rms_dbfs
+      title: ObservationEvidenceLevel
     ObservationEvidencePathVotes:
       properties:
         impulse:
@@ -4577,6 +4454,111 @@ components:
         - long_tone
       title: ObservationEvidencePathVotes
       description: Compact detection-path votes (0/1 in v1; stronger scores later via schema bump).
+    ObservationEvidenceQualifier:
+      properties:
+        from_ms:
+          type: integer
+          title: From Ms
+        duration_ms:
+          type: integer
+          minimum: 0.0
+          exclusiveMinimum: true
+          title: Duration Ms
+        quality:
+          type: string
+          enum:
+            - ok
+            - degraded
+          title: Quality
+        producer:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Producer
+        window_seq:
+          type: integer
+          minimum: 0.0
+          exclusiveMinimum: true
+          title: Window Seq
+        distance:
+          title: Distance
+          type: number
+          minimum: 0.0
+          nullable: true
+        streak_windows:
+          title: Streak Windows
+          type: integer
+          minimum: 0.0
+          exclusiveMinimum: true
+          nullable: true
+      additionalProperties: false
+      type: object
+      required:
+        - from_ms
+        - duration_ms
+        - quality
+        - producer
+        - window_seq
+      title: ObservationEvidenceQualifier
+    ObservationEvidenceResult:
+      properties:
+        result_id:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Result Id
+        input_start_offset_ms:
+          type: integer
+          title: Input Start Offset Ms
+        input_end_offset_ms:
+          type: integer
+          title: Input End Offset Ms
+        available_offset_ms:
+          title: Available Offset Ms
+          type: integer
+          nullable: true
+        validity:
+          type: string
+          enum:
+            - usable
+            - degraded
+            - invalid
+          title: Validity
+      additionalProperties: false
+      type: object
+      required:
+        - result_id
+        - input_start_offset_ms
+        - input_end_offset_ms
+        - validity
+      title: ObservationEvidenceResult
+    ObservationEvidenceV2:
+      properties:
+        schema:
+          type: string
+          enum:
+            - ear_ev_v2
+          title: Schema
+        version:
+          type: integer
+          enum:
+            - 2
+          title: Version
+        admission:
+          $ref: "#/components/schemas/ObservationAdmissionEvidence"
+          nullable: true
+        coverage:
+          items:
+            $ref: "#/components/schemas/ObservationProducerCoverage"
+          type: array
+          maxItems: 8
+          title: Coverage
+      additionalProperties: false
+      type: object
+      required:
+        - schema
+        - version
+      title: ObservationEvidenceV2
     ObservationHypothesisItem:
       properties:
         family:
@@ -5014,6 +4996,164 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ObservationView"
+    ObservationMicLevelChannel:
+      properties:
+        index:
+          type: integer
+          maximum: 3.0
+          minimum: 0.0
+          title: Index
+        valid_window_count:
+          type: integer
+          minimum: 0.0
+          title: Valid Window Count
+        invalid_window_count:
+          type: integer
+          minimum: 0.0
+          title: Invalid Window Count
+        valid_sample_count:
+          type: integer
+          minimum: 0.0
+          title: Valid Sample Count
+        clipped_window_count:
+          type: integer
+          minimum: 0.0
+          title: Clipped Window Count
+        rms_dbfs:
+          title: Rms Dbfs
+          type: number
+          maximum: 0.0
+          minimum: -120.0
+          nullable: true
+        peak_dbfs:
+          title: Peak Dbfs
+          type: number
+          maximum: 0.0
+          minimum: -120.0
+          nullable: true
+      additionalProperties: false
+      type: object
+      required:
+        - index
+        - valid_window_count
+        - invalid_window_count
+        - valid_sample_count
+        - clipped_window_count
+      title: ObservationMicLevelChannel
+      description: "One microphone in schema ear_mic_levels_v1.\n\nRMS is the sample-weighted mean of linear power. Peak is the maximum\nvalid-window peak. Neither is the schema l0 dBFS mean."
+    ObservationMicLevels:
+      properties:
+        schema:
+          type: string
+          enum:
+            - ear_mic_levels_v1
+          title: Schema
+        version:
+          type: integer
+          enum:
+            - 1
+          title: Version
+        coverage:
+          type: string
+          enum:
+            - complete
+            - partial
+            - empty
+            - unavailable
+          title: Coverage
+        window_count:
+          type: integer
+          minimum: 0.0
+          title: Window Count
+        first_window_end_mono_us:
+          title: First Window End Mono Us
+          type: integer
+          nullable: true
+        last_window_end_mono_us:
+          title: Last Window End Mono Us
+          type: integer
+          nullable: true
+        microphones:
+          items:
+            $ref: "#/components/schemas/ObservationMicLevelChannel"
+          type: array
+          maxItems: 4
+          minItems: 1
+          title: Microphones
+      additionalProperties: false
+      type: object
+      required:
+        - schema
+        - version
+        - coverage
+        - window_count
+        - microphones
+      title: ObservationMicLevels
+      description: Optional per-microphone report-interval levels. Omission stays valid.
+    ObservationProducerCoverage:
+      properties:
+        producer:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Producer
+        scope:
+          type: string
+          enum:
+            - admission
+            - current
+            - observation
+          title: Scope
+        association:
+          type: string
+          enum:
+            - candidate_owned
+          title: Association
+        status:
+          type: string
+          enum:
+            - supported
+            - non_supporting
+            - unavailable
+            - insufficient
+          title: Status
+        unavailable_reason:
+          title: Unavailable Reason
+          type: string
+          enum:
+            - missing
+            - invalid
+            - stale
+          nullable: true
+        eligible_windows:
+          type: integer
+          minimum: 0.0
+          title: Eligible Windows
+        supporting_windows:
+          type: integer
+          minimum: 0.0
+          title: Supporting Windows
+        first_input_offset_ms:
+          title: First Input Offset Ms
+          type: integer
+          nullable: true
+        last_input_offset_ms:
+          title: Last Input Offset Ms
+          type: integer
+          nullable: true
+        representative:
+          $ref: "#/components/schemas/ObservationEvidenceResult"
+          nullable: true
+      additionalProperties: false
+      type: object
+      required:
+        - producer
+        - scope
+        - association
+        - status
+        - eligible_windows
+        - supporting_windows
+      title: ObservationProducerCoverage
     ObservationSpatial:
       properties:
         bearing:
@@ -5177,8 +5317,8 @@ components:
           type: string
           title: Assignment Id
         regional_assignment_id:
+          title: Regional Assignment Id
           type: string
-          format: uuid
           nullable: true
         owner_type:
           type: string
@@ -5289,6 +5429,229 @@ components:
         - topics
         - device_api
       title: ProvisionResponse
+    RegionalAssignment:
+      properties:
+        assignment_id:
+          type: string
+          format: uuid
+          title: Assignment Id
+        owner_type:
+          type: string
+          enum:
+            - user
+            - group
+          title: Owner Type
+        owner_id:
+          type: string
+          format: uuid
+          title: Owner Id
+        valid_from:
+          type: string
+          format: date-time
+          title: Valid From
+        valid_to:
+          title: Valid To
+          type: string
+          format: date-time
+          nullable: true
+      additionalProperties: false
+      type: object
+      required:
+        - assignment_id
+        - owner_type
+        - owner_id
+        - valid_from
+        - valid_to
+      title: RegionalAssignment
+    RegionalAssignmentImport:
+      properties:
+        hub_id:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Hub Id
+        regional_hub_id:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Regional Hub Id
+        dry_run:
+          type: boolean
+          title: Dry Run
+          default: false
+        planned_identities:
+          items:
+            $ref: "#/components/schemas/RegionalOwnerIdentity"
+          type: array
+          title: Planned Identities
+        items:
+          items:
+            $ref: "#/components/schemas/RegionalDeviceAssignments"
+          type: array
+          title: Items
+      additionalProperties: false
+      type: object
+      required:
+        - hub_id
+        - regional_hub_id
+        - items
+      title: RegionalAssignmentImport
+    RegionalDeviceAssignments:
+      properties:
+        regional_device_id:
+          type: string
+          format: uuid
+          title: Regional Device Id
+        local_device_id:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Local Device Id
+        revision:
+          type: integer
+          minimum: 0.0
+          title: Revision
+        current_assignment_id:
+          title: Current Assignment Id
+          type: string
+          format: uuid
+          nullable: true
+        assignments:
+          items:
+            $ref: "#/components/schemas/RegionalAssignment"
+          type: array
+          title: Assignments
+      additionalProperties: false
+      type: object
+      required:
+        - regional_device_id
+        - local_device_id
+        - revision
+        - current_assignment_id
+        - assignments
+      title: RegionalDeviceAssignments
+    RegionalOwnerIdentity:
+      properties:
+        identity_id:
+          type: string
+          format: uuid
+          title: Identity Id
+        identity_type:
+          type: string
+          enum:
+            - user
+            - group
+          title: Identity Type
+        display_name:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Display Name
+        status:
+          type: string
+          enum:
+            - active
+            - disabled
+          title: Status
+        identity_source:
+          type: string
+          enum:
+            - regional
+          title: Identity Source
+        regional_hub_id:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Regional Hub Id
+      additionalProperties: false
+      type: object
+      required:
+        - identity_id
+        - identity_type
+        - display_name
+        - status
+        - identity_source
+        - regional_hub_id
+      title: RegionalOwnerIdentity
+    RegionalOwnerImport:
+      properties:
+        regional_hub_id:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Regional Hub Id
+        dry_run:
+          type: boolean
+          title: Dry Run
+          default: false
+        clean:
+          type: boolean
+          title: Clean
+          default: false
+        items:
+          items:
+            $ref: "#/components/schemas/RegionalOwnerIdentity"
+          type: array
+          title: Items
+      additionalProperties: false
+      type: object
+      required:
+        - regional_hub_id
+        - items
+      title: RegionalOwnerImport
+    RegistrationChipView:
+      properties:
+        node_id:
+          type: string
+          title: Node Id
+        node_type:
+          type: string
+          title: Node Type
+        lifecycle_state:
+          type: string
+          title: Lifecycle State
+        provisioning_state:
+          type: string
+          title: Provisioning State
+        management_source:
+          type: string
+          title: Management Source
+        regional_hub_id:
+          title: Regional Hub Id
+          type: string
+          nullable: true
+        owner_type:
+          title: Owner Type
+          type: string
+          nullable: true
+        owner_id:
+          title: Owner Id
+          type: string
+          nullable: true
+      type: object
+      required:
+        - node_id
+        - node_type
+        - lifecycle_state
+        - provisioning_state
+        - management_source
+        - regional_hub_id
+        - owner_type
+        - owner_id
+      title: RegistrationChipView
+    RegistrationIdentityView:
+      properties:
+        by_mac:
+          $ref: "#/components/schemas/RegistrationChipView"
+          nullable: true
+        by_reported_id:
+          $ref: "#/components/schemas/RegistrationChipView"
+          nullable: true
+      type: object
+      required:
+        - by_mac
+        - by_reported_id
+      title: RegistrationIdentityView
     Topics:
       properties:
         hello:
@@ -5389,9 +5752,13 @@ components:
       properties:
         identity_source:
           type: string
-          enum: [local, regional]
+          enum:
+            - local
+            - regional
+          title: Identity Source
           default: local
         regional_hub_id:
+          title: Regional Hub Id
           type: string
           nullable: true
         user_id:
@@ -5475,6 +5842,41 @@ components:
         service:
           type: string
           example: hub
+    ExternalDeviceRoute:
+      type: object
+      additionalProperties: false
+      required:
+        - https_url
+        - mqtt_host
+        - mqtt_port
+        - mqtt_use_tls
+      properties:
+        https_url:
+          type: string
+        mqtt_host:
+          type: string
+        mqtt_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        mqtt_use_tls:
+          type: boolean
+    RegionalIntegrationResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - hub_id
+        - principal
+        - external_device_route
+      properties:
+        hub_id:
+          type: string
+        principal:
+          type: string
+        external_device_route:
+          allOf:
+            - $ref: "#/components/schemas/ExternalDeviceRoute"
+          nullable: true
     SessionResponse:
       type: object
       required:

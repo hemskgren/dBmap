@@ -141,6 +141,9 @@ ear_obs_start_prepare_status_t ear_obs_start_prepare(
     if (built.have_l2) {
         meas.l2 = built.l2;
     }
+#if defined(CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS) && CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+    meas.mic_levels = built.mic_levels;
+#endif
     if (!ear_obs_start_retain_put(observation_id, generation, &meas)) {
         return EAR_OBS_START_PREPARE_RETAIN_FULL;
     }
