@@ -10,6 +10,18 @@ this file and those docs.
 Sensor families (Ear, Output, future products) and Hub / Analysis / web /
 firmware all share these rules.
 
+## What belongs in Git
+
+- Git contains the product, automated tests, required fixtures, and lasting
+  product documentation.
+- Investigation findings, verification results, resource measurements, and
+  development progress belong in existing GitHub issues.
+- Raw diagnostics and installation-specific material stay local. Do not commit
+  them, and do not open a pull request to preserve them. That includes
+  consolidated Markdown investigation reports.
+- Review the complete pull request diff and included history against main.
+  Open only as many pull requests as the product changes justify.
+
 ## Where to learn the system
 
 Start here, then go deeper only as needed:
