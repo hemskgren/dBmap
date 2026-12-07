@@ -506,7 +506,7 @@ run_host_tests() {
       if [[ -n "$CJSON_DIR" ]]; then
         local EAR_ACOU_INC="${FIRMWARE_ROOT}/products/dbmap/ear/ear_acoustic/include"
         run_host_one ear_cls_as001 \
-          ${ae_inc} "-I${EAR_OBS}/include" "-I${EAR_ACOU_INC}" \
+          ${ae_inc} "-I${EAR_OBS}/include" "-I${EAR_ACOU_INC}" "-I${PLAT_OBS}/include" \
           "-I${CJSON_DIR}" \
           "${EAR_OBS}/ear_cls_as001.c" \
           "${EAR_OBS}/observation_payload.c" \

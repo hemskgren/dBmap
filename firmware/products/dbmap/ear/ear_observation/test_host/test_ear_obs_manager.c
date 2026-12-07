@@ -65,6 +65,8 @@ typedef struct {
     /** Joined assessment.path ids at last START / PERIODIC. */
     char last_start_assessment_path[96];
     bool last_start_assessment_present;
+    char last_end_assessment_path[96];
+    uint32_t last_end_supporting;
     char last_periodic_assessment_path[96];
     bool last_periodic_assessment_present;
     /** When true, emit_end returns false (publication failure seam). */
@@ -278,6 +280,9 @@ static bool emit_end(
             sizeof(g_emit.last_end_obs_id)
         );
         g_emit.last_end_binding_start_mono_us = binding->start_mono_us;
+        g_emit.last_end_supporting = binding->coverage.supporting;
+        path_join_assessment(&binding->assessment, g_emit.last_end_assessment_path,
+                             sizeof(g_emit.last_end_assessment_path));
         if (g_emit.end_obs_n < 8u) {
             memcpy(
                 g_emit.end_obs_ids[g_emit.end_obs_n],
@@ -4591,8 +4596,61 @@ static void test_p7_product_section_start_before_unlock(void)
     fixture_fini(&ota_first);
 }
 
+static void test_owned_assessment_replays(void)
+{
+    /* Short END, valid rejection after one match, and stale input after sustained support. */
+    for (uint32_t mode = 0u; mode < 4u; mode++) {
+        fixture_t f;
+        fixture_init(&f, false);
+        ae_candidate_t *candidate = plant(&f.ce, 1u, AE_CAND_ACTIVE, 2u, -40.0f);
+        candidate->last_evidence_mono_us = 2000000;
+        candidate->last_window = (ce_level_sample_t){.end_us = 2000000, .duration_ms = 1000};
+        const uint32_t support = mode == 1u || mode == 3u ? 1u : 2u;
+        const ce_evidence_result_t qualifying = {
+            .end_us = 2000000, .duration_ms = 1000, .seq = 2,
+            .outcome = CE_SUPPORT_POSITIVE, .score = 3.39f,
+        };
+        candidate->aircraft_evidence = (ce_evidence_summary_t){
+            .latest = qualifying, .representative = qualifying,
+            .eligible = support, .supporting = support, .run = support, .longest_run = support,
+        };
+        EXPECT(promote_with_reserve(&f, 1u, 2040000));
+        EXPECT(strcmp(g_emit.last_start_assessment_path, "AIRCRAFT") == 0);
+
+        int64_t terminal_us = 2800000;
+        if (mode == 1u) {
+            candidate->aircraft_evidence.latest = (ce_evidence_result_t){
+                .end_us = 3000000, .seq = 3, .duration_ms = 1000, .outcome = CE_SUPPORT_NEGATIVE,
+            };
+            candidate->aircraft_evidence.eligible++;
+            terminal_us = 3200000;
+        } else if (mode >= 2u) {
+            terminal_us = 4000000;
+        }
+        if (mode != 0u) {
+            g_mono_now = terminal_us;
+            ear_obs_manager_on_activity_periodic_hint(&f.om, 2000000, terminal_us, true, -40.0f);
+            EXPECT(!g_emit.last_periodic_assessment_present);
+        } else {
+            EXPECT(g_emit.periodics == 0u);
+        }
+        ear_obs_manager_on_activity_end_hint(&f.om, EAR_OBS_ACT_END_AMBIENT,
+                                            2000000, terminal_us, true, -40.0f);
+        EXPECT(g_emit.ends == 1u);
+        EXPECT(g_emit.last_end_supporting == support);
+        EXPECT(strcmp(g_emit.last_end_assessment_path,
+                      support == 2u ? "AIRCRAFT/Helicopter" : "AIRCRAFT") == 0);
+        fixture_fini(&f);
+    }
+}
+
 int main(void)
 {
+    printf(
+        "host admission_snapshot_bytes=%u\n",
+        (unsigned)sizeof(ear_obs_promote_snapshot_t)
+    );
+    test_owned_assessment_replays();
     test_no_promote_no_obs();
     test_reserve_full_blocks_promote();
     test_promote_fail_releases_rsv();

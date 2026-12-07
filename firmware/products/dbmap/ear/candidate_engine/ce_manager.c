@@ -152,7 +152,7 @@ static void clear_last_evidence(ce_engine_t *eng, const ae_candidate_t *c)
 
 static void remember_last_evidence(
     ce_engine_t *eng,
-    const ae_candidate_t *c,
+    ae_candidate_t *c,
     const ae_signature_t *sig
 )
 {
@@ -165,6 +165,30 @@ static void remember_last_evidence(
     }
     eng->last_evidence_sig[(size_t)off] = *sig;
     eng->last_evidence_sig_valid[(size_t)off] = true;
+
+    c->last_window = (ce_level_sample_t){
+        .end_us = sig->window_end_mono_us,
+        .rms_dbfs = sig->rms_dbfs,
+        .duration_ms = sig->window_ms <= UINT16_MAX ? (uint16_t)sig->window_ms : 0u,
+        .quality = sig->quality,
+    };
+    ce_level_history_t *history = &c->level_history;
+    if (c->evidence_count == 1u) {
+        history->first_start_us =
+            sig->window_end_mono_us - (int64_t)c->last_window.duration_ms * 1000;
+    }
+    if (!isfinite(sig->rms_dbfs) || sig->rms_dbfs > 0.0f
+        || c->last_window.duration_ms == 0u) {
+        history->invalid_levels++;
+        return;
+    }
+    if (history->count == CE_LEVEL_HISTORY_CAP) {
+        memmove(&history->levels[1], &history->levels[2],
+                (CE_LEVEL_HISTORY_CAP - 2u) * sizeof(history->levels[0]));
+        history->count--;
+        history->omitted++;
+    }
+    history->levels[history->count++] = c->last_window;
 }
 
 static void slot_clear(ce_engine_t *eng, ae_candidate_t *c)

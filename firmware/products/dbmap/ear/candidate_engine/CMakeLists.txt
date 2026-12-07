@@ -12,4 +12,5 @@ idf_component_register(
         acoustic_profile
         signature_engine
         log
+    PRIV_REQUIRES esp_timer
 )

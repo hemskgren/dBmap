@@ -520,6 +520,8 @@ def observation_fields(observation: dict[str, Any]) -> dict[str, Any]:
             "episode_duration_ms": context.get("episode_duration_ms"),
             "emission_kind": context.get("emission_kind"),
             "classification": classification,
+            "assessment": acoustic.get("assessment") if isinstance(acoustic, dict) else None,
+            "evidence": acoustic.get("evidence") if isinstance(acoustic, dict) else None,
             "bearing": bearing,
             "signal_level_dbfs": signal,
         }
@@ -1400,7 +1402,23 @@ def format_observation(observation: dict[str, Any]) -> str:
         if parsed_event_time is not None
         else fields.get("event_time_utc", "unknown-time")
     )
-    details = []
+    details = [f"{fields.get('emission_kind', 'unknown')} seq={fields.get('sequence_number')}"]
+    assessment = fields.get("assessment")
+    if isinstance(assessment, dict) and isinstance(assessment.get("path"), list):
+        path = [str(node.get("id")) for node in assessment["path"] if isinstance(node, dict)]
+        details.append("assessment=" + " > ".join(path))
+    evidence = fields.get("evidence")
+    if isinstance(evidence, dict) and evidence.get("schema") == "ear_ev_v2":
+        admission = evidence.get("admission")
+        if isinstance(admission, dict):
+            details.append(
+                f"Candidate {admission.get('candidate_id')} acoustic offsets "
+                f"{admission.get('first_evidence_start_ms')} to "
+                f"{admission.get('last_evidence_end_ms')} ms relative to START"
+            )
+        for coverage in evidence.get("coverage") or []:
+            if isinstance(coverage, dict):
+                details.append(f"{coverage.get('producer')} {coverage.get('scope')} {coverage.get('status')}")
     classification = fields.get("classification")
     if isinstance(classification, dict):
         source_family = classification.get("source_family")
@@ -2612,6 +2630,17 @@ def format_assembled_observation_lines(
             f"{item.lifecycle_complete}; sequence_gaps={item.sequence_gaps}"
         )
         lines.append(f"    interval: {interval}")
+        admission = item.candidate_admission
+        if admission is not None and item.candidate_start_anchor is not None:
+            start = admission.get("first_evidence_start_ms")
+            end = admission.get("last_evidence_end_ms")
+            if isinstance(start, int) and isinstance(end, int):
+                anchor = item.candidate_start_anchor
+                lines.append(
+                    f"    Candidate acoustic bounds: {anchor + timedelta(milliseconds=start)} "
+                    f"to {anchor + timedelta(milliseconds=end)} "
+                    f"(gaps={admission.get('gap_events')}, levels={len(admission.get('levels') or [])})"
+                )
         if item.bearing_samples:
             lines.append(
                 f"    bearing reports: {len(item.bearing_samples)} "

@@ -404,6 +404,13 @@ static void fill_binding_view(
     out->ce_live = om->bind[bi].ce_live;
     out->start_mono_us = om->bind[bi].start_mono_us;
     out->assessment = om->bind[bi].cls_wire;
+    const ear_obs_promote_snapshot_t *snap = &om->bind[bi].snap;
+    if (snap->qualifier.duration_ms != 0u) {
+        out->evidence_profile = snap->relevance_profile_id;
+        out->coverage = out->evidence_profile == AS_PROFILE_ID_AS001
+                            ? snap->aircraft_evidence : snap->siren_evidence;
+        out->coverage_fresh = om->bind[bi].coverage_fresh;
+    }
 }
 
 static bool slot_start_accepted(const ear_obs_manager_t *om, sp_ep_handle_t ep)
@@ -430,7 +437,12 @@ static void freeze_start_inputs(ear_obs_manager_t *om, uint8_t bi)
     if (om->bind[bi].start_frozen) {
         return;
     }
-    om->bind[bi].start_snap = om->bind[bi].snap;
+    /* PSRAM-to-PSRAM when the manager is. memcpy avoids a stack temporary. */
+    memcpy(
+        &om->bind[bi].start_snap,
+        &om->bind[bi].snap,
+        sizeof(om->bind[bi].start_snap)
+    );
     om->bind[bi].start_assessment = om->bind[bi].cls_wire;
     om->bind[bi].start_capture_mono_us = om->bind[bi].start_mono_us;
     om->bind[bi].start_frozen = true;
@@ -562,27 +574,62 @@ static void note_binding_released(ear_obs_manager_t *om, uint8_t bi)
     );
 }
 
-/** Deepen AS-001 AIRCRAFT → Helicopter before PERIODIC/END emit (not START). */
-static void as001_maybe_deepen(
+/** Evaluate the report phase against Candidate-owned producer evidence. */
+static void assess_binding(
     ear_obs_manager_t *om,
     uint8_t bi,
-    ear_cls_phase_t phase
+    ear_cls_phase_t phase,
+    int64_t as_of_us
 )
 {
     if (om == NULL || bi >= EAR_OBS_MGR_BINDING_CAP || !om->bind[bi].in_use) {
         return;
     }
-    if (om->bind[bi].snap.relevance_profile_id != AS_PROFILE_ID_AS001) {
+    ear_obs_promote_snapshot_t *snap = &om->bind[bi].snap;
+    if (snap->qualifier.duration_ms == 0u) {
+        if (snap->relevance_profile_id == AS_PROFILE_ID_AS001) {
+            (void)ear_cls_as001_apply(&om->bind[bi].cls_wire,
+                                      snap->relevance_match_distance, phase);
+        }
         return;
     }
-    if (phase == EAR_CLS_PHASE_START) {
+    const bool aircraft = snap->relevance_profile_id == AS_PROFILE_ID_AS001;
+    const ce_evidence_summary_t *summary =
+        aircraft ? &snap->aircraft_evidence : &snap->siren_evidence;
+    const bool final = phase == EAR_CLS_PHASE_END;
+    const ce_evidence_result_t *result = final ? &summary->representative : &summary->latest;
+    /* Trial policy: one AE update interval plus scheduling tolerance. */
+    const bool fresh = om->bind[bi].ce_live && result->seq != 0u
+        && as_of_us >= result->end_us
+        && as_of_us - result->end_us <= (int64_t)result->duration_ms * 1000 + 500000;
+    om->bind[bi].coverage_fresh = fresh;
+    ear_cls_assessment_wire_t *wire = &om->bind[bi].cls_wire;
+    memset(wire, 0, sizeof(*wire));
+    if (result->outcome != CE_SUPPORT_POSITIVE || (!final && !fresh)) {
         return;
     }
-    (void)ear_cls_as001_apply(
-        &om->bind[bi].cls_wire,
-        om->bind[bi].snap.relevance_match_distance,
-        phase
-    );
+    if (aircraft) {
+        const ear_cls_phase_t depth = final && summary->supporting < 2u
+                                          ? EAR_CLS_PHASE_START : phase;
+        (void)ear_cls_as001_apply(wire, result->score, EAR_CLS_PHASE_START);
+        if (depth != EAR_CLS_PHASE_START) {
+            (void)ear_cls_as001_apply(wire, result->score, depth);
+        }
+        return;
+    }
+    if (result->score <= 0.0f) {
+        return;
+    }
+    const uint32_t run = final ? summary->longest_run : summary->run;
+    const ear_cls_evidence_t evidence = {
+        .alarm_ok = true,
+        .alarm_confidence = result->score,
+        .se_public_alert_ok = run >= 5u && result->leaf_score > 0.0f,
+        .se_public_alert_confidence = result->leaf_score,
+    };
+    ear_cls_state_t assessment;
+    ear_cls_state_init(&assessment);
+    (void)ear_cls_apply(&assessment, &evidence, phase, wire);
 }
 
 static bool allocate_and_bind(
@@ -590,7 +637,8 @@ static bool allocate_and_bind(
     uint64_t candidate_id,
     const ear_obs_promote_snapshot_t *snap,
     int64_t capture_mono_us,
-    int64_t attempt_fallback_us
+    int64_t attempt_fallback_us,
+    uint16_t release_rsv_index
 )
 {
     if (om->cfg.registry == NULL || om->cfg.uuid_fn == NULL || snap == NULL) {
@@ -660,7 +708,7 @@ static bool allocate_and_bind(
     );
     om->bind[free_bi].start_mono_us = capture_mono_us;
     om->bind[free_bi].last_emit_mono_us = capture_mono_us;
-    om->bind[free_bi].snap = *snap;
+    memcpy(&om->bind[free_bi].snap, snap, sizeof(om->bind[free_bi].snap));
     om->bind[free_bi].last_owned_sig_window_seq = 0u;
     if (snap->sig_count > 0u) {
         /* ENTER seeds newest-first (ae_history_copy_newest → sigs[0]). */
@@ -691,6 +739,14 @@ static bool allocate_and_bind(
             EAR_CLS_PHASE_START,
             &om->bind[free_bi].cls_wire
         );
+    }
+
+    /*
+     * Binding owns the admission copy. Release HELD before START publication
+     * so the publish path does not keep the reservation slot live.
+     */
+    if (release_rsv_index < EAR_OBS_MGR_RSV_SLOTS) {
+        clear_rsv_slot(om, (uint8_t)release_rsv_index);
     }
 
     attempt_start_publish(om, (uint8_t)free_bi, attempt_fallback_us);
@@ -752,7 +808,7 @@ static bool pending_enqueue(
     om->pending[free_pi].entered_mono_us = entered_mono_us;
     om->pending[free_pi].deadline_mono_us =
         entered_mono_us + (int64_t)om->cfg.pending_timeout_ms * 1000LL;
-    om->pending[free_pi].snap = *snap;
+    memcpy(&om->pending[free_pi].snap, snap, sizeof(om->pending[free_pi].snap));
     om->pending[free_pi].rsv_h = rsv_h;
 
     /* Insert by (entered_mono_us asc, candidate_id asc). */
@@ -796,19 +852,21 @@ static void drain_pending_to_open(ear_obs_manager_t *om, int64_t now_mono_us)
         }
 
         const uint64_t cid = om->pending[head].candidate_id;
-        ear_obs_promote_snapshot_t snap = om->pending[head].snap;
+        const ear_obs_promote_snapshot_t *snap = &om->pending[head].snap;
 
         /*
          * Drain validates the original ENTER stamp only — never invents
          * product-relevance approval for an otherwise unapproved candidate.
          */
-        if (!snap.product_relevance_approved) {
+        if (!snap->product_relevance_approved) {
             om->diag.relevance_reject++;
             pending_remove_at(om, 0u);
             continue;
         }
 
-        if (!allocate_and_bind(om, cid, &snap, now_mono_us, now_mono_us)) {
+        if (!allocate_and_bind(
+                om, cid, snap, now_mono_us, now_mono_us, UINT16_MAX
+            )) {
             om->diag.drain_alloc_fail++;
             break;
         }
@@ -856,22 +914,26 @@ bool ear_obs_manager_commit_reservation(
         snapshot->promote_mono_us != 0 ? snapshot->promote_mono_us
                                       : snapshot->last_evidence_mono_us;
 
-    /* Own the snapshot before releasing HELD. */
-    ear_obs_promote_snapshot_t owned = *snapshot;
-    owned.candidate_id = candidate_id;
-    owned.product_relevance_approved = true;
-    owned.relevance_ticket = snapshot->relevance_ticket;
-    ear_cls_evidence_clear(&owned.siren_start_evidence);
-    if (om->cls_arm_valid && owned.relevance_profile_id == AS_PROFILE_ID_AS002) {
-        owned.siren_start_evidence = om->cls_arm;
+    /*
+     * Own the admission in the reservation slot (PSRAM when the manager is).
+     * Callers may already point at that slot. Do not take another stack copy.
+     * HELD is released only after the binding or pending slot has its copy.
+     */
+    ear_obs_promote_snapshot_t *owned = &om->rsv[h.index].snap;
+    if (snapshot != owned) {
+        memcpy(owned, snapshot, sizeof(*owned));
     }
-    if (owned.relevance_profile_id == AS_PROFILE_ID_AS001
-        || owned.relevance_profile_id == AS_PROFILE_ID_AS002) {
+    owned->candidate_id = candidate_id;
+    owned->product_relevance_approved = true;
+    owned->relevance_ticket = snapshot->relevance_ticket;
+    ear_cls_evidence_clear(&owned->siren_start_evidence);
+    if (om->cls_arm_valid && owned->relevance_profile_id == AS_PROFILE_ID_AS002) {
+        owned->siren_start_evidence = om->cls_arm;
+    }
+    if (owned->relevance_profile_id == AS_PROFILE_ID_AS001
+        || owned->relevance_profile_id == AS_PROFILE_ID_AS002) {
         ear_obs_manager_arm_cls_evidence(om, NULL);
     }
-
-    /* Consume HELD before open/pending transition. */
-    clear_rsv_slot(om, (uint8_t)h.index);
 
     /* Origin handoff time for a commit-time drain is this snapshot's anchor. */
     drain_pending_to_open(om, capture_us);
@@ -880,18 +942,26 @@ bool ear_obs_manager_commit_reservation(
         && om->cfg.registry != NULL
         && sp_episode_registry_in_use_count(om->cfg.registry) < SP_OBS_EPISODE_SLOTS) {
         if (allocate_and_bind(
-                om, candidate_id, &owned, capture_us, attempt_fallback_us
+                om,
+                candidate_id,
+                owned,
+                capture_us,
+                attempt_fallback_us,
+                (uint16_t)h.index
             )) {
             return true;
         }
         /* Fall through to pending if allocate raced/failed. */
     }
 
-    if (!pending_enqueue(om, candidate_id, &owned, capture_us, h)) {
+    const uint32_t gen = owned->promotion_gen;
+    if (!pending_enqueue(om, candidate_id, owned, capture_us, h)) {
+        clear_rsv_slot(om, (uint8_t)h.index);
         om->diag.promote_commit_fail++;
-        request_ce_unadmit(om, candidate_id, owned.promotion_gen);
+        request_ce_unadmit(om, candidate_id, gen);
         return false;
     }
+    clear_rsv_slot(om, (uint8_t)h.index);
     drain_pending_to_open(om, capture_us);
     return true;
 }
@@ -912,7 +982,7 @@ static bool evq_push(
     om->evq[idx].ev = ev;
     om->evq[idx].have_cand = false;
     if (c != NULL) {
-        om->evq[idx].cand_copy = *c;
+        memcpy(&om->evq[idx].cand_copy, c, sizeof(om->evq[idx].cand_copy));
         om->evq[idx].have_cand = true;
     }
     om->evq_count++;
@@ -961,6 +1031,12 @@ void ear_obs_manager_fill_snapshot_from_candidate(
         return;
     }
     out->candidate_id = c->candidate_id;
+    out->created_mono_us = c->created_mono_us;
+    out->history = c->level_history;
+    out->qualifier = c->last_window;
+    out->qualifier_streak = c->siren_producer_streak;
+    out->aircraft_evidence = c->aircraft_evidence;
+    out->siren_evidence = c->siren_evidence;
     out->promote_mono_us = now_mono_us;
     out->last_evidence_mono_us = c->last_evidence_mono_us;
     out->last_window_seq = c->last_window_seq;
@@ -979,14 +1055,9 @@ void ear_obs_manager_fill_snapshot_from_candidate(
     (void)om;
 
     if (om != NULL && om->cfg.ae != NULL) {
-        ae_signature_t tmp[EAR_OBS_PROMOTE_SIG_CAP];
-        const uint32_t n = ae_history_copy(om->cfg.ae, tmp, EAR_OBS_PROMOTE_SIG_CAP);
-        if (n > 0u) {
-            const uint32_t copy_n =
-                n > EAR_OBS_PROMOTE_SIG_CAP ? EAR_OBS_PROMOTE_SIG_CAP : n;
-            memcpy(out->sigs, tmp, sizeof(ae_signature_t) * copy_n);
-            out->sig_count = (uint8_t)copy_n;
-        }
+        const uint32_t n =
+            ae_history_copy(om->cfg.ae, out->sigs, EAR_OBS_PROMOTE_SIG_CAP);
+        out->sig_count = (uint8_t)n;
     }
 }
 
@@ -1034,9 +1105,10 @@ static void end_binding(
         && sp_episode_registry_handle_valid(om->cfg.registry, ep);
     const bool publish_end = have_ep && slot_start_accepted(om, ep);
 
-    /* Deepen AS-001 leaf before a published END if START was parent-only. */
+    /* Final assessment uses the episode accumulator regardless of prior emissions. */
     if (publish_end) {
-        as001_maybe_deepen(om, bi, EAR_CLS_PHASE_END);
+        ear_obs_manager_feed_from_ce(om, om->cfg.ce);
+        assess_binding(om, bi, EAR_CLS_PHASE_END, iv_end);
     }
 
     ear_obs_binding_view_t view;
@@ -1123,6 +1195,24 @@ static bool cancel_pending_for_candidate(
     return true;
 }
 
+static bool enter_candidate_still_live(
+    const ear_obs_manager_t *om,
+    uint64_t candidate_id,
+    const ae_candidate_t *queued
+)
+{
+    if (om->cfg.ce == NULL || queued == NULL || queued->promotion_gen == 0u) {
+        return true;
+    }
+    ae_candidate_t live;
+    if (!ce_find_candidate(om->cfg.ce, candidate_id, &live)
+        || !live.promotion_entered
+        || live.promotion_gen != queued->promotion_gen) {
+        return false;
+    }
+    return true;
+}
+
 static void handle_enter(
     ear_obs_manager_t *om,
     uint64_t candidate_id,
@@ -1130,12 +1220,8 @@ static void handle_enter(
     int64_t attempt_mono_us
 )
 {
-    if (om->cfg.ce != NULL && c != NULL && c->promotion_gen != 0u) {
-        ae_candidate_t live;
-        if (!ce_find_candidate(om->cfg.ce, candidate_id, &live)
-            || !live.promotion_entered || live.promotion_gen != c->promotion_gen) {
-            return;
-        }
+    if (!enter_candidate_still_live(om, candidate_id, c)) {
+        return;
     }
     const int existing_bi = find_binding(om, candidate_id);
     if (existing_bi >= 0) {
@@ -1183,67 +1269,39 @@ static void handle_enter(
         .generation = om->rsv[ri].generation,
     };
 
-    ear_obs_promote_snapshot_t snap;
     const bool sel_from_evidence =
         (c != NULL && c->last_evidence_mono_us != 0);
     const int64_t now_us =
         sel_from_evidence ? c->last_evidence_mono_us
                           : om->rsv[ri].held_mono_us;
+    /*
+     * Fill the reservation slot in place. That slot is the admission owner
+     * until commit copies it into a binding or pending slot.
+     */
+    ear_obs_promote_snapshot_t *snap = &om->rsv[ri].snap;
     if (c != NULL) {
-        ear_obs_manager_fill_snapshot_from_candidate(om, c, now_us, &snap);
-    } else if (om->rsv[ri].has_snap) {
-        snap = om->rsv[ri].snap;
-    } else {
-        memset(&snap, 0, sizeof(snap));
-        snap.candidate_id = candidate_id;
-        snap.promote_mono_us = now_us;
+        ear_obs_manager_fill_snapshot_from_candidate(om, c, now_us, snap);
+    } else if (!om->rsv[ri].has_snap) {
+        memset(snap, 0, sizeof(*snap));
+        snap->candidate_id = candidate_id;
+        snap->promote_mono_us = now_us;
     }
+
+    snap->decision_mono_us = attempt_mono_us;
 
     /* Carry Policy ticket from HELD reservation — never re-query classification. */
     if (om->rsv[ri].relevance_approved && om->rsv[ri].relevance_ticket != 0u) {
-        snap.product_relevance_approved = true;
-        snap.relevance_profile_id = om->rsv[ri].relevance_profile_id;
-        snap.relevance_match_distance = om->rsv[ri].relevance_match_distance;
-        snap.relevance_ticket = om->rsv[ri].relevance_ticket;
+        snap->product_relevance_approved = true;
+        snap->relevance_profile_id = om->rsv[ri].relevance_profile_id;
+        snap->relevance_match_distance = om->rsv[ri].relevance_match_distance;
+        snap->relevance_ticket = om->rsv[ri].relevance_ticket;
     } else {
-        snap.product_relevance_approved = false;
-        snap.relevance_ticket = 0u;
+        snap->product_relevance_approved = false;
+        snap->relevance_ticket = 0u;
     }
 
-#if EAR_OBS_MGR_START_ANCHOR_DIAG
-    /*
-     * start_anchor enter: records what handle_enter selects as Observation
-     * START mono. esp_timer_get_time() is wall-mono at ENTER *handling*
-     * (OM event-queue drain). CE does not currently stamp a dedicated
-     * promotion callback wall time; snap.promote_mono_us is filled from
-     * the same selected now_us (last_evidence or held_mono), not a
-     * separate clock. held_mono_us is currently never assigned a real
-     * reserve time (stays 0 after reserve).
-     */
-    ESP_LOGI(
-        TAG,
-        "start_anchor enter cand=%llu promo_gen=%lu "
-        "clock_now_us=%lld sel_src=%s selected_start_mono_us=%lld "
-        "last_evidence_mono_us=%lld held_mono_us=%lld "
-        "snap_promote_mono_us=%lld last_window_seq=%lu evidence_count=%lu "
-        "ema_rms_dbfs=%.2f cand_state=%u",
-        (unsigned long long)candidate_id,
-        (unsigned long)(c != NULL ? c->promotion_gen : 0u),
-        (long long)esp_timer_get_time(),
-        sel_from_evidence ? "last_evidence" : "held_mono",
-        (long long)now_us,
-        (long long)(c != NULL ? c->last_evidence_mono_us : 0),
-        (long long)om->rsv[ri].held_mono_us,
-        (long long)snap.promote_mono_us,
-        (unsigned long)(c != NULL ? c->last_window_seq : snap.last_window_seq),
-        (unsigned long)(c != NULL ? c->evidence_count : snap.evidence_count),
-        (double)(c != NULL ? c->ema_rms_dbfs : snap.ema_rms_dbfs),
-        (unsigned)(c != NULL ? (unsigned)c->state : 0u)
-    );
-#endif
-
     (void)ear_obs_manager_commit_reservation(
-        om, h, candidate_id, &snap, attempt_mono_us
+        om, h, candidate_id, snap, attempt_mono_us
     );
 }
 
@@ -1251,7 +1309,7 @@ static void handle_exit(
     ear_obs_manager_t *om,
     uint64_t candidate_id,
     int64_t now_mono_us,
-    bool have_promotion_gen,
+    const ae_candidate_t *candidate,
     uint32_t promotion_gen
 )
 {
@@ -1263,6 +1321,7 @@ static void handle_exit(
      * Generation comes from the queued cand_copy taken at CE callback time —
      * never from a later candidate_id lookup.
      */
+    const bool have_promotion_gen = candidate != NULL;
     const int bi = find_binding(om, candidate_id);
     if (bi >= 0) {
         const uint32_t bound_gen = om->bind[bi].ce_promotion_gen;
@@ -1280,6 +1339,7 @@ static void handle_exit(
             }
         }
         if (om->bind[bi].ce_live) {
+            ear_obs_manager_on_candidate_evidence(om, candidate_id, NULL, candidate);
             om->bind[bi].ce_live = false;
             om->diag.exit_detach++;
             /* Stage 3: arm detached watchdog (non-AS002 only). */
@@ -1348,25 +1408,24 @@ static void process_event_queue(ear_obs_manager_t *om, int64_t now_mono_us)
         const uint8_t idx = om->evq_head;
         const uint64_t cid = om->evq[idx].candidate_id;
         const ce_promotion_event_t ev = om->evq[idx].ev;
-        ae_candidate_t cand_copy;
         const bool have = om->evq[idx].have_cand;
-        if (have) {
-            cand_copy = om->evq[idx].cand_copy;
-        }
-        om->evq_head = (uint8_t)((om->evq_head + 1u) % EAR_OBS_MGR_EVENT_Q);
-        om->evq_count--;
+        /*
+         * Keep the queue slot until the handler returns. START publication
+         * reads this candidate by pointer; a stack copy stayed live for the
+         * whole publish. The slot is released before the next iteration, so
+         * a nested push cannot reuse it mid-handler.
+         */
+        const ae_candidate_t *cand = have ? &om->evq[idx].cand_copy : NULL;
+        const uint32_t promotion_gen = have ? cand->promotion_gen : 0u;
 
         if (ev == CE_PROMOTION_ENTER) {
-            handle_enter(om, cid, have ? &cand_copy : NULL, now_mono_us);
+            handle_enter(om, cid, cand, now_mono_us);
         } else if (ev == CE_PROMOTION_EXIT) {
-            handle_exit(
-                om,
-                cid,
-                now_mono_us,
-                have,
-                have ? cand_copy.promotion_gen : 0u
-            );
+            handle_exit(om, cid, now_mono_us, cand, promotion_gen);
         }
+
+        om->evq_head = (uint8_t)((om->evq_head + 1u) % EAR_OBS_MGR_EVENT_Q);
+        om->evq_count--;
     }
 }
 
@@ -1414,6 +1473,8 @@ void ear_obs_manager_on_candidate_evidence(
     }
 
     if (cand_copy != NULL) {
+        om->bind[bi].snap.aircraft_evidence = cand_copy->aircraft_evidence;
+        om->bind[bi].snap.siren_evidence = cand_copy->siren_evidence;
         om->bind[bi].snap.last_evidence_mono_us = cand_copy->last_evidence_mono_us;
         om->bind[bi].snap.last_window_seq = cand_copy->last_window_seq;
         om->bind[bi].snap.evidence_count = cand_copy->evidence_count;
@@ -1641,7 +1702,9 @@ void ear_obs_manager_on_activity_periodic_hint(
         if (!om->bind[bi].in_use || !slot_start_accepted(om, om->bind[bi].ep)) {
             continue;
         }
-        as001_maybe_deepen(om, bi, EAR_CLS_PHASE_PERIODIC);
+        ear_obs_manager_feed_from_ce(om, om->cfg.ce);
+        assess_binding(om, bi, EAR_CLS_PHASE_PERIODIC,
+                       sample_attempt_now(om, interval_end_mono_us));
         ear_obs_binding_view_t view;
         fill_binding_view(om, bi, &view);
         count_emit_attempt(&om->diag.periodic_attempts, &om->diag.attempts_saturated);
@@ -1860,7 +1923,8 @@ void ear_obs_manager_poll(ear_obs_manager_t *om, int64_t now_mono_us)
                 continue;
             }
             const int64_t iv_start = now_mono_us - interval_us;
-            as001_maybe_deepen(om, bi, EAR_CLS_PHASE_PERIODIC);
+            ear_obs_manager_feed_from_ce(om, om->cfg.ce);
+            assess_binding(om, bi, EAR_CLS_PHASE_PERIODIC, now_mono_us);
             ear_obs_binding_view_t view;
             fill_binding_view(om, bi, &view);
             count_emit_attempt(&om->diag.periodic_attempts, &om->diag.attempts_saturated);

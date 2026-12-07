@@ -3909,7 +3909,14 @@ components:
             - $ref: "#/components/schemas/ObservationAssessmentV2"
           nullable: true
         evidence:
-          $ref: "#/components/schemas/ObservationEvidence"
+          oneOf:
+            - $ref: "#/components/schemas/ObservationEvidence"
+            - $ref: "#/components/schemas/ObservationEvidenceV2"
+          discriminator:
+            propertyName: schema
+            mapping:
+              ear_ev_v1: "#/components/schemas/ObservationEvidence"
+              ear_ev_v2: "#/components/schemas/ObservationEvidenceV2"
           nullable: true
         debug:
           $ref: "#/components/schemas/ObservationDebug"
@@ -4060,6 +4067,10 @@ components:
           type: string
           format: date-time
           title: Event Time Utc
+        report_generated_time_utc:
+          type: string
+          format: date-time
+          nullable: true
         capture_timestamp_monotonic_us:
           type: integer
           minimum: 0.0
@@ -4217,6 +4228,273 @@ components:
         - seq
       title: ObservationDebugWindowSnapshot
       description: One analysis-window snapshot for development diagnostics.
+    ObservationAdmissionEvidence:
+      additionalProperties: false
+      properties:
+        candidate_id:
+          maxLength: 32
+          minLength: 1
+          title: Candidate Id
+          type: string
+        created_ms:
+          title: Created Ms
+          type: integer
+        promoted_ms:
+          title: Promoted Ms
+          type: integer
+        first_evidence_start_ms:
+          title: First Evidence Start Ms
+          type: integer
+        last_evidence_end_ms:
+          title: Last Evidence End Ms
+          type: integer
+        evidence_count:
+          exclusiveMinimum: true
+          title: Evidence Count
+          type: integer
+          minimum: 0
+        gap_events:
+          minimum: 0
+          title: Gap Events
+          type: integer
+        invalid_levels:
+          minimum: 0
+          title: Invalid Levels
+          type: integer
+        retention_omitted:
+          minimum: 0
+          title: Retention Omitted
+          type: integer
+        payload_omitted:
+          minimum: 0
+          title: Payload Omitted
+          type: integer
+        qualifier:
+          $ref: '#/components/schemas/ObservationEvidenceQualifier'
+        levels:
+          items:
+            $ref: '#/components/schemas/ObservationEvidenceLevel'
+          maxItems: 32
+          title: Levels
+          type: array
+      required:
+      - candidate_id
+      - created_ms
+      - promoted_ms
+      - first_evidence_start_ms
+      - last_evidence_end_ms
+      - evidence_count
+      - gap_events
+      - invalid_levels
+      - retention_omitted
+      - payload_omitted
+      - qualifier
+      - levels
+      title: ObservationAdmissionEvidence
+      type: object
+    ObservationEvidenceLevel:
+      additionalProperties: false
+      properties:
+        from_ms:
+          title: From Ms
+          type: integer
+        duration_ms:
+          exclusiveMinimum: true
+          title: Duration Ms
+          type: integer
+          minimum: 0
+        quality:
+          enum:
+          - ok
+          - degraded
+          title: Quality
+          type: string
+        rms_dbfs:
+          maximum: 0
+          title: Rms Dbfs
+          type: number
+      required:
+      - from_ms
+      - duration_ms
+      - quality
+      - rms_dbfs
+      title: ObservationEvidenceLevel
+      type: object
+    ObservationEvidenceQualifier:
+      additionalProperties: false
+      properties:
+        from_ms:
+          title: From Ms
+          type: integer
+        duration_ms:
+          exclusiveMinimum: true
+          title: Duration Ms
+          type: integer
+          minimum: 0
+        quality:
+          enum:
+          - ok
+          - degraded
+          title: Quality
+          type: string
+        producer:
+          maxLength: 64
+          minLength: 1
+          title: Producer
+          type: string
+        window_seq:
+          exclusiveMinimum: true
+          title: Window Seq
+          type: integer
+          minimum: 0
+        distance:
+          default: null
+          title: Distance
+          minimum: 0
+          type: number
+          nullable: true
+        streak_windows:
+          default: null
+          title: Streak Windows
+          exclusiveMinimum: true
+          type: integer
+          minimum: 0
+          nullable: true
+      required:
+      - from_ms
+      - duration_ms
+      - quality
+      - producer
+      - window_seq
+      title: ObservationEvidenceQualifier
+      type: object
+    ObservationEvidenceResult:
+      additionalProperties: false
+      properties:
+        result_id:
+          maxLength: 64
+          minLength: 1
+          title: Result Id
+          type: string
+        input_start_offset_ms:
+          title: Input Start Offset Ms
+          type: integer
+        input_end_offset_ms:
+          title: Input End Offset Ms
+          type: integer
+        available_offset_ms:
+          default: null
+          title: Available Offset Ms
+          type: integer
+          nullable: true
+        validity:
+          enum:
+          - usable
+          - degraded
+          - invalid
+          title: Validity
+          type: string
+      required:
+      - result_id
+      - input_start_offset_ms
+      - input_end_offset_ms
+      - validity
+      title: ObservationEvidenceResult
+      type: object
+    ObservationProducerCoverage:
+      additionalProperties: false
+      properties:
+        producer:
+          maxLength: 64
+          minLength: 1
+          title: Producer
+          type: string
+        scope:
+          enum:
+          - admission
+          - current
+          - observation
+          title: Scope
+          type: string
+        association:
+          title: Association
+          type: string
+          enum:
+          - candidate_owned
+        status:
+          enum:
+          - supported
+          - non_supporting
+          - unavailable
+          - insufficient
+          title: Status
+          type: string
+        unavailable_reason:
+          default: null
+          title: Unavailable Reason
+          enum:
+          - missing
+          - invalid
+          - stale
+          type: string
+          nullable: true
+        eligible_windows:
+          minimum: 0
+          title: Eligible Windows
+          type: integer
+        supporting_windows:
+          minimum: 0
+          title: Supporting Windows
+          type: integer
+        first_input_offset_ms:
+          type: integer
+          nullable: true
+        last_input_offset_ms:
+          type: integer
+          nullable: true
+        representative:
+          default: null
+          allOf:
+          - $ref: '#/components/schemas/ObservationEvidenceResult'
+          nullable: true
+      required:
+      - producer
+      - scope
+      - association
+      - status
+      - eligible_windows
+      - supporting_windows
+      title: ObservationProducerCoverage
+      type: object
+    ObservationEvidenceV2:
+      additionalProperties: false
+      properties:
+        schema:
+          title: Schema
+          type: string
+          enum:
+          - ear_ev_v2
+        version:
+          title: Version
+          type: integer
+          enum:
+          - 2
+        admission:
+          default: null
+          allOf:
+          - $ref: '#/components/schemas/ObservationAdmissionEvidence'
+          nullable: true
+        coverage:
+          items:
+            $ref: '#/components/schemas/ObservationProducerCoverage'
+          maxItems: 8
+          title: Coverage
+          type: array
+      required:
+      - schema
+      - version
+      title: ObservationEvidenceV2
+      type: object
     ObservationEvidence:
       properties:
         schema:
