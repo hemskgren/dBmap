@@ -48,6 +48,11 @@ from lib.localization_epoch_diagnostic import (
     evaluate_event_localization_epochs,
     format_event_epoch_localization_report,
 )
+from lib.observation_timing import (
+    acoustic_start_label,
+    episode_label,
+    statement,
+)
 
 EARTH_RADIUS_M = 6_371_000
 DEFAULT_EVENT_GAP_SECONDS = 30.0
@@ -511,13 +516,19 @@ def observation_fields(observation: dict[str, Any]) -> dict[str, Any]:
             signal = acoustic.get("signal_level_dbfs")
         if isinstance(spatial, dict):
             bearing = spatial.get("bearing")
+        acoustic_state, acoustic_value = statement(context, "acoustic_start_utc")
+        episode_state, episode_value = statement(context, "episode_duration_ms")
         return {
             "observation_id": identity.get("observation_id"),
             "node_id": identity.get("node_id"),
             "sequence_number": identity.get("sequence_number"),
             "event_time_utc": context.get("event_time_utc"),
             "duration_ms": context.get("interval_duration_ms"),
-            "episode_duration_ms": context.get("episode_duration_ms"),
+            "episode_duration_ms": episode_value,
+            "episode_state": episode_state,
+            "acoustic_start_utc": acoustic_value,
+            "acoustic_start_state": acoustic_state,
+            "report_generated_time_utc": context.get("report_generated_time_utc"),
             "emission_kind": context.get("emission_kind"),
             "classification": classification,
             "assessment": acoustic.get("assessment") if isinstance(acoustic, dict) else None,
@@ -706,8 +717,10 @@ class ObservationLifecycleSummary:
     Multiple PERIODIC/END reports for the same identity count once.
     Completed = retained END or COMPLETE. Open = identity present without a
     retained END/COMPLETE (status can be uncertain after history pruning).
-    Completed durations use END/COMPLETE ``episode_duration_ms`` only — never
-    MQTT/Hub arrival timestamps, and never invent duration when START is absent.
+    Completed durations use a numeric END/COMPLETE ``episode_duration_ms``
+    only. JSON null is an unknown acoustic episode and is excluded. An omitted
+    field is also excluded. Durations are never taken from promotion,
+    generation, or Hub reception, and are never invented when START is absent.
     """
 
     devices: list[DeviceObservationStats]
@@ -791,13 +804,20 @@ def summarize_observation_lifecycles(
         kind = _emission_kind_token(fields.get("emission_kind"))
         group["counts"][kind] += 1
         if kind in {"end", "complete"}:
+            episode_state = fields.get("episode_state")
+            if episode_state is None:
+                raw_episode = fields.get("episode_duration_ms")
+                episode_state = "known" if raw_episode is not None else "omitted"
             group["terminal_candidates"].append(
                 {
                     "kind": kind,
                     "sequence": _valid_sequence_number(fields.get("sequence_number")),
-                    "episode_duration_ms": _finite_nonnegative_ms(
-                        fields.get("episode_duration_ms")
+                    "episode_duration_ms": (
+                        _finite_nonnegative_ms(fields.get("episode_duration_ms"))
+                        if episode_state == "known"
+                        else None
                     ),
+                    "episode_state": episode_state,
                     "event_time": event_stamp,
                 }
             )
@@ -812,12 +832,13 @@ def summarize_observation_lifecycles(
     duplicate_start_count = 0
     duplicate_end_count = 0
     missing_episode_ms_count = 0
+    unknown_episode_ms_count = 0
 
     def pick_terminal_episode_ms(
         candidates: list[dict[str, Any]],
-    ) -> float | None:
+    ) -> tuple[float | None, str | None]:
         if not candidates:
-            return None
+            return None, None
         ranked = sorted(
             candidates,
             key=lambda row: (
@@ -828,7 +849,7 @@ def summarize_observation_lifecycles(
             ),
         )
         chosen = ranked[-1]
-        return chosen["episode_duration_ms"]
+        return chosen["episode_duration_ms"], chosen.get("episode_state")
 
     for key in group_order:
         group = groups[key]
@@ -853,9 +874,14 @@ def summarize_observation_lifecycles(
         if has_end:
             device.completed_observations += 1
             combined.completed_observations += 1
-            duration_ms = pick_terminal_episode_ms(group["terminal_candidates"])
+            duration_ms, episode_state = pick_terminal_episode_ms(
+                group["terminal_candidates"]
+            )
             if duration_ms is None:
-                missing_episode_ms_count += 1
+                if episode_state == "unknown":
+                    unknown_episode_ms_count += 1
+                else:
+                    missing_episode_ms_count += 1
                 continue
             device.completed_with_duration += 1
             combined.completed_with_duration += 1
@@ -904,6 +930,12 @@ def summarize_observation_lifecycles(
         quality_notes.append(
             f"{missing_episode_ms_count} completed observation(s) lacked usable "
             "END/COMPLETE episode_duration_ms (excluded from duration stats)"
+        )
+    if unknown_episode_ms_count:
+        quality_notes.append(
+            f"{unknown_episode_ms_count} completed observation(s) stated "
+            "episode_duration_ms as unknown (excluded from duration stats; "
+            "not replaced by promotion or reception time)"
         )
 
     devices = [per_device[node_id] for node_id in sorted(per_device)]
@@ -1021,7 +1053,10 @@ def format_observation_lifecycle_summary(
         "Unique = distinct (node_id, observation_id); "
         "Completed = retained END or COMPLETE; "
         "Open = no retained END/COMPLETE (may be uncertain after prune); "
-        "durations from END/COMPLETE episode_duration_ms."
+        "durations from a numeric END/COMPLETE episode_duration_ms. "
+        "JSON null is an unknown acoustic episode and is excluded. "
+        "Activity uses event_time_utc, the measurement-interval start, "
+        "which is not report generation or Hub reception."
     )
 
     lines.append("")
@@ -1412,10 +1447,32 @@ def format_observation(observation: dict[str, Any]) -> str:
         admission = evidence.get("admission")
         if isinstance(admission, dict):
             details.append(
-                f"Candidate {admission.get('candidate_id')} acoustic offsets "
-                f"{admission.get('first_evidence_start_ms')} to "
-                f"{admission.get('last_evidence_end_ms')} ms relative to START"
+                f"Candidate {admission.get('candidate_id')} offsets "
+                f"first {admission.get('first_evidence_start_ms')} "
+                f"created {admission.get('created_ms')} "
+                f"last {admission.get('last_evidence_end_ms')} "
+                f"promoted {admission.get('promoted_ms')} ms "
+                "from START event_time"
             )
+    if isinstance(observation.get("context"), dict):
+        details.append(
+            "acoustic start "
+            + acoustic_start_label(
+                str(fields.get("acoustic_start_state") or "omitted"),
+                fields.get("acoustic_start_utc"),
+            )
+        )
+        details.append(
+            "episode "
+            + episode_label(
+                str(fields.get("episode_state") or "omitted"),
+                fields.get("episode_duration_ms"),
+            )
+        )
+        generated = fields.get("report_generated_time_utc")
+        if isinstance(generated, str) and generated:
+            details.append(f"generated {generated}")
+    if isinstance(evidence, dict):
         for coverage in evidence.get("coverage") or []:
             if isinstance(coverage, dict):
                 details.append(f"{coverage.get('producer')} {coverage.get('scope')} {coverage.get('status')}")
@@ -2592,6 +2649,44 @@ def analyze(snapshot: AnalysisSnapshot) -> AnalysisResult:
     )
 
 
+def _preferred_context(reports: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Prefer the START context. Offsets are measured from its event time."""
+    fallback: dict[str, Any] | None = None
+    for report in reports:
+        context = report.get("context")
+        if not isinstance(context, dict):
+            continue
+        kind = str(context.get("emission_kind") or "").strip().lower()
+        if kind == "start":
+            return context
+        if fallback is None:
+            fallback = context
+    return fallback
+
+
+def _assembled_acoustic_start_line(reports: list[dict[str, Any]]) -> str | None:
+    context = _preferred_context(reports)
+    if context is None:
+        return None
+    state, value = statement(context, "acoustic_start_utc")
+    return "    acoustic start: " + acoustic_start_label(state, value)
+
+
+def _assembled_episode_line(reports: list[dict[str, Any]]) -> str | None:
+    chosen: dict[str, Any] | None = None
+    for report in reports:
+        context = report.get("context")
+        if not isinstance(context, dict):
+            continue
+        kind = str(context.get("emission_kind") or "").strip().lower()
+        if kind in {"end", "complete"}:
+            chosen = context
+    if chosen is None:
+        return None
+    state, value = statement(chosen, "episode_duration_ms")
+    return "    device episode_ms: " + episode_label(state, value)
+
+
 def format_assembled_observation_lines(
     observations: list[AssembledObservation],
     correlation: CorrelationResult | None = None,
@@ -2630,6 +2725,12 @@ def format_assembled_observation_lines(
             f"{item.lifecycle_complete}; sequence_gaps={item.sequence_gaps}"
         )
         lines.append(f"    interval: {interval}")
+        acoustic_line = _assembled_acoustic_start_line(item.reports)
+        if acoustic_line is not None:
+            lines.append(acoustic_line)
+        episode_line = _assembled_episode_line(item.reports)
+        if episode_line is not None:
+            lines.append(episode_line)
         admission = item.candidate_admission
         if admission is not None and item.candidate_start_anchor is not None:
             start = admission.get("first_evidence_start_ms")

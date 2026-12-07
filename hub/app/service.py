@@ -729,6 +729,18 @@ def set_installation(
     return node_view(db, node)
 
 
+def observation_payload_json(body: ObservationBody) -> str:
+    """Store the validated envelope without inventing an acoustic-start verdict.
+
+    An omitted ``acoustic_start_utc`` stays omitted. Explicit JSON null stays
+    null. Other optional context fields keep the existing null-on-omit storage.
+    """
+    exclude = None
+    if "acoustic_start_utc" not in body.context.model_fields_set:
+        exclude = {"context": {"acoustic_start_utc"}}
+    return body.model_dump_json(by_alias=True, exclude=exclude)
+
+
 def ingest_observation(
     db: Session, topic_node_id: str, body: ObservationBody, *, received_at: datetime | None = None,
 ) -> bool:
@@ -769,7 +781,7 @@ def ingest_observation(
             node_id=node_id,
             sequence_number=sequence_number,
             event_time_utc=body.context.event_time_utc,
-            payload_json=body.model_dump_json(by_alias=True),
+            payload_json=observation_payload_json(body),
             received_time_utc=received_at or datetime.now(UTC),
         )
     )

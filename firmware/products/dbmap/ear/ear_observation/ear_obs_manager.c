@@ -10,7 +10,13 @@
 #include "ce_engine.h"
 #include "ear_cls_as001.h"
 
+#include <stdio.h>
 #include <string.h>
+
+static int find_binding_by_observation_id(
+    const ear_obs_manager_t *om,
+    const char *observation_id
+);
 
 #if defined(ESP_PLATFORM)
 #include "esp_log.h"
@@ -391,6 +397,104 @@ bool ear_obs_manager_binding_ce_live(const ear_obs_manager_t *om, uint64_t candi
     return bi >= 0 && om->bind[bi].ce_live;
 }
 
+bool ear_obs_acoustic_start_accept(
+    int64_t first_start_us,
+    int64_t created_mono_us,
+    int64_t lifecycle_mono_us,
+    int64_t *out_start_us
+)
+{
+    if (out_start_us == NULL) {
+        return false;
+    }
+    if (first_start_us <= 0 || created_mono_us <= first_start_us
+        || first_start_us > lifecycle_mono_us) {
+        return false;
+    }
+    *out_start_us = first_start_us;
+    return true;
+}
+
+bool ear_obs_acoustic_episode_ms(
+    bool known,
+    int64_t acoustic_start_mono_us,
+    int64_t interval_end_mono_us,
+    bool at_origin,
+    double *out_ms
+)
+{
+    if (out_ms == NULL || !known || acoustic_start_mono_us <= 0) {
+        return false;
+    }
+    if (at_origin) {
+        *out_ms = 0.0;
+        return true;
+    }
+    if (interval_end_mono_us < acoustic_start_mono_us) {
+        return false;
+    }
+    *out_ms = (double)(interval_end_mono_us - acoustic_start_mono_us) / 1000.0;
+    return true;
+}
+
+void ear_obs_manager_note_acoustic_start_utc(
+    ear_obs_manager_t *om,
+    const char *observation_id,
+    const char *utc
+)
+{
+    if (om == NULL || observation_id == NULL || utc == NULL || utc[0] == '\0') {
+        return;
+    }
+    const int bi = find_binding_by_observation_id(om, observation_id);
+    if (bi < 0 || !om->bind[bi].acoustic_start_known
+        || om->bind[bi].acoustic_start_utc[0] != '\0') {
+        return;
+    }
+    snprintf(
+        om->bind[bi].acoustic_start_utc,
+        sizeof(om->bind[bi].acoustic_start_utc),
+        "%s",
+        utc
+    );
+}
+
+bool ear_obs_manager_copy_acoustic_start(
+    const ear_obs_manager_t *om,
+    const char *observation_id,
+    bool *known,
+    int64_t *mono_us,
+    char utc_out[40]
+)
+{
+    if (known != NULL) {
+        *known = false;
+    }
+    if (mono_us != NULL) {
+        *mono_us = 0;
+    }
+    if (utc_out != NULL) {
+        utc_out[0] = '\0';
+    }
+    if (om == NULL || observation_id == NULL) {
+        return false;
+    }
+    const int bi = find_binding_by_observation_id(om, observation_id);
+    if (bi < 0) {
+        return false;
+    }
+    if (known != NULL) {
+        *known = om->bind[bi].acoustic_start_known;
+    }
+    if (mono_us != NULL) {
+        *mono_us = om->bind[bi].acoustic_start_mono_us;
+    }
+    if (utc_out != NULL) {
+        snprintf(utc_out, 40, "%s", om->bind[bi].acoustic_start_utc);
+    }
+    return true;
+}
+
 static void fill_binding_view(
     const ear_obs_manager_t *om,
     uint8_t bi,
@@ -403,6 +507,13 @@ static void fill_binding_view(
     memcpy(out->observation_id, om->bind[bi].observation_id, sizeof(out->observation_id));
     out->ce_live = om->bind[bi].ce_live;
     out->start_mono_us = om->bind[bi].start_mono_us;
+    out->acoustic_start_known = om->bind[bi].acoustic_start_known;
+    out->acoustic_start_mono_us = om->bind[bi].acoustic_start_mono_us;
+    memcpy(
+        out->acoustic_start_utc,
+        om->bind[bi].acoustic_start_utc,
+        sizeof(out->acoustic_start_utc)
+    );
     out->assessment = om->bind[bi].cls_wire;
     const ear_obs_promote_snapshot_t *snap = &om->bind[bi].snap;
     if (snap->qualifier.duration_ms != 0u) {
@@ -708,6 +819,23 @@ static bool allocate_and_bind(
     );
     om->bind[free_bi].start_mono_us = capture_mono_us;
     om->bind[free_bi].last_emit_mono_us = capture_mono_us;
+    /*
+     * Acoustic start is the candidate's first measured evidence window.
+     * A missing or inconsistent first_start_us stays unknown. It is not
+     * replaced by capture_mono_us, promotion, or this handoff.
+     */
+    {
+        int64_t acoustic_us = 0;
+        if (ear_obs_acoustic_start_accept(
+                snap->history.first_start_us,
+                snap->created_mono_us,
+                capture_mono_us,
+                &acoustic_us
+            )) {
+            om->bind[free_bi].acoustic_start_known = true;
+            om->bind[free_bi].acoustic_start_mono_us = acoustic_us;
+        }
+    }
     memcpy(&om->bind[free_bi].snap, snap, sizeof(om->bind[free_bi].snap));
     om->bind[free_bi].last_owned_sig_window_seq = 0u;
     if (snap->sig_count > 0u) {

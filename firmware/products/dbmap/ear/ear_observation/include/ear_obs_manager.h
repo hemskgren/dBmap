@@ -161,7 +161,19 @@ typedef struct {
     sp_ep_handle_t ep;
     char observation_id[SP_OBS_EPISODE_ID_LEN];
     bool ce_live;
+    /** Lifecycle open anchor. Not the acoustic start. */
     int64_t start_mono_us;
+    /**
+     * Candidate-owned acoustic start, frozen at admission.
+     * acoustic_start_known is false when first_start_us is unset, collapsed
+     * onto creation, or later than the lifecycle anchor. The monotonic field
+     * is then 0 and must not be read as a verified start. acoustic_start_utc
+     * is empty until the first successful wall-clock mapping, then preserved
+     * for the rest of the lifecycle.
+     */
+    bool acoustic_start_known;
+    int64_t acoustic_start_mono_us;
+    char acoustic_start_utc[40];
     /**
      * ear_hyp_v2 assessment for this open episode (AS-002 progressive ALARM
      * and/or AS-001 AIRCRAFT > Helicopter). present=false when none yet.
@@ -343,8 +355,66 @@ bool ear_obs_manager_stamp_reservation_relevance(
 );
 
 /**
- * Direct admission uses the snapshot promotion/evidence time as the START
+ * True when first_start_us is a measured candidate-owned window start.
+ * Writes that instant to *out_start_us. A false result leaves *out_start_us
+ * unchanged and never substitutes lifecycle_mono_us.
+ *
+ * Accepted: first_start_us > 0, created_mono_us > first_start_us (positive
+ * window duration), and first_start_us <= lifecycle_mono_us. An invalid
+ * level sample or a later evidence gap does not by itself reject the start.
+ * Rejected: unset zero, a zero-duration collapse onto creation time, or a
+ * start after the observation opened.
+ */
+bool ear_obs_acoustic_start_accept(
+    int64_t first_start_us,
+    int64_t created_mono_us,
+    int64_t lifecycle_mono_us,
+    int64_t *out_start_us
+);
+
+/**
+ * Elapsed acoustic time in milliseconds.
+ * at_origin is the START report: a known start yields 0.
+ * Otherwise the result is interval_end minus the acoustic start when that
+ * difference is non-negative. Returns false when the start is unknown or the
+ * interval ends before it. Does not substitute the lifecycle anchor.
+ */
+bool ear_obs_acoustic_episode_ms(
+    bool known,
+    int64_t acoustic_start_mono_us,
+    int64_t interval_end_mono_us,
+    bool at_origin,
+    double *out_ms
+);
+
+/**
+ * Preserve the first wall-clock mapping of a known acoustic start.
+ * Later calls and unknown starts do not replace it.
+ */
+void ear_obs_manager_note_acoustic_start_utc(
+    ear_obs_manager_t *om,
+    const char *observation_id,
+    const char *utc
+);
+
+/**
+ * Copy the frozen acoustic start for one open binding.
+ * Returns false when the observation is not bound. Does not substitute the
+ * lifecycle anchor. utc_out may be empty when the wall mapping is not frozen.
+ */
+bool ear_obs_manager_copy_acoustic_start(
+    const ear_obs_manager_t *om,
+    const char *observation_id,
+    bool *known,
+    int64_t *mono_us,
+    char utc_out[40]
+);
+
+/**
+ * Direct admission uses the snapshot promotion/evidence time as the lifecycle
  * capture anchor. attempt_fallback_us is used only when mono_now_us is NULL.
+ * The acoustic start is inherited from the candidate snapshot and is not
+ * this anchor.
  */
 bool ear_obs_manager_commit_reservation(
     ear_obs_manager_t *om,
@@ -587,6 +657,9 @@ struct ear_obs_manager {
         sp_ep_handle_t ep;
         char observation_id[SP_OBS_EPISODE_ID_LEN];
         int64_t start_mono_us;
+        bool acoustic_start_known;
+        int64_t acoustic_start_mono_us;
+        char acoustic_start_utc[40];
         int64_t last_emit_mono_us;
         int64_t end_hint_interval_start_mono_us;
         int64_t end_hint_interval_end_mono_us;

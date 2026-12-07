@@ -17,6 +17,7 @@ from lib.ear_test.models import (
     parse_utc,
     utc_now,
 )
+from lib.observation_timing import event_time_text
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RESULTS_ROOT = REPO_ROOT / "shared" / "results" / "ear-tests"
@@ -190,11 +191,7 @@ def reassociate_observations(controller: JobController) -> int:
     for row in rows:
         payload = row.get("payload") or {}
         received = parse_utc(row.get("received_time_utc"))
-        event = parse_utc(
-            payload.get("event_time_utc")
-            if isinstance(payload.get("event_time_utc"), str)
-            else row.get("event_time_utc")
-        )
+        event = parse_utc(event_time_text(payload) or row.get("event_time_utc"))
         if received is None:
             updated.append(row)
             continue
@@ -233,8 +230,13 @@ def build_observation_record(
     received_time_utc: str,
     source: str,
 ) -> dict[str, Any]:
-    observation_id = str(payload.get("observation_id") or "")
-    event_raw = payload.get("event_time_utc")
+    identity = payload.get("identity") if isinstance(payload.get("identity"), dict) else {}
+    observation_id = str(payload.get("observation_id") or identity.get("observation_id") or "")
+    node_id = payload.get("node_id") or identity.get("node_id")
+    sequence_number = payload.get("sequence_number")
+    if sequence_number is None:
+        sequence_number = identity.get("sequence_number")
+    event_raw = event_time_text(payload)
     event_dt = parse_utc(event_raw if isinstance(event_raw, str) else None)
     received_dt = parse_utc(received_time_utc)
     if received_dt is None:
@@ -249,8 +251,8 @@ def build_observation_record(
     )
     return {
         "observation_id": observation_id,
-        "node_id": payload.get("node_id"),
-        "sequence_number": payload.get("sequence_number"),
+        "node_id": node_id,
+        "sequence_number": sequence_number,
         "event_time_utc": event_raw,
         "received_time_utc": format_utc(received_dt),
         "collected_at_utc": format_utc(utc_now()),

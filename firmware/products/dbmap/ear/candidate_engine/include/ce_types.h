@@ -33,6 +33,18 @@ typedef struct {
 } ce_level_sample_t;
 
 typedef struct {
+    /**
+     * Start of the first evidence window associated with this candidate
+     * (window_end - duration), in monotonic microseconds. Set once.
+     *
+     * An invalid level sample (non-finite RMS, RMS above 0 dBFS, or a
+     * zero-duration window) does not clear this instant. Later gap_events
+     * do not move it. It is not candidate creation (that window's end) and
+     * not promotion. A zero-duration first window collapses this value onto
+     * creation time; that is not a measured window start. Zero means unset.
+     * The span to the latest evidence end includes gaps and is not
+     * continuous coverage.
+     */
     int64_t first_start_us;
     ce_level_sample_t levels[CE_LEVEL_HISTORY_CAP];
     uint32_t invalid_levels;

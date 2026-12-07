@@ -525,6 +525,92 @@ static void test_assessment_as001_aircraft_helicopter(void)
     }
 }
 
+static void test_acoustic_start_statement_and_truncation(void)
+{
+    dbmap_l0_interval_t iv = empty_interval();
+    dbmap_observation_fields_t unknown = base_fields(&iv);
+    unknown.emit_acoustic_start = true;
+    unknown.acoustic_start_known = false;
+    unknown.episode_duration_unknown = true;
+    char *json = dbmap_observation_build_json(&unknown);
+    EXPECT(json != NULL);
+    if (json) {
+        EXPECT(strstr(json, "\"acoustic_start_utc\":null") != NULL);
+        EXPECT(strstr(json, "\"episode_duration_ms\":null") != NULL);
+        free(json);
+    }
+
+    dbmap_observation_fields_t known = base_fields(&iv);
+    known.emit_acoustic_start = true;
+    known.acoustic_start_known = true;
+    known.acoustic_start_utc = "2026-12-07T18:26:31.788Z";
+    known.event_time_utc = known.acoustic_start_utc;
+    known.interval_duration_ms = 0.0;
+    known.episode_duration_ms = 0.0;
+    json = dbmap_observation_build_json(&known);
+    EXPECT(json != NULL);
+    if (json) {
+        EXPECT(strstr(json, "\"acoustic_start_utc\":\"2026-12-07T18:26:31.788Z\"") != NULL);
+        EXPECT(strstr(json, "\"episode_duration_ms\":0") != NULL);
+        free(json);
+    }
+
+    known.acoustic_start_known = true;
+    known.acoustic_start_utc = NULL;
+    EXPECT(dbmap_observation_build_json(&known) == NULL);
+
+    dbmap_observation_fields_t legacy = base_fields(&iv);
+    json = dbmap_observation_build_json(&legacy);
+    EXPECT(json != NULL);
+    if (json) {
+        EXPECT(strstr(json, "acoustic_start_utc") == NULL);
+        free(json);
+    }
+
+    ear_obs_promote_snapshot_t snap;
+    memset(&snap, 0, sizeof(snap));
+    snap.candidate_id = 1154u;
+    snap.created_mono_us = 1000900;
+    snap.decision_mono_us = 1001400;
+    snap.evidence_count = 1u;
+    snap.relevance_profile_id = AS_PROFILE_ID_AS001;
+    snap.history.first_start_us = 1000400;
+    snap.history.count = 1u;
+    snap.history.levels[0].end_us = 1000900;
+    snap.history.levels[0].duration_ms = 1u;
+    snap.history.levels[0].rms_dbfs = -30.0f;
+    snap.qualifier = snap.history.levels[0];
+    snap.qualifier.end_us = 1000900;
+    snap.last_window_seq = 1u;
+    dbmap_observation_fields_t truncated = base_fields(&iv);
+    truncated.admission = &snap;
+    truncated.event_anchor_mono_us = 1000400;
+    truncated.emit_acoustic_start = true;
+    truncated.acoustic_start_known = true;
+    truncated.acoustic_start_utc = "2026-12-07T18:26:31.788Z";
+    json = dbmap_observation_build_json(&truncated);
+    EXPECT(json != NULL);
+    if (json) {
+        EXPECT(strstr(json, "\"first_evidence_start_ms\":0") != NULL);
+        EXPECT(strstr(json, "\"created_ms\":0") != NULL);
+        free(json);
+    }
+
+    snap.created_mono_us = 2000400;
+    snap.history.first_start_us = 1000000;
+    snap.history.levels[0].end_us = 2000400;
+    snap.history.levels[0].duration_ms = 1000u;
+    snap.qualifier = snap.history.levels[0];
+    truncated.event_anchor_mono_us = 1000000;
+    json = dbmap_observation_build_json(&truncated);
+    EXPECT(json != NULL);
+    if (json) {
+        EXPECT(strstr(json, "\"first_evidence_start_ms\":0") != NULL);
+        EXPECT(strstr(json, "\"created_ms\":1000") != NULL);
+        free(json);
+    }
+}
+
 int main(void)
 {
     test_hierarchical_start();
@@ -539,6 +625,7 @@ int main(void)
     test_origin_critical_path();
     test_assessment_ear_hyp_v2_path();
     test_assessment_as001_aircraft_helicopter();
+    test_acoustic_start_statement_and_truncation();
     if (g_failures) {
         fprintf(stderr, "%d failure(s)\n", g_failures);
         return 1;
