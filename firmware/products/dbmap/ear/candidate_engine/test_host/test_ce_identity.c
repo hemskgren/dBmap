@@ -458,6 +458,28 @@ static void test_promote_still_works(void)
     EXPECT(c.state == AE_CAND_PROMOTED);
 }
 
+static void test_candidate_level_history(void)
+{
+    ae_engine_t ae;
+    ce_engine_t ce;
+    setup_ae_ce(&ae, &ce, NULL);
+    synth_feat_t feature = tone_a(-40.0f);
+    for (uint32_t seq = 1u; seq <= 12u; seq++) {
+        EXPECT(publish_synth(&ae, seq, &feature));
+    }
+    ae_candidate_t candidate;
+    EXPECT(ce_get_candidate(&ce, 0, &candidate));
+    const ce_level_history_t *history = &candidate.level_history;
+    EXPECT(candidate.evidence_count == 12u);
+    EXPECT(history->count == CE_LEVEL_HISTORY_CAP);
+    EXPECT(history->invalid_levels == 0u);
+    EXPECT(history->omitted == 3u);
+    EXPECT(history->levels[0].end_us == candidate.created_mono_us);
+    EXPECT(history->levels[1].end_us - history->levels[0].end_us == 4000000);
+    EXPECT(history->levels[8].end_us == candidate.last_evidence_mono_us);
+    EXPECT(history->first_start_us == candidate.created_mono_us - 1000000);
+}
+
 int main(void)
 {
     test_level_change_same_id();
@@ -469,6 +491,7 @@ int main(void)
     test_distinct_still_creates();
     test_ambiguous_updates_one();
     test_promote_still_works();
+    test_candidate_level_history();
 
     if (g_failures != 0) {
         fprintf(stderr, "test_ce_identity: %d failure(s)\n", g_failures);

@@ -329,6 +329,8 @@
       .observation-emissions { border: 0; padding: 0; margin: 0; min-width: 0; }
       #observation-filters .observation-emissions label { display: inline-block; margin-right: 0.4rem; }
       .observation-emissions input { width: auto; }
+      .obs-candidate-track { position: relative; height: 0.6rem; margin-top: 0.4rem; }
+      .obs-candidate-sample { position: absolute; height: 100%; background: #527a71; opacity: 0.65; }
       .observation-table { table-layout: fixed; font-size: 0.85rem; }
       .observation-table th:nth-child(1) { width: 12rem; }
       .observation-table th:nth-child(2) { width: 8rem; }
@@ -1109,6 +1111,7 @@
           <section>
             <details id="latest-observation-details">
               <summary id="latest-observation-summary">Latest observation report JSON</summary>
+              <div id="observation-assessment-history" hidden></div>
               <pre id="latest-observation-json">Loading latest observation report…</pre>
             </details>
           </section>
@@ -1443,6 +1446,11 @@
         return `${Math.round(slotMs / 3600000)} h`;
       }
 
+      function observationAdmission(report) {
+        const evidence = observationAcoustic(report)?.evidence;
+        return evidence?.schema === 'ear_ev_v2' ? evidence.admission : null;
+      }
+
       function buildObservationSlots(observations) {
         const timed = observations
           .map((observation) => ({ observation, at: observationEventMs(observation) }))
@@ -1450,7 +1458,18 @@
           .sort((a, b) => a.at - b.at);
         if (!timed.length) return { slots: [], slotMs: 0, rangeStart: 0, rangeEnd: 0 };
 
-        const rangeStart = timed[0].at;
+        const samples = timed.flatMap(({ observation, at }) => {
+          const admission = observationAdmission(observation);
+          if (!Array.isArray(admission?.levels)) return [];
+          return admission.levels
+            .filter((level) => Number.isFinite(level.from_ms)
+              && Number.isFinite(level.duration_ms) && level.duration_ms > 0)
+            .map((level) => ({
+              start: at + level.from_ms, end: at + level.from_ms + level.duration_ms,
+              label: `${observationNodeId(observation)} · ${level.rms_dbfs} dBFS · ${level.quality}`,
+            }));
+        });
+        const rangeStart = samples.reduce((start, sample) => Math.min(start, sample.start), timed[0].at);
         const rangeEnd = timed[timed.length - 1].at;
         const spanMs = Math.max(1000, rangeEnd - rangeStart);
         const slotMs = chooseObservationSlotMs(spanMs);
@@ -1467,10 +1486,10 @@
           if (idx >= slots.length) idx = slots.length - 1;
           slots[idx].items.push(item.observation);
         }
-        return { slots, slotMs, rangeStart: axisStart, rangeEnd: axisEnd };
+        return { slots, slotMs, rangeStart: axisStart, rangeEnd: axisEnd, samples };
       }
 
-      function renderObservationSlotChart(chart, slots, slotMs, onSlotSelect) {
+      function renderObservationSlotChart(chart, slots, slotMs, samples, onSlotSelect) {
         chart.replaceChildren();
         if (!slots.length) {
           chart.append(el('p', 'No timed observations to chart.', 'notice'));
@@ -1510,6 +1529,20 @@
           plot.append(bar);
         }
         chart.append(plot);
+        if (samples?.length) {
+          chart.append(el('div', 'Retained Candidate level samples', 'obs-slot-meta'));
+          const track = el('div', undefined, 'obs-candidate-track');
+          const start = slots[0].start;
+          const span = slots[slots.length - 1].end - start;
+          for (const sample of samples) {
+            const mark = el('span', undefined, 'obs-candidate-sample');
+            mark.style.left = `${100 * (sample.start - start) / span}%`;
+            mark.style.width = `${100 * (sample.end - sample.start) / span}%`;
+            mark.title = `${formatSeen(new Date(sample.start))} · ${sample.label}`;
+            track.append(mark);
+          }
+          chart.append(track);
+        }
 
         const axis = document.createElement('div');
         axis.className = 'obs-slot-axis';
@@ -1733,6 +1766,18 @@
         document.getElementById('observation-filter-observation').focus();
       }
 
+      function latestPeriodicTimes(reports) {
+        const times = new Map();
+        for (const report of reports) {
+          if (observationContext(report)?.emission_kind !== 'periodic') continue;
+          const time = observationEventMs(report);
+          if (time == null) continue;
+          const key = JSON.stringify([observationNodeId(report), observationIdValue(report)]);
+          times.set(key, Math.max(time, times.get(key) ?? time));
+        }
+        return times;
+      }
+
       function renderObservationList(list, observations, onSelect) {
         list.replaceChildren();
         if (!observations.length) {
@@ -1742,10 +1787,11 @@
             : 'No observation reports have been received yet.', 'notice'));
           return;
         }
-        const columns = ['Time', 'Node', 'Observation ID', 'Emission', 'Assessment'];
+        const periodicTimes = latestPeriodicTimes(observations);
+        const columns = ['Acoustic time', 'Node', 'Observation ID', 'Report', 'Assessment'];
         const table = el('table', undefined, 'observation-table');
         table.setAttribute('role', 'table');
-        table.setAttribute('aria-label', 'Observation reports');
+        table.setAttribute('aria-label', 'Observation reports in Hub reception order');
         const header = table.createTHead().insertRow();
         for (const label of columns) {
           const heading = el('th', label);
@@ -1788,6 +1834,11 @@
           row.addEventListener('click', (event) => {
             if (!event.target.closest('button') && !window.getSelection()?.toString()) item.click();
           });
+          const timing = [
+            context.report_generated_time_utc && `Generated ${formatSeen(context.report_generated_time_utc)}`,
+            report.received_time_utc && `Received ${formatSeen(report.received_time_utc)}`,
+          ].filter(Boolean);
+          if (timing.length) item.title = timing.join(' · ');
           cells[0].append(item);
           cells[1].append(el('span', observationNodeId(report) || 'Unknown'));
           cells[2].append(el('code', uuid || 'Unknown'));
@@ -1802,8 +1853,24 @@
             }
             cells[2].append(actions);
           }
-          cells[3].append(el('span', context.emission_kind || 'Unknown'));
-          cells[4].append(el('span', observationAssessmentLabel(report)));
+          const sequence = observationIdentity(report)?.sequence_number;
+          cells[3].append(el('span', `${context.emission_kind || 'Unknown'}${sequence == null ? '' : ` #${sequence}`}`));
+          const key = JSON.stringify([observationNodeId(report), uuid]);
+          const acousticTime = observationEventMs(report);
+          if (context.emission_kind === 'end' && acousticTime != null && periodicTimes.get(key) > acousticTime) {
+            cells[3].append(el('div', 'Earlier acoustic interval'));
+          }
+          const evidence = observationAcoustic(report)?.evidence;
+          const coverage = Array.isArray(evidence?.coverage) ? evidence.coverage : [];
+          const final = coverage.some((entry) => entry.scope === 'observation');
+          cells[4].append(el('span', `${final ? 'Final · ' : ''}${observationAssessmentLabel(report)}`));
+          for (const entry of coverage) {
+            cells[4].append(el('div', `${entry.producer} · ${entry.status.replaceAll('_', ' ')}`));
+          }
+          const admission = observationAdmission(report);
+          if (admission) {
+            cells[4].append(el('div', `Candidate ${admission.candidate_id} · ${admission.levels.length} samples · ${admission.gap_events} gaps`));
+          }
         }
         list.append(table);
       }
@@ -1905,14 +1972,34 @@
           const identity = observationIdentity(observation) || {};
           observationViewState.selectedId = observationReportKey(observation);
           latestJson.textContent = JSON.stringify(observation, null, 2);
+          const history = document.getElementById('observation-assessment-history');
+          if (history) {
+            const related = observations.filter((item) =>
+              observationNodeId(item) === identity.node_id
+              && observationIdValue(item) === identity.observation_id
+              && Number.isInteger(observationIdentity(item)?.sequence_number)
+            ).sort((a, b) => observationIdentity(a).sequence_number - observationIdentity(b).sequence_number);
+            history.replaceChildren();
+            history.hidden = related.length < 2;
+            if (!history.hidden) {
+              history.append(el('strong', 'Assessment history in report order'));
+              const entries = el('ol');
+              for (const item of related) {
+                const phase = observationContext(item)?.emission_kind;
+                const number = observationIdentity(item).sequence_number;
+                entries.append(el('li', `#${number} · ${phase} · ${observationAssessmentLabel(item)}`));
+              }
+              history.append(entries);
+            }
+          }
           jsonSummary.textContent = observationReportKey(observation) === observationViewState.latestId
             ? 'Latest observation report JSON'
             : `${identity.node_id || 'unknown'} observation report JSON`;
           if (openDetails) details.open = true;
         };
 
-        const { slots, slotMs } = buildObservationSlots(visible);
-        renderObservationSlotChart(chart, slots, slotMs, (slot) => {
+        const { slots, slotMs, samples } = buildObservationSlots(visible);
+        renderObservationSlotChart(chart, slots, slotMs, samples, (slot) => {
           pauseObservationAutoRefresh();
           const chosen = focusObservationSlot(list, slot, observationViewState.selectedId);
           document.querySelectorAll('#observation-chart .obs-slot-bar').forEach((bar) => {

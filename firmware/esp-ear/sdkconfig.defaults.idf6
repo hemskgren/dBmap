@@ -5,3 +5,13 @@ CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
 
 # Preserve the existing MQTT buffer sizes; move their storage only.
 CONFIG_MQTT_BUFFERS_ON_EXTERNAL_MEMORY=y
+
+# QoS outbox payloads stay on the default heap. The SDK can place them in
+# PSRAM with CONFIG_MQTT_OUTBOX_DATA_ON_EXTERNAL_MEMORY, but that option
+# depends on CONFIG_MQTT_USE_CUSTOM_CONFIG, which replaces the MQTT task,
+# buffer, and port defaults. That is not a one-line placement change.
+
+# 0.9.8 is an imported catalog image, not a builder job. This floor keeps
+# the next retained-builder patch from reusing 0.9.8. Retained jobs still
+# advance the patch.
+CONFIG_DBMAP_FIRMWARE_VERSION="0.9.9"

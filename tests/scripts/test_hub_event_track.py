@@ -3004,3 +3004,39 @@ def test_brief_evidence_summary_strips_ids_and_categorizes() -> None:
     assert "a1" not in text
     assert "b1" not in text
     assert "c1" not in text
+
+
+@pytest.mark.parametrize("ear_count", [2, 3])
+def test_candidate_lead_in_is_retained_separately_for_ended_ears(ear_count):
+    reports = [
+        {
+            "identity": {"node_id": f"EAR-{index}", "observation_id": f"ear-{index}-episode"},
+            "context": {
+                "event_time_utc": "2026-12-06T12:00:04Z", "interval_duration_ms": 1000,
+                "emission_kind": "end",
+            },
+        }
+        for index in range(ear_count - 1)
+    ]
+    admission = {
+        "candidate_id": "2277", "first_evidence_start_ms": -7000, "last_evidence_end_ms": 0,
+        "levels": [{"from_ms": -3000, "duration_ms": 1000, "rms_dbfs": -42, "quality": "ok"}],
+    }
+    reports.append({
+        "identity": {"node_id": "EAR-004", "observation_id": "late"},
+        "context": {
+            "event_time_utc": "2026-12-06T12:00:07Z", "interval_duration_ms": 0,
+            "emission_kind": "start",
+        },
+        "acoustic": {"evidence": {"schema": "ear_ev_v2", "admission": admission}},
+    })
+    assembled = hub_event_track.build_assembled_observations(reports, {})
+    late = next(item for item in assembled if item.observation_id == "late")
+    assert late.candidate_admission == admission
+    assert late.candidate_start_anchor == datetime(2026, 12, 6, 12, 0, 7, tzinfo=UTC)
+    for earlier in assembled[:-1]:
+        assert earlier.interval_end == datetime(2026, 12, 6, 12, 0, 5, tzinfo=UTC)
+        assert earlier.interval_end < late.interval_start
+    assert "Candidate acoustic bounds" in "\n".join(
+        hub_event_track.format_assembled_observation_lines(assembled)
+    )

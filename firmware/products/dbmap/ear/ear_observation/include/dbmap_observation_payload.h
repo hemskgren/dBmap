@@ -6,7 +6,7 @@
 #include "dbmap_acoustic_l0.h"
 #include "dbmap_acoustic_l1.h"
 #include "dbmap_acoustic_l2.h"
-#include "ear_cls_progressive.h"
+#include "ear_obs_manager.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +28,8 @@ typedef struct {
 
     /* context */
     const char *event_time_utc;
+    const char *report_generated_time_utc;
+    int64_t event_anchor_mono_us;
     int64_t capture_timestamp_monotonic_us;
     const char *timing_quality;
     bool has_clock_offset_ms;
@@ -65,6 +67,9 @@ typedef struct {
      * ear_hyp_v1; this builder emits v2 only.
      */
     const ear_cls_assessment_wire_t *assessment;
+    const ear_obs_promote_snapshot_t *admission;
+    const ear_obs_binding_view_t *evidence_binding;
+    uint8_t omit_tail_levels;
 
     /* spatial: bearing/position always null on physical Ear Stage 1 */
 } dbmap_observation_fields_t;
@@ -72,8 +77,28 @@ typedef struct {
 /**
  * Build hierarchical Observation JSON (protocol_version 1).
  * Returns heap JSON (caller frees) or NULL on validation error.
+ * On device the serialized body is allocated from PSRAM when that allocation
+ * succeeds. The cJSON tree stays on the default allocator.
  */
 char *dbmap_observation_build_json(const dbmap_observation_fields_t *fields);
+
+/**
+ * Last serialized body. Counters persist; heap fields are the last attempt.
+ * external=1 means the returned buffer was in external RAM.
+ * fallback=1 means PSRAM placement failed and the default printer was used.
+ */
+typedef struct {
+    uint32_t bytes;
+    uint32_t psram_alloc_fail;
+    uint32_t internal_free_before;
+    uint32_t internal_free_after;
+    uint32_t spiram_free_before;
+    uint32_t spiram_free_after;
+    uint8_t external;
+    uint8_t fallback;
+} dbmap_observation_json_alloc_t;
+
+void dbmap_observation_json_alloc_last(dbmap_observation_json_alloc_t *out);
 
 #ifdef __cplusplus
 }

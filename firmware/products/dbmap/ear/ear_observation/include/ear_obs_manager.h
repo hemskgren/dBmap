@@ -65,6 +65,13 @@ typedef struct {
 
 typedef struct {
     uint64_t candidate_id;
+    int64_t decision_mono_us;
+    int64_t created_mono_us;
+    ce_level_history_t history;
+    ce_level_sample_t qualifier;
+    uint32_t qualifier_streak;
+    ce_evidence_summary_t aircraft_evidence;
+    ce_evidence_summary_t siren_evidence;
     int64_t promote_mono_us;
     int64_t last_evidence_mono_us;
     uint32_t last_window_seq;
@@ -161,6 +168,9 @@ typedef struct {
      * Never implies a new Observation — same observation_id for the episode.
      */
     ear_cls_assessment_wire_t assessment;
+    uint16_t evidence_profile;
+    ce_evidence_summary_t coverage;
+    bool coverage_fresh;
 } ear_obs_binding_view_t;
 
 typedef bool (*ear_obs_emit_start_fn)(
@@ -584,6 +594,7 @@ struct ear_obs_manager {
         float end_hint_level_dbfs;
         ear_obs_promote_snapshot_t snap;
         uint32_t evidence_updates;
+        bool coverage_fresh;
         /**
          * Highest window_seq among owned signature copies in snap.sigs[].
          * Used to reject duplicate / out-of-order live signature inserts.
