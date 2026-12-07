@@ -175,7 +175,7 @@ the observation interval; the hub normalizes it to UTC.
 `observation_id`. `timing_quality` is `synchronized`, `estimated`, or
 `unsynchronized`. `acoustic.classification` (schema `l2`) and `spatial.bearing`
 may be `null`. Optional EAR fields `acoustic.assessment`
-(`schema: ear_hyp_v1` or `ear_hyp_v2`), `acoustic.evidence` (`schema: ear_ev_v1`),
+(`schema: ear_hyp_v1` or `ear_hyp_v2`), `acoustic.evidence` (`ear_ev_v1` or `ear_ev_v2`),
 and development-only `acoustic.debug` (`schema: ear_dbg_v1`) may be omitted or
 null; when present they use strict nested objects (`extra` forbidden). These
 `ear_*` schemas are **dBmap-specific** product schemas on the Observation
@@ -214,6 +214,50 @@ as today; refinement keeps the same `identity.observation_id` with a new
 Retained observations are rejected. Duplicate MQTT delivery is safe when the
 same `(node_id, sequence_number)` pair is reused. Stored `payload_json` preserves
 the validated envelope; the API returns it plus `received_time_utc`.
+
+#### Normal EAR admission evidence and Assessment (#134)
+
+Normal EAR START represents its lifecycle anchor. An empty START interval has
+zero duration and zero elapsed episode time. Optional interval aggregates may
+be empty, and a START level may be the Candidate EMA. PERIODIC and END preserve
+their actual report interval bounds even when those bounds precede earlier
+emissions. Lifecycle order follows device sequence. Hub reception follows
+`received_time_utc`. Optional `context.report_generated_time_utc` captures the
+report construction time when wall clock mapping is available.
+
+`acoustic.evidence` accepts strict `ear_ev_v1` and `ear_ev_v2` variants. v2 uses
+`"schema": "ear_ev_v2", "version": 2` and can contain `admission` on START and
+a `coverage` array of up to eight producer entries. The Hub reader accepts both
+evidence schemas, and the v2 writer is enabled only where that reader is already
+deployed. Legacy firmware and reports stay accepted. Roll writers back before
+removing the compatible reader while v2 rows are stored.
+
+Admission offsets are signed milliseconds from START's acoustic timestamp,
+with that report's timing quality and uncertainty. `created_ms` is the first
+association's window-end marker; `promoted_ms` represents the promotion
+decision. The first acoustic start and last acoustic end bound measured
+Candidate evidence. Candidate ID is local and scoped to the promotion.
+First-plus-eight is the current device retention policy. The wire allows
+variable sample spacing and up to 32 entries. Counters distinguish observed
+gap events, invalid or missing levels on accepted evidence, valid levels
+omitted by retention and valid levels omitted at publication. The qualifier
+and earliest/latest acoustic bounds survive sample omission. Sparse samples
+and bounding spans cannot be treated as continuous acoustic coverage.
+
+Coverage lists producer, association, phase, status and support counts. A
+representative result identifies its input interval with offsets from the
+containing report's acoustic timestamp. Its result ID is scoped to the
+producer stream. An unavailable current result and a valid non-supporting
+result have different meanings. Periodic refinement uses fresh owned
+classification evidence. END uses compact attributable Candidate and
+Observation summaries through termination, including the qualifying result
+once. Activity aggregates and global AS-002 continuation votes do not
+establish ownership. Critical Path reports remain independent.
+
+Diagnostic scripts and web views can use START evidence to inspect acoustic
+overlap with earlier, ended Observations. The lead-in is separate from the
+Observation interval and lifecycle statistics. Current Event/Track association
+continues to use its existing algorithm.
 
 ### Sequence reconciliation (Ear ↔ Hub)
 

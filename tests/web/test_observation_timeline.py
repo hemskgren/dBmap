@@ -125,7 +125,7 @@ def test_observation_timeline_in_browser(tmp_path, width):
           get('hub-observation-unique-total').textContent === '3', 'database totals appear in cards');
         const columns = [...document.querySelectorAll('.observation-table th')];
         expect(columns.map((th) => th.textContent).join('|') ===
-          'Time|Node|Observation ID|Emission|Assessment', 'column order');
+          'Acoustic time|Node|Observation ID|Report|Assessment', 'column order');
         expect(getComputedStyle(columns[0].closest('table')).tableLayout === 'fixed', 'stable layout');
         expect(new Set(rows().map((row) => row.cells[2].getBoundingClientRect().width)).size === 1,
           'consistent ID widths');
@@ -140,6 +140,20 @@ def test_observation_timeline_in_browser(tmp_path, width):
         expect(rows()[0].cells[4].textContent === 'alarm (possible)', 'legacy assessment');
         expect(rows()[2].cells[4].textContent === 'Critical path · No assessment', 'critical report');
         expect(rows()[3].cells[4].textContent === 'No assessment', 'absent assessment');
+        expect(rows()[1].cells[3].textContent === 'end #3', 'sequence shown independently');
+        const lateStart = report('EAR-D', a, 11, 'start', null);
+        lateStart.acoustic.evidence = { schema: 'ear_ev_v2', admission: {
+          candidate_id: '13', gap_events: 1, levels: [
+            {from_ms: -7000, duration_ms: 1000, rms_dbfs: -43, quality: 'ok'},
+            {from_ms: -1000, duration_ms: 1000, rms_dbfs: -42, quality: 'degraded'},
+          ],
+        } };
+        const chartFixture = document.createElement('div');
+        const timeline = buildObservationSlots([lateStart]);
+        renderObservationSlotChart(chartFixture, timeline.slots, timeline.slotMs, timeline.samples, () => {});
+        expect(chartFixture.querySelectorAll('.obs-candidate-sample').length === 2, 'sparse lead-in samples');
+        expect(timeline.slots.flatMap((slot) => slot.items).length === 1, 'lead-in does not add reports');
+
 
         choose(node, ['EAR-A', 'EAR-B']);
         expect([...ids.options].find((option) => option.value === c).parentElement.label === 'Other nodes',

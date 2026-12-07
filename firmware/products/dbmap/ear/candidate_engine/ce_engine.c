@@ -1,4 +1,8 @@
 #include "ce_engine.h"
+#include "sig_engine.h"
+#ifdef ESP_PLATFORM
+#include "esp_timer.h"
+#endif
 
 #include "as_profile.h"
 #include "ce_log.h"
@@ -26,16 +30,66 @@ static int slot_index_by_id(const ce_engine_t *eng, uint64_t candidate_id)
  * Record as.profile workflow result against the candidate slot.
  * Classification only — never promotes or changes identity state.
  */
+static void record_support(ce_evidence_summary_t *summary, ce_evidence_result_t result)
+{
+    if (result.seq == 0u || result.seq <= summary->latest.seq) {
+        return;
+    }
+    const bool consecutive = summary->latest.seq + 1u == result.seq;
+    summary->latest = result;
+    if (result.outcome != CE_SUPPORT_UNAVAILABLE) {
+        const int64_t start_us = result.end_us - (int64_t)result.duration_ms * 1000;
+        if (summary->eligible == 0u || start_us < summary->first_eligible_start_us) {
+            summary->first_eligible_start_us = start_us;
+        }
+        summary->last_eligible_end_us = result.end_us;
+        summary->eligible++;
+    }
+    if (result.outcome != CE_SUPPORT_POSITIVE) {
+        summary->run = 0u;
+        return;
+    }
+    summary->supporting++;
+    summary->run = consecutive ? summary->run + 1u : 1u;
+    if (summary->run >= summary->longest_run) {
+        summary->longest_run = summary->run;
+        summary->representative = result;
+    }
+}
+
 static void record_classification(
     ce_engine_t *eng,
     uint64_t candidate_id,
-    const ce_workflow_result_t *wf
+    const ce_workflow_result_t *wf,
+    const ae_signature_t *sig
 )
 {
     const int idx = slot_index_by_id(eng, candidate_id);
     if (idx < 0) {
         return;
     }
+
+    ae_candidate_t *candidate = &eng->slots[idx];
+    int64_t available_us = 0;
+#ifdef ESP_PLATFORM
+    available_us = esp_timer_get_time();
+#endif
+    ce_evidence_result_t aircraft = {
+        .seq = sig->window_seq, .end_us = sig->window_end_mono_us,
+        .available_us = available_us,
+        .duration_ms = sig->window_ms, .quality = sig->quality,
+    };
+    ce_evidence_result_t siren = aircraft;
+    sig_as002_snapshot_t snapshot;
+    if (sig_engine_copy_as002_snapshot(&snapshot) && snapshot.window_seq == sig->window_seq
+        && snapshot.last_window.kind == EAR_SIREN_LAST_USABLE) {
+        candidate->siren_producer_streak = snapshot.consecutive;
+        siren.outcome = snapshot.last_window.tonal_vote ? CE_SUPPORT_POSITIVE
+                                                        : CE_SUPPORT_NEGATIVE;
+        siren.score = snapshot.evidence.alarm_confidence;
+        siren.leaf_score = snapshot.evidence.se_public_alert_confidence;
+    }
+    record_support(&candidate->siren_evidence, siren);
 
     ce_classification_t *cls = &eng->classifications[idx];
     memset(cls, 0, sizeof(*cls));
@@ -57,6 +111,12 @@ static void record_classification(
             continue;
         }
         saw_profile = true;
+        if (r->status == CE_MOD_OK && !wf->failed) {
+            aircraft.outcome = (r->flags & CE_MOD_FLAG_PROFILE_MATCH) != 0u
+                                   && r->code == AS_PROFILE_ID_AS001
+                                   ? CE_SUPPORT_POSITIVE : CE_SUPPORT_NEGATIVE;
+            aircraft.score = r->score;
+        }
         if (r->status == CE_MOD_OK
             && (r->flags & CE_MOD_FLAG_PROFILE_MATCH) != 0u
             && r->code > 0) {
@@ -75,6 +135,7 @@ static void record_classification(
         }
         break;
     }
+    record_support(&candidate->aircraft_evidence, aircraft);
     if (!saw_profile) {
         eng->diag.profile_match_misses++;
     }
@@ -218,18 +279,15 @@ static void apply_decision(ce_engine_t *eng, uint64_t candidate_id, ce_decision_
 
 static void run_workflow(ce_engine_t *eng, uint64_t candidate_id, const ae_signature_t *sig)
 {
-    ae_candidate_t cand;
-    const ae_candidate_t *cand_ptr = NULL;
-    if (ce_find_candidate(eng, candidate_id, &cand)) {
-        cand_ptr = &cand;
-    }
+    const int idx = slot_index_by_id(eng, candidate_id);
+    const ae_candidate_t *candidate = idx >= 0 ? &eng->slots[idx] : NULL;
     ce_module_input_t input;
-    ce_module_input_set(&input, sig, cand_ptr);
+    ce_module_input_set(&input, sig, candidate);
 
     const ce_workflow_t *wf = eng->workflow != NULL ? eng->workflow : ce_workflow_track();
     ce_workflow_result_t result;
     ce_workflow_run(&eng->runtime, wf, &input, &result);
-    record_classification(eng, candidate_id, &result);
+    record_classification(eng, candidate_id, &result, sig);
     if (result.failed) {
         eng->diag.workflow_failed++;
         CE_LOGW(
@@ -255,6 +313,18 @@ void ce_engine_on_signature(ce_engine_t *eng, const ae_signature_t *sig)
              (unsigned long)sig->window_seq, (unsigned long long)in.candidate_id,
              (unsigned)in.action);
 #endif
+    if (in.action == CE_INGEST_GAP || in.action == CE_INGEST_UNUSABLE) {
+        const ce_evidence_result_t unavailable = {
+            .seq = sig->window_seq, .end_us = sig->window_end_mono_us,
+            .duration_ms = sig->window_ms, .quality = sig->quality,
+        };
+        for (uint8_t i = 0u; i < CE_MAX_CANDIDATES; i++) {
+            if (eng->slots[i].in_use) {
+                record_support(&eng->slots[i].aircraft_evidence, unavailable);
+                record_support(&eng->slots[i].siren_evidence, unavailable);
+            }
+        }
+    }
     switch (in.action) {
     case CE_INGEST_UNUSABLE:
         /* Invalid evidence is explicit and does not create or promote. */

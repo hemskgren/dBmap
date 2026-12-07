@@ -4,10 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/time.h>
 
 #include "cJSON.h"
 #include "dbmap_activity_detector.h"
 #include "dbmap_acoustic_l0.h"
+#include "dbmap_observation_payload.h"
 #include "dbmap_acoustic_l2.h"
 #include "sp_diag.h"
 #include "ae_device.h"
@@ -32,7 +34,6 @@
 #include "sp_observation_lifecycle.h"
 #include "sp_observation_seq.h"
 #include "sp_ota.h"
-#include "sp_time.h"
 #include "esp_heap_caps.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
@@ -107,7 +108,12 @@ static bool s_rms_bound;
 static bool s_mqtt_episode_rearm_required;
 #if defined(CONFIG_DBMAP_EAR_AUDIO_ENGINE) && CONFIG_DBMAP_EAR_AUDIO_ENGINE
 static ce_engine_t s_ce;
-static ear_obs_manager_t s_obs_mgr;
+#if CONFIG_SPIRAM
+static ear_obs_manager_t *s_obs_mgr;
+#else
+static ear_obs_manager_t s_obs_mgr_internal;
+static ear_obs_manager_t *const s_obs_mgr = &s_obs_mgr_internal;
+#endif
 static ear_promotion_policy_t s_promo_pol;
 static bool s_obs_mgr_ready;
 static bool s_sig_engine_listener_bound;
@@ -173,11 +179,13 @@ static bool s_stack_hwm_have_post_diag;
 static uint32_t s_stack_hwm_bytes_min;
 static bool s_stack_hwm_min_init;
 
+static const char *s_stack_hwm_min_phase = "none";
+static const char *s_stack_hwm_min_kind = "none";
+
 /**
  * Sample lifetime-min free stack at a phase boundary.
- * On a new minimum, log once (integer-only) then re-sample so any stack used by
- * that log line is attributed to phase "hwm_attrib_log", not the next checkpoint.
- * Observation: decrease is detected after the phase returns — not mid-call.
+ * Stores the minimum only. Logging here previously consumed about 1.5 KiB
+ * inside the START publish frame.
  */
 static void ear_obs_stack_hwm_checkpoint(
     const char *phase,
@@ -189,47 +197,17 @@ static void ear_obs_stack_hwm_checkpoint(
     /* ESP-IDF Xtensa: uxTaskGetStackHighWaterMark returns bytes. */
     const uint32_t hwm = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
     if (slot != NULL && have != NULL) {
-        *slot = hwm;
+        if (!*have || hwm < *slot) {
+            *slot = hwm;
+        }
         *have = true;
     }
 
-    if (!s_stack_hwm_min_init) {
+    if (!s_stack_hwm_min_init || hwm < s_stack_hwm_bytes_min) {
         s_stack_hwm_bytes_min = hwm;
         s_stack_hwm_min_init = true;
-        return;
-    }
-    if (hwm >= s_stack_hwm_bytes_min) {
-        return;
-    }
-
-    const uint32_t prev = s_stack_hwm_bytes_min;
-    s_stack_hwm_bytes_min = hwm;
-    const int64_t now_us = esp_timer_get_time();
-    ESP_LOGI(
-        TAG,
-        "ear_obs stack_hwm_new_min bytes=%lu prev=%lu phase=%s emit=%s "
-        "mono_us=%lld (observed after phase; lifetime min)",
-        (unsigned long)hwm,
-        (unsigned long)prev,
-        phase != NULL ? phase : "?",
-        emit_kind != NULL ? emit_kind : "none",
-        (long long)now_us
-    );
-
-    /* Logger may deepen the stack; capture that under an explicit phase name. */
-    const uint32_t after_log = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
-    if (after_log < s_stack_hwm_bytes_min) {
-        const uint32_t prev_log = s_stack_hwm_bytes_min;
-        s_stack_hwm_bytes_min = after_log;
-        ESP_LOGI(
-            TAG,
-            "ear_obs stack_hwm_new_min bytes=%lu prev=%lu phase=hwm_attrib_log "
-            "emit=%s mono_us=%lld (attrib log self-cost)",
-            (unsigned long)after_log,
-            (unsigned long)prev_log,
-            emit_kind != NULL ? emit_kind : "none",
-            (long long)esp_timer_get_time()
-        );
+        s_stack_hwm_min_phase = phase != NULL ? phase : "?";
+        s_stack_hwm_min_kind = emit_kind != NULL ? emit_kind : "none";
     }
 }
 
@@ -473,20 +451,22 @@ static esp_err_t format_event_time_for_interval_start(
         return ESP_ERR_INVALID_ARG;
     }
 
-    int64_t now_epoch_us = 0;
-    int64_t now_mono = (int64_t)esp_timer_get_time();
-    esp_err_t time_err = sp_time_get_epoch_us(&now_epoch_us);
-    if (time_err == ESP_OK) {
-        int64_t start_epoch_us = now_epoch_us - (now_mono - interval_start_mono_us);
+    struct timeval wall;
+    const int64_t now_mono = (int64_t)esp_timer_get_time();
+    if (gettimeofday(&wall, NULL) == 0 && wall.tv_sec >= 1577836800) {
+        const int64_t start_epoch_us = (int64_t)wall.tv_sec * 1000000LL
+            + wall.tv_usec - (now_mono - interval_start_mono_us);
         if (start_epoch_us < 0) {
-            start_epoch_us = 0;
+            return ESP_ERR_INVALID_STATE;
         }
-        time_t start_sec = (time_t)(start_epoch_us / 1000000LL);
+        const time_t start_sec = (time_t)(start_epoch_us / 1000000LL);
         struct tm utc_time;
-        if (gmtime_r(&start_sec, &utc_time) == NULL ||
-            strftime(event_time, 40, "%Y-%m-%dT%H:%M:%SZ", &utc_time) == 0) {
+        if (gmtime_r(&start_sec, &utc_time) == NULL
+            || strftime(event_time, 40, "%Y-%m-%dT%H:%M:%S", &utc_time) == 0) {
             return ESP_FAIL;
         }
+        snprintf(event_time + 19, 21, ".%03luZ",
+                 (unsigned long)((start_epoch_us / 1000) % 1000));
         *timing_quality = "synchronized";
         *uncertainty_ms = 100.0;
         return ESP_OK;
@@ -539,7 +519,7 @@ static void observation_capture_runtime_diag(void)
     ce_diag_t cd;
     ae_device_diag_t ad;
     sp_mic_window_diag_t md;
-    ear_obs_manager_get_diag(&s_obs_mgr, &od);
+    ear_obs_manager_get_diag(s_obs_mgr, &od);
     ear_promotion_policy_get_diag(&s_promo_pol, &pd);
     ce_get_diag(&s_ce, &cd);
     ae_device_get_diag(&ad);
@@ -584,9 +564,9 @@ static void observation_capture_runtime_diag(void)
             [EAR_RUNTIME_pol_select_none] = pd.select_none,
             [EAR_RUNTIME_pol_reserve_ok] = pd.reserve_ok,
             [EAR_RUNTIME_pol_promote_ok] = pd.promote_ok,
-            [EAR_RUNTIME_om_open] = ear_obs_manager_n_open(&s_obs_mgr),
-            [EAR_RUNTIME_om_pending] = ear_obs_manager_n_pending(&s_obs_mgr),
-            [EAR_RUNTIME_om_held] = ear_obs_manager_n_held(&s_obs_mgr),
+            [EAR_RUNTIME_om_open] = ear_obs_manager_n_open(s_obs_mgr),
+            [EAR_RUNTIME_om_pending] = ear_obs_manager_n_pending(s_obs_mgr),
+            [EAR_RUNTIME_om_held] = ear_obs_manager_n_held(s_obs_mgr),
             [EAR_RUNTIME_om_start_retry] = od.start_retry,
             [EAR_RUNTIME_om_watchdog_end] = od.detached_watchdog_end,
             [EAR_RUNTIME_om_evq_dropped] = od.evq_dropped,
@@ -782,6 +762,8 @@ static esp_err_t observation_publish_result(
     const dbmap_l2_interval_t *dynamics,
     const char *origin,
     const ear_cls_assessment_wire_t *assessment,
+    const ear_obs_promote_snapshot_t *admission,
+    const ear_obs_binding_view_t *evidence_binding,
     sp_mqtt_publish_result_t *result
 )
 {
@@ -861,6 +843,9 @@ static esp_err_t observation_publish_result(
         .hub_id = cfg->identity.hub_id,
         .sequence_number = sequence,
         .event_time_utc = event_time,
+        .event_anchor_mono_us = interval_start_monotonic_us,
+        .admission = admission,
+        .evidence_binding = evidence_binding,
         .capture_timestamp_monotonic_us = capture_timestamp_monotonic_us,
         .timing_quality = timing_quality,
         .has_clock_offset_ms = false,
@@ -880,6 +865,18 @@ static esp_err_t observation_publish_result(
                                                                   : NULL,
     };
 
+    char generated_time[40];
+    if ((admission != NULL || evidence_binding != NULL)
+        && strcmp(timing_quality, "synchronized") == 0) {
+        struct timeval wall;
+        struct tm utc;
+        if (gettimeofday(&wall, NULL) == 0 && gmtime_r(&wall.tv_sec, &utc) != NULL
+            && strftime(generated_time, sizeof(generated_time), "%Y-%m-%dT%H:%M:%S", &utc) > 0) {
+            snprintf(generated_time + 19, sizeof(generated_time) - 19, ".%03luZ",
+                     (unsigned long)(wall.tv_usec / 1000));
+            fields.report_generated_time_utc = generated_time;
+        }
+    }
     const int64_t t_pub0 = esp_timer_get_time();
     char *json = dbmap_observation_build_json(&fields);
     if (json == NULL) {
@@ -887,6 +884,17 @@ static esp_err_t observation_publish_result(
         return ESP_FAIL;
     }
 
+    /* Match mqtt/mosquitto.conf max_packet_size, allowing for topic and QoS framing. */
+    const size_t max_packet = 16384u;
+    while (admission != NULL && strlen(json) + strlen(cfg->topics.observation) + 16u > max_packet
+           && fields.omit_tail_levels < admission->history.count) {
+        free(json);
+        fields.omit_tail_levels++;
+        json = dbmap_observation_build_json(&fields);
+        if (json == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
+    }
     esp_err_t pub_err = sp_mqtt_publish_json_result(cfg->topics.observation, json, 1, result);
     {
         const uint32_t dt = (uint32_t)(esp_timer_get_time() - t_pub0);
@@ -942,7 +950,7 @@ esp_err_t dbmap_ear_observation_publish_ex(
         cfg, observation_id, has_signal_level_dbfs, signal_level_dbfs,
         interval_duration_ms, episode_duration_ms, capture_timestamp_monotonic_us,
         interval_start_monotonic_us, emission_kind, termination_reason, measurements,
-        signature, dynamics, origin, assessment, NULL
+        signature, dynamics, origin, assessment, NULL, NULL, NULL
     );
 }
 
@@ -1503,78 +1511,13 @@ static bool mgr_publish_start(
 #endif
     const ear_cls_assessment_wire_t *assess =
         (binding->assessment.present) ? &binding->assessment : NULL;
-#if CONFIG_DBMAP_EAR_OBS_SERIAL_DIAG
-    {
-        /*
-         * start_anchor emit: START report construction inputs. now_mono_us is
-         * the OM-selected START mono from handle_enter (typically
-         * last_evidence_mono_us), not esp_timer at publish. Correlate with
-         * "start_anchor enter" via cand= / obs=.
-         */
-        const char *lvl_src = "snap_ema";
-#if CONFIG_DBMAP_EAR_OBS_L0
-        if (meas.l0.has_rms_stats) {
-            lvl_src = "l0_mean";
-        }
-#endif
-#if CONFIG_DBMAP_EAR_OBS_RMS_ACTIVITY
-        const dbmap_activity_state_t act_st =
-            dbmap_activity_detector_state(&s_detector);
-        const char *act_name = "unknown";
-        switch (act_st) {
-        case DBMAP_ACTIVITY_IDLE:
-            act_name = "IDLE";
-            break;
-        case DBMAP_ACTIVITY_PENDING_ENTER:
-            act_name = "PENDING_ENTER";
-            break;
-        case DBMAP_ACTIVITY_ACTIVE:
-            act_name = "ACTIVE";
-            break;
-        case DBMAP_ACTIVITY_PENDING_EXIT:
-            act_name = "PENDING_EXIT";
-            break;
-        default:
-            break;
-        }
-        const int64_t act_last_emit_us = s_detector.last_emit_us;
-#else
-        const char *act_name = "n/a";
-        const int64_t act_last_emit_us = 0;
-#endif
-        ESP_LOGI(
-            TAG,
-            "start_anchor emit cand=%llu obs=%s "
-            "clock_now_us=%lld selected_start_mono_us=%lld "
-            "binding_start_mono_us=%lld iv_start_mono_us=%lld "
-            "snap_promote_mono_us=%lld last_evidence_mono_us=%lld "
-            "last_window_seq=%lu ema_rms_dbfs=%.2f "
-            "selected_level_dbfs=%.2f lvl_src=%s "
-            "act_state=%s act_last_emit_us=%lld",
-            (unsigned long long)binding->candidate_id,
-            binding->observation_id,
-            (long long)esp_timer_get_time(),
-            (long long)capture_us,
-            (long long)binding->start_mono_us,
-            (long long)iv_start,
-            (long long)snap->promote_mono_us,
-            (long long)snap->last_evidence_mono_us,
-            (unsigned long)snap->last_window_seq,
-            (double)snap->ema_rms_dbfs,
-            lvl,
-            lvl_src,
-            act_name,
-            (long long)act_last_emit_us
-        );
-    }
-#endif
     esp_err_t err = observation_publish_result(
         s_cfg,
         binding->observation_id,
         has_lvl,
         lvl,
-        interval_ms > 0.0 ? interval_ms : (double)CONFIG_DBMAP_EAR_OBS_INTERVAL_MS,
-        interval_ms > 0.0 ? interval_ms : (double)CONFIG_DBMAP_EAR_OBS_INTERVAL_MS,
+        interval_ms,
+        0.0,
         capture_us,
         iv_start,
         "start",
@@ -1584,6 +1527,8 @@ static bool mgr_publish_start(
         meas.have_l2 ? &meas.l2 : NULL,
         NULL,
         assess,
+        snap,
+        NULL,
         result
     );
 #if CONFIG_DBMAP_EAR_OBS_SERIAL_DIAG
@@ -1691,6 +1636,8 @@ static bool mgr_publish_periodic(
         dyn_ptr,
         NULL,
         assess,
+        NULL,
+        binding,
         result
     );
 #if CONFIG_DBMAP_EAR_OBS_SERIAL_DIAG
@@ -1791,6 +1738,8 @@ static bool mgr_publish_end(
         dyn_ptr,
         NULL,
         assess,
+        NULL,
+        binding,
         result
     );
 #if CONFIG_DBMAP_EAR_OBS_SERIAL_DIAG
@@ -1975,7 +1924,7 @@ static void handle_emission(const dbmap_activity_emission_t *emission)
         if (emission->kind == DBMAP_ACTIVITY_EMIT_PERIODIC) {
             /* Preserve RMS interval cadence + L0 window association via hint. */
             ear_obs_manager_on_activity_periodic_hint(
-                &s_obs_mgr,
+                s_obs_mgr,
                 emission->interval_start_mono_us,
                 emission->interval_end_mono_us,
                 true,
@@ -1988,7 +1937,7 @@ static void handle_emission(const dbmap_activity_emission_t *emission)
                     ? EAR_OBS_ACT_END_INVALID_HOLD
                     : EAR_OBS_ACT_END_AMBIENT;
             ear_obs_manager_on_activity_end_hint(
-                &s_obs_mgr,
+                s_obs_mgr,
                 end_kind,
                 emission->interval_start_mono_us,
                 emission->interval_end_mono_us,
@@ -2515,6 +2464,30 @@ static void activity_serial_diag(const sp_mic_levels_t *levels, bool levels_ok)
                     : 0ul,
                 s_stack_hwm_have_post_diag ? 1 : 0
             );
+            {
+                dbmap_observation_json_alloc_t js;
+                dbmap_observation_json_alloc_last(&js);
+                ESP_LOGI(
+                    TAG,
+                    "res_probe snap_bytes=%lu stack_hwm_min=%lu phase=%s emit=%s "
+                    "json_bytes=%lu json_ext=%u json_fallback=%u json_psram_fail=%lu "
+                    "json_internal_free=%lu..%lu json_spiram_free=%lu..%lu",
+                    (unsigned long)sizeof(ear_obs_promote_snapshot_t),
+                    s_stack_hwm_min_init
+                        ? (unsigned long)s_stack_hwm_bytes_min
+                        : 0ul,
+                    s_stack_hwm_min_phase,
+                    s_stack_hwm_min_kind,
+                    (unsigned long)js.bytes,
+                    (unsigned)js.external,
+                    (unsigned)js.fallback,
+                    (unsigned long)js.psram_alloc_fail,
+                    (unsigned long)js.internal_free_before,
+                    (unsigned long)js.internal_free_after,
+                    (unsigned long)js.spiram_free_before,
+                    (unsigned long)js.spiram_free_after
+                );
+            }
         }
 #endif
     }
@@ -2737,7 +2710,11 @@ static void activity_cycle_after_poll(ear_sig_product_section_args_t *args)
 static void activity_task(void *arg)
 {
     (void)arg;
-    ESP_LOGI(TAG, "RMS activity task started");
+    ESP_LOGI(
+        TAG,
+        "RMS activity task started admission_snapshot_bytes=%lu",
+        (unsigned long)sizeof(ear_obs_promote_snapshot_t)
+    );
 #if CONFIG_DBMAP_EAR_OBS_DECISION_DIAG
     ESP_LOGI("ear_dec", "USB decision diagnostics enabled (AS001, AS002, CE, policy)");
 #endif
@@ -2831,7 +2808,7 @@ static void activity_task(void *arg)
                 );
 #endif
                 ear_obs_manager_diag_t d;
-                ear_obs_manager_get_diag(&s_obs_mgr, &d);
+                ear_obs_manager_get_diag(s_obs_mgr, &d);
                 ear_promotion_policy_diag_t pd;
                 ear_promotion_policy_get_diag(&s_promo_pol, &pd);
                 ESP_LOGI(
@@ -2842,9 +2819,9 @@ static void activity_task(void *arg)
                     "promo_cid=%llu decision=%u reason_profile=%u dist=%.3f "
                     "hold_irr=%lu hold_nocls=%lu",
                     (unsigned long)ad.sig_published,
-                    (unsigned)ear_obs_manager_n_open(&s_obs_mgr),
-                    (unsigned)ear_obs_manager_n_pending(&s_obs_mgr),
-                    (unsigned)ear_obs_manager_n_held(&s_obs_mgr),
+                    (unsigned)ear_obs_manager_n_open(s_obs_mgr),
+                    (unsigned)ear_obs_manager_n_pending(s_obs_mgr),
+                    (unsigned)ear_obs_manager_n_held(s_obs_mgr),
                     (unsigned long)d.reserve_ok,
                     (unsigned long)d.reserve_full,
                     (unsigned long)d.promote_commit_bound,
@@ -3140,7 +3117,7 @@ static void ota_close_locked(void *ctx)
 #if defined(CONFIG_DBMAP_EAR_AUDIO_ENGINE) && CONFIG_DBMAP_EAR_AUDIO_ENGINE
     /* Registry slot END snapshots are handled above; product bindings next. */
     ear_obs_ota_release_product_bindings(
-        s_obs_mgr_ready ? &s_obs_mgr : NULL,
+        s_obs_mgr_ready ? s_obs_mgr : NULL,
 #if defined(CONFIG_DBMAP_EAR_OBS_CRITICAL_PATH) && CONFIG_DBMAP_EAR_OBS_CRITICAL_PATH
         s_critical_ready ? &s_critical : NULL,
 #else
@@ -3268,6 +3245,17 @@ esp_err_t dbmap_ear_observation_start(const sp_effective_t *cfg)
         return ESP_OK;
     }
 
+#if defined(CONFIG_DBMAP_EAR_AUDIO_ENGINE) && CONFIG_DBMAP_EAR_AUDIO_ENGINE && CONFIG_SPIRAM
+    /* Boot-lifetime state accessed in task context, with no DMA consumers. */
+    if (s_obs_mgr == NULL) {
+        s_obs_mgr = heap_caps_calloc(1, sizeof(*s_obs_mgr), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (s_obs_mgr == NULL) {
+            ESP_LOGE(TAG, "Observation Manager PSRAM allocation failed");
+            return ESP_ERR_NO_MEM;
+        }
+    }
+#endif
+
     uint32_t block_size = (uint32_t)CONFIG_DBMAP_EAR_OBS_SEQ_BLOCK_SIZE;
     uint32_t durable_limit = 0;
     esp_err_t err = seq_limit_load(&durable_limit, block_size);
@@ -3316,7 +3304,7 @@ esp_err_t dbmap_ear_observation_start(const sp_effective_t *cfg)
         }
         ae_engine_t *ae = ae_device_engine();
         memset(&s_sig_product, 0, sizeof(s_sig_product));
-        s_sig_product.om = &s_obs_mgr;
+        s_sig_product.om = s_obs_mgr;
         s_sig_product.policy = &s_promo_pol;
         s_sig_product.ce = &s_ce;
         s_sig_product.ready = false;
@@ -3489,10 +3477,10 @@ esp_err_t dbmap_ear_observation_start(const sp_effective_t *cfg)
 #else
         mcfg.detached_end_timeout_ms = EAR_OBS_DETACHED_END_TIMEOUT_MS_DEFAULT;
 #endif
-        ear_obs_manager_init(&s_obs_mgr, &mcfg);
-        ear_promotion_policy_init(&s_promo_pol, &s_ce, &s_obs_mgr);
+        ear_obs_manager_init(s_obs_mgr, &mcfg);
+        ear_promotion_policy_init(&s_promo_pol, &s_ce, s_obs_mgr);
         ear_promotion_policy_use_sig_engine_as002(&s_promo_pol, true);
-        ce_set_promotion_cb(&s_ce, ear_obs_manager_on_promotion, &s_obs_mgr);
+        ce_set_promotion_cb(&s_ce, ear_obs_manager_on_promotion, s_obs_mgr);
         s_obs_mgr_ready = true;
         s_sig_product.ready = true;
         ESP_LOGI(

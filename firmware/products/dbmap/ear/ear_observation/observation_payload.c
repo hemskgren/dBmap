@@ -1,9 +1,89 @@
 #include "dbmap_observation_payload.h"
 
+#include <inttypes.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "cJSON.h"
+
+#if defined(ESP_PLATFORM)
+#include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
+#include "sdkconfig.h"
+#endif
+
+static dbmap_observation_json_alloc_t s_json_alloc;
+
+void dbmap_observation_json_alloc_last(dbmap_observation_json_alloc_t *out)
+{
+    if (out != NULL) {
+        *out = s_json_alloc;
+    }
+}
+
+static void json_heap_sample(uint32_t *internal_free, uint32_t *spiram_free)
+{
+#if defined(ESP_PLATFORM)
+    *internal_free = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    *spiram_free = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+#else
+    *internal_free = 0u;
+    *spiram_free = 0u;
+#endif
+}
+
+/**
+ * Serialized body only. On device, print into a PSRAM buffer sized for the
+ * body. If that allocation or the bounded print fails, use cJSON's printer
+ * once. Host builds always use cJSON's printer so installed allocator hooks
+ * still own the buffer. A successful print is not copied again.
+ */
+static char *print_observation_json(cJSON *root)
+{
+    json_heap_sample(
+        &s_json_alloc.internal_free_before,
+        &s_json_alloc.spiram_free_before
+    );
+    s_json_alloc.external = 0u;
+    s_json_alloc.fallback = 0u;
+    s_json_alloc.bytes = 0u;
+
+#if defined(ESP_PLATFORM) && defined(CONFIG_SPIRAM)
+    static const int k_sizes[] = {4096, 8192, 16384};
+    for (size_t i = 0u; i < sizeof(k_sizes) / sizeof(k_sizes[0]); i++) {
+        char *buf = heap_caps_malloc(
+            (size_t)k_sizes[i],
+            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
+        );
+        if (buf == NULL) {
+            s_json_alloc.psram_alloc_fail++;
+            break;
+        }
+        if (cJSON_PrintPreallocated(root, buf, k_sizes[i], false)) {
+            s_json_alloc.bytes = (uint32_t)strlen(buf);
+            s_json_alloc.external = esp_ptr_external_ram(buf) ? 1u : 0u;
+            json_heap_sample(
+                &s_json_alloc.internal_free_after,
+                &s_json_alloc.spiram_free_after
+            );
+            return buf;
+        }
+        free(buf);
+    }
+    s_json_alloc.fallback = 1u;
+#endif
+
+    char *fallback = cJSON_PrintUnformatted(root);
+    if (fallback != NULL) {
+        s_json_alloc.bytes = (uint32_t)strlen(fallback);
+    }
+    json_heap_sample(
+        &s_json_alloc.internal_free_after,
+        &s_json_alloc.spiram_free_after
+    );
+    return fallback;
+}
 
 static bool timing_quality_ok(const char *q)
 {
@@ -305,6 +385,145 @@ static cJSON *build_measurements_object(const dbmap_l0_interval_t *iv)
     return m;
 }
 
+static const char *evidence_producer(uint16_t profile)
+{
+    return profile == AS_PROFILE_ID_AS001 ? "AS-001" : "AS-002";
+}
+
+static const char *window_quality(uint8_t quality)
+{
+    return quality == AE_QUALITY_DEGRADED ? "degraded" : "ok";
+}
+
+static double evidence_offset_ms(int64_t at_us, int64_t anchor_us)
+{
+    return (double)(at_us / 1000 - anchor_us / 1000);
+}
+
+static void add_window(cJSON *object, const ce_level_sample_t *sample, int64_t anchor_us)
+{
+    const int64_t start_us = sample->end_us - (int64_t)sample->duration_ms * 1000;
+    cJSON_AddNumberToObject(object, "from_ms", evidence_offset_ms(start_us, anchor_us));
+    cJSON_AddNumberToObject(object, "duration_ms", sample->duration_ms);
+    cJSON_AddStringToObject(object, "quality", window_quality(sample->quality));
+}
+
+static bool add_admission(cJSON *evidence, const dbmap_observation_fields_t *fields)
+{
+    const ear_obs_promote_snapshot_t *snap = fields->admission;
+    const int64_t anchor = fields->event_anchor_mono_us;
+    const ce_level_history_t *history = &snap->history;
+    cJSON *admission = cJSON_AddObjectToObject(evidence, "admission");
+    if (admission == NULL) {
+        return false;
+    }
+    char candidate_id[24];
+    snprintf(candidate_id, sizeof(candidate_id), "%" PRIu64, snap->candidate_id);
+    cJSON_AddStringToObject(admission, "candidate_id", candidate_id);
+    cJSON_AddNumberToObject(admission, "created_ms", evidence_offset_ms(snap->created_mono_us, anchor));
+    cJSON_AddNumberToObject(admission, "promoted_ms", evidence_offset_ms(snap->decision_mono_us, anchor));
+    cJSON_AddNumberToObject(admission, "first_evidence_start_ms", evidence_offset_ms(history->first_start_us, anchor));
+    cJSON_AddNumberToObject(admission, "last_evidence_end_ms", evidence_offset_ms(snap->qualifier.end_us, anchor));
+    cJSON_AddNumberToObject(admission, "evidence_count", snap->evidence_count);
+    cJSON_AddNumberToObject(admission, "gap_events", snap->gap_events);
+    cJSON_AddNumberToObject(admission, "invalid_levels", history->invalid_levels);
+    cJSON_AddNumberToObject(admission, "retention_omitted", history->omitted);
+    const uint8_t omitted = fields->omit_tail_levels < history->count
+                                ? fields->omit_tail_levels : history->count;
+    cJSON_AddNumberToObject(admission, "payload_omitted", omitted);
+    cJSON *qualifier = cJSON_AddObjectToObject(admission, "qualifier");
+    cJSON *levels = cJSON_AddArrayToObject(admission, "levels");
+    if (qualifier == NULL || levels == NULL) {
+        return false;
+    }
+    cJSON_AddStringToObject(qualifier, "producer", evidence_producer(snap->relevance_profile_id));
+    cJSON_AddNumberToObject(qualifier, "window_seq", snap->last_window_seq);
+    add_window(qualifier, &snap->qualifier, anchor);
+    if (snap->relevance_profile_id == AS_PROFILE_ID_AS001) {
+        cJSON_AddNumberToObject(qualifier, "distance", snap->relevance_match_distance);
+    } else if (snap->qualifier_streak > 0) {
+        cJSON_AddNumberToObject(qualifier, "streak_windows", snap->qualifier_streak);
+    }
+    for (uint8_t i = 0u; i < history->count; i++) {
+        /* Trim oldest tail detail first, preserving the first sample if possible. */
+        if (omitted == history->count || (i > 0u && i <= omitted)) {
+            continue;
+        }
+        cJSON *sample = cJSON_CreateObject();
+        if (sample == NULL) {
+            return false;
+        }
+        cJSON_AddItemToArray(levels, sample);
+        add_window(sample, &history->levels[i], anchor);
+        cJSON_AddNumberToObject(sample, "rms_dbfs", history->levels[i].rms_dbfs);
+    }
+    return true;
+}
+
+static bool add_coverage(cJSON *evidence, const dbmap_observation_fields_t *fields)
+{
+    const ear_obs_binding_view_t *binding = fields->evidence_binding;
+    const ce_evidence_summary_t *summary = &binding->coverage;
+    const bool final = strcmp(fields->emission_kind, "end") == 0;
+    const ce_evidence_result_t *result = final ? &summary->representative : &summary->latest;
+    const bool usable = result->outcome != CE_SUPPORT_UNAVAILABLE
+                        && (final || binding->coverage_fresh);
+    const uint32_t eligible = final ? summary->eligible : (usable ? 1u : 0u);
+    const uint32_t supporting = final ? summary->supporting
+        : (usable && result->outcome == CE_SUPPORT_POSITIVE ? 1u : 0u);
+    const bool leaf = fields->assessment != NULL && fields->assessment->n_nodes > 1u;
+    const char *status = eligible == 0u ? "unavailable"
+                         : supporting == 0u ? "non_supporting"
+                         : leaf ? "supported" : "insufficient";
+    cJSON *coverage = cJSON_AddArrayToObject(evidence, "coverage");
+    cJSON *entry = cJSON_CreateObject();
+    if (coverage == NULL || entry == NULL) {
+        cJSON_Delete(entry);
+        return false;
+    }
+    cJSON_AddItemToArray(coverage, entry);
+    cJSON_AddStringToObject(entry, "producer", evidence_producer(binding->evidence_profile));
+    cJSON_AddStringToObject(entry, "scope", final ? "observation" : "current");
+    cJSON_AddStringToObject(entry, "association", "candidate_owned");
+    cJSON_AddStringToObject(entry, "status", status);
+    cJSON_AddNumberToObject(entry, "eligible_windows", eligible);
+    cJSON_AddNumberToObject(entry, "supporting_windows", supporting);
+    if (eligible > 0u) {
+        const int64_t start = final ? summary->first_eligible_start_us
+                                    : result->end_us - (int64_t)result->duration_ms * 1000;
+        const int64_t end = final ? summary->last_eligible_end_us : result->end_us;
+        cJSON_AddNumberToObject(entry, "first_input_offset_ms", evidence_offset_ms(start, fields->event_anchor_mono_us));
+        cJSON_AddNumberToObject(entry, "last_input_offset_ms", evidence_offset_ms(end, fields->event_anchor_mono_us));
+    }
+    if (eligible == 0u) {
+        const char *reason = "missing";
+        if (!final && result->outcome != CE_SUPPORT_UNAVAILABLE) {
+            reason = "stale";
+        } else if (!final && result->quality == AE_QUALITY_INVALID) {
+            reason = "invalid";
+        }
+        cJSON_AddStringToObject(entry, "unavailable_reason", reason);
+    }
+    if (result->seq != 0u && result->outcome != CE_SUPPORT_UNAVAILABLE) {
+        cJSON *ref = cJSON_AddObjectToObject(entry, "representative");
+        if (ref == NULL) {
+            return false;
+        }
+        char id[16];
+        snprintf(id, sizeof(id), "%" PRIu32, result->seq);
+        const int64_t start = result->end_us - (int64_t)result->duration_ms * 1000;
+        cJSON_AddStringToObject(ref, "result_id", id);
+        cJSON_AddNumberToObject(ref, "input_start_offset_ms", evidence_offset_ms(start, fields->event_anchor_mono_us));
+        cJSON_AddNumberToObject(ref, "input_end_offset_ms", evidence_offset_ms(result->end_us, fields->event_anchor_mono_us));
+        if (result->available_us >= result->end_us && result->available_us > 0) {
+            cJSON_AddNumberToObject(ref, "available_offset_ms", evidence_offset_ms(result->available_us, fields->event_anchor_mono_us));
+        }
+        cJSON_AddStringToObject(ref, "validity",
+            result->quality == AE_QUALITY_DEGRADED ? "degraded" : "usable");
+    }
+    return true;
+}
+
 char *dbmap_observation_build_json(const dbmap_observation_fields_t *fields)
 {
     if (fields == NULL || fields->observation_id == NULL || fields->node_id == NULL ||
@@ -363,6 +582,9 @@ char *dbmap_observation_build_json(const dbmap_observation_fields_t *fields)
         return NULL;
     }
     cJSON_AddStringToObject(context, "event_time_utc", fields->event_time_utc);
+    if (fields->report_generated_time_utc != NULL) {
+        cJSON_AddStringToObject(context, "report_generated_time_utc", fields->report_generated_time_utc);
+    }
     cJSON_AddNumberToObject(
         context,
         "capture_timestamp_monotonic_us",
@@ -462,6 +684,19 @@ char *dbmap_observation_build_json(const dbmap_observation_fields_t *fields)
         cJSON_AddItemToObject(acoustic, "assessment", assessment);
     }
     cJSON_AddItemToObject(root, "acoustic", acoustic);
+    const bool admission = fields->admission != NULL && fields->admission->qualifier.duration_ms > 0u;
+    const bool coverage = fields->evidence_binding != NULL && fields->evidence_binding->evidence_profile != 0u;
+    if (admission || coverage) {
+        cJSON *evidence = cJSON_AddObjectToObject(acoustic, "evidence");
+        if (evidence == NULL
+            || cJSON_AddStringToObject(evidence, "schema", "ear_ev_v2") == NULL
+            || cJSON_AddNumberToObject(evidence, "version", 2) == NULL
+            || (admission && !add_admission(evidence, fields))
+            || (coverage && !add_coverage(evidence, fields))) {
+            cJSON_Delete(root);
+            return NULL;
+        }
+    }
 
     cJSON *spatial = cJSON_CreateObject();
     if (spatial == NULL) {
@@ -472,7 +707,7 @@ char *dbmap_observation_build_json(const dbmap_observation_fields_t *fields)
     cJSON_AddNullToObject(spatial, "position");
     cJSON_AddItemToObject(root, "spatial", spatial);
 
-    char *out = cJSON_PrintUnformatted(root);
+    char *out = print_observation_json(root);
     cJSON_Delete(root);
     return out;
 }

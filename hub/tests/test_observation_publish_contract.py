@@ -45,7 +45,6 @@ _KINDS = {
 _PATHS = {
     1: ["AIRCRAFT"],
     2: ["ALARM"],
-    3: ["AIRCRAFT", "Helicopter"],
     4: ["ALARM", "SE_PUBLIC_ALERT"],
 }
 # Callback durations for the exporter's fixed Critical timeline:
@@ -324,18 +323,27 @@ def assert_wire_contract(docs: list[dict]) -> None:
     found = _by_sequence(docs)
     assert all(doc["protocol_version"] == 1 for doc in docs)
     assert all(doc["message_type"] == "observation" for doc in docs)
-    for seq in (1, 2, 3, 4):
+    for seq, expected_path in _PATHS.items():
         doc = _at(found, seq)
         assert "origin" not in doc["context"]
-        assert _path_ids(doc) == _PATHS[seq]
+        assert _path_ids(doc) == expected_path
         assessment = doc["acoustic"]["assessment"]
         assert assessment["schema"] == "ear_hyp_v2"
         assert assessment["version"] == 1
         confidences = _confidences(doc)
         assert confidences
         assert all(0.0 < value <= 1.0 for value in confidences)
-    aircraft = _confidences(_at(found, 3))
-    assert aircraft[0] + 1e-6 >= aircraft[1]
+    stale = _at(found, 3)
+    assert "assessment" not in stale["acoustic"]
+    assert stale["acoustic"]["evidence"]["coverage"][0]["status"] == "unavailable"
+    for seq in (1, 2):
+        start = _at(found, seq)
+        assert start["context"]["interval_duration_ms"] == 0
+        assert start["context"]["episode_duration_ms"] == 0
+        evidence = start["acoustic"]["evidence"]
+        assert evidence["schema"] == "ear_ev_v2"
+        assert evidence["admission"]["levels"]
+        assert evidence["admission"]["qualifier"]["window_seq"] > 0
     assert "ALARM" not in _path_ids(_at(found, 1))
     assert "ALARM" not in _path_ids(_at(found, 3))
     assert "AIRCRAFT" not in _path_ids(_at(found, 2))
@@ -385,7 +393,10 @@ def assert_stored_contract(
         )
         assert row["context"]["episode_duration_ms"] == doc["context"]["episode_duration_ms"]
         assert row["context"]["termination_reason"] == doc["context"].get("termination_reason")
-        assert row["acoustic"]["evidence"] is None
+        expected_evidence = ObservationBody.model_validate(doc).acoustic.evidence
+        assert row["acoustic"]["evidence"] == (
+            expected_evidence.model_dump(by_alias=True, mode="json") if expected_evidence else None
+        )
         assert row["acoustic"]["debug"] is None
         assert row["acoustic"]["classification"] is None
         assert row["acoustic"]["measurements"] == doc["acoustic"]["measurements"]
@@ -401,6 +412,9 @@ def assert_stored_contract(
             assert _path_ids(row) == _PATHS[seq]
             for got, expect in zip(_confidences(row), _confidences(doc), strict=True):
                 assert got == pytest.approx(expect)
+        elif seq == 3:
+            assert row["context"]["origin"] is None
+            assert row["acoustic"]["assessment"] is None
         else:
             assert row["context"]["origin"] == "critical_path"
             assert row["acoustic"]["assessment"] is None
@@ -435,6 +449,9 @@ def assert_readback_contract(
             assert item.context.origin is None, "list readback lost normal origin"
             assert item.acoustic.assessment is not None, "list readback lost assessment"
             assert [node.id for node in item.acoustic.assessment.path] == _PATHS[seq]
+        elif seq == 3:
+            assert item.context.origin is None
+            assert item.acoustic.assessment is None
         else:
             assert item.context.origin == "critical_path", "list readback lost critical origin"
             assert item.acoustic.assessment is None
@@ -618,9 +635,9 @@ def test_assessment_swap_fails_contract() -> None:
 def test_lost_assessment_depth_fails_contract() -> None:
     _topic, loaded = _load_corpus()
     docs = [copy.deepcopy(doc) for _raw, doc in loaded]
-    periodic = _at(_by_sequence(docs), 3)
+    periodic = _at(_by_sequence(docs), 4)
     periodic["acoustic"]["assessment"]["path"] = periodic["acoustic"]["assessment"]["path"][:1]
-    with pytest.raises(AssertionError, match="Helicopter"):
+    with pytest.raises(AssertionError, match="SE_PUBLIC_ALERT"):
         assert_wire_contract(docs)
 
 
@@ -865,7 +882,7 @@ def test_readback_confidence_change_fails_contract() -> None:
     def change_confidence(payload: dict) -> None:
         payload["acoustic"]["assessment"]["path"][0]["confidence"] = 0.1
 
-    items = _replace_listed(items, 3, change_confidence)
+    items = _replace_listed(items, 4, change_confidence)
     with pytest.raises(AssertionError, match="confidence must match the wire"):
         assert_readback_contract(docs, items, node_id)
 
@@ -988,3 +1005,24 @@ def test_stored_assessment_loss_fails_contract() -> None:
     stored[1]["acoustic"]["assessment"] = None
     with pytest.raises(AssertionError, match="assessment must be stored"):
         assert_stored_contract(docs, stored, stored[1]["identity"]["node_id"])
+
+
+def test_mixed_version_evidence_and_multi_producer_coverage() -> None:
+    topic, loaded = _load_corpus()
+    base = _fresh_sequence_copy(loaded[2][1], 120)
+    legacy = copy.deepcopy(base)
+    legacy["acoustic"]["evidence"] = {"schema": "ear_ev_v1", "contrast_to_background_db": 4.0}
+    _publish(topic, _dumps(legacy))
+    entries = base["acoustic"]["evidence"]["coverage"]
+    entries.append({**entries[0], "producer": "synthetic-second-producer"})
+    base["identity"]["sequence_number"] = 121
+    _publish(topic, _dumps(base))
+    stored = _stored_by_sequence()
+    assert stored[120]["acoustic"]["evidence"]["schema"] == "ear_ev_v1"
+    assert len(stored[121]["acoustic"]["evidence"]["coverage"]) == 2
+
+    rejected = copy.deepcopy(base)
+    rejected["identity"]["sequence_number"] = 122
+    rejected["acoustic"]["evidence"]["coverage"].append(entries[0])
+    _publish(topic, _dumps(rejected))
+    assert 122 not in _stored_by_sequence()

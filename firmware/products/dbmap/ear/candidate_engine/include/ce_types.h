@@ -23,6 +23,51 @@ typedef enum {
     AE_CAND_EXPIRED = 5,
 } ae_cand_state_t;
 
+#define CE_LEVEL_HISTORY_CAP 9u
+
+typedef struct {
+    int64_t end_us;
+    float rms_dbfs;
+    uint16_t duration_ms;
+    uint8_t quality;
+} ce_level_sample_t;
+
+typedef struct {
+    int64_t first_start_us;
+    ce_level_sample_t levels[CE_LEVEL_HISTORY_CAP];
+    uint32_t invalid_levels;
+    uint32_t omitted;
+    uint8_t count;
+} ce_level_history_t;
+
+typedef enum {
+    CE_SUPPORT_UNAVAILABLE = 0,
+    CE_SUPPORT_NEGATIVE,
+    CE_SUPPORT_POSITIVE,
+} ce_support_t;
+
+typedef struct {
+    int64_t end_us;
+    int64_t available_us;
+    uint32_t seq;
+    uint32_t duration_ms;
+    float score;
+    float leaf_score;
+    uint8_t quality;
+    ce_support_t outcome;
+} ce_evidence_result_t;
+
+typedef struct {
+    ce_evidence_result_t latest;
+    ce_evidence_result_t representative;
+    int64_t first_eligible_start_us;
+    int64_t last_eligible_end_us;
+    uint32_t eligible;
+    uint32_t supporting;
+    uint32_t run;
+    uint32_t longest_run;
+} ce_evidence_summary_t;
+
 typedef struct {
     uint64_t candidate_id;
     ae_cand_state_t state;
@@ -76,6 +121,11 @@ typedef struct {
      * window_end_mono_us remains the evidence clock.
      */
     uint16_t gap_events;
+    ce_level_history_t level_history;
+    ce_level_sample_t last_window;
+    ce_evidence_summary_t aircraft_evidence;
+    ce_evidence_summary_t siren_evidence;
+    uint32_t siren_producer_streak;
 } ae_candidate_t;
 
 /**

@@ -73,9 +73,11 @@
 #include "sp_episode_registry.h"
 
 #ifdef DBMAP_OBS_PUBLISH_CONTRACT_EXPORT
+#include "cJSON.h"
 #include "dbmap_observation_payload.h"
 #include "sp_types.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #endif
 
@@ -1773,8 +1775,8 @@ static void test_p4_as001_as002_production_coexist(void)
         P4_REQUIRE(p4_path_is(&as002_stored, "ALARM/SE_PUBLIC_ALERT"));
     }
 
-    ear_obs_manager_on_activity_periodic_hint(&f.om, 5000000, 10000000, true, -31.0f);
-    P4_REQUIRE(p4_emit_path_is(as001_obs, false, "AIRCRAFT/Helicopter"));
+    ear_obs_manager_on_activity_periodic_hint(&f.om, 5000000, sig.window_end_mono_us, true, -31.0f);
+    P4_REQUIRE(p4_emit_path_is(as001_obs, false, ""));
     P4_REQUIRE(p4_emit_path_is(as002_obs, false, "ALARM/SE_PUBLIC_ALERT"));
     P4_REQUIRE(g_norm.periodics == 2u);
     P4_REQUIRE(g_norm.ends == 0u);
@@ -1985,6 +1987,9 @@ typedef struct {
     double level_dbfs;
     bool has_assessment;
     ear_cls_assessment_wire_t assessment;
+    bool has_admission;
+    ear_obs_promote_snapshot_t admission;
+    ear_obs_binding_view_t evidence_binding;
 } contract_rec_t;
 
 static bool g_contract_capture;
@@ -2042,7 +2047,10 @@ static void contract_note_normal(
     if (capture_mono_us > binding->start_mono_us) {
         rec.episode_ms = (double)(capture_mono_us - binding->start_mono_us) / 1000.0;
     }
+    rec.evidence_binding = *binding;
     if (snap != NULL) {
+        rec.has_admission = true;
+        rec.admission = *snap;
         rec.has_level = true;
         level = (double)snap->ema_rms_dbfs;
     } else {
@@ -2206,6 +2214,38 @@ static void fill_scene_l2(dbmap_l2_interval_t *iv)
     iv->dominant_delta_stdev_hz = 0.5f;
 }
 
+/* Count allocator requests, excluding this host probe's allocation headers. */
+typedef union {
+    max_align_t alignment;
+    size_t bytes;
+} contract_alloc_header_t;
+
+static size_t g_contract_json_live;
+static size_t g_contract_json_peak;
+
+static void *contract_json_allocate(size_t size)
+{
+    contract_alloc_header_t *header = malloc(sizeof(*header) + size);
+    if (header == NULL) {
+        return NULL;
+    }
+    header->bytes = size;
+    g_contract_json_live += size;
+    if (g_contract_json_live > g_contract_json_peak) {
+        g_contract_json_peak = g_contract_json_live;
+    }
+    return header + 1;
+}
+
+static void contract_json_free(void *allocation)
+{
+    if (allocation != NULL) {
+        contract_alloc_header_t *header = (contract_alloc_header_t *)allocation - 1;
+        g_contract_json_live -= header->bytes;
+        free(header);
+    }
+}
+
 static bool contract_write_reports(const char *dir, const char *node_id, const char *topic)
 {
     dbmap_l0_interval_t empty_l0;
@@ -2249,6 +2289,9 @@ static bool contract_write_reports(const char *dir, const char *node_id, const c
         fields.hub_id = "";
         fields.sequence_number = i + 1u;
         fields.event_time_utc = event_time;
+        fields.event_anchor_mono_us = rec->interval_start_us;
+        fields.admission = rec->has_admission ? &rec->admission : NULL;
+        fields.evidence_binding = !critical && !rec->has_admission ? &rec->evidence_binding : NULL;
         fields.capture_timestamp_monotonic_us = rec->capture_us;
         fields.timing_quality = "estimated";
         fields.timestamp_uncertainty_ms = 10.0;
@@ -2264,7 +2307,14 @@ static bool contract_write_reports(const char *dir, const char *node_id, const c
         fields.dynamics = scene ? &scene_l2 : NULL;
         fields.assessment =
             (!critical && rec->has_assessment) ? &rec->assessment : NULL;
+        cJSON_Hooks hooks = {
+            .malloc_fn = contract_json_allocate,
+            .free_fn = contract_json_free,
+        };
+        g_contract_json_peak = 0u;
+        cJSON_InitHooks(&hooks);
         json = dbmap_observation_build_json(&fields);
+        cJSON_InitHooks(NULL);
         if (json == NULL) {
             fprintf(
                 stderr,
@@ -2274,20 +2324,22 @@ static bool contract_write_reports(const char *dir, const char *node_id, const c
             );
             return false;
         }
+        printf("contract report %u: %zu JSON bytes, %zu peak host cJSON requested bytes\n",
+               i + 1u, strlen(json), g_contract_json_peak);
         snprintf(path, sizeof(path), "%s/report-%02u.json", dir, i + 1u);
         fp = fopen(path, "wb");
         if (fp == NULL) {
             fprintf(stderr, "contract export: cannot write %s\n", path);
-            free(json);
+            contract_json_free(json);
             return false;
         }
         if (fputs(json, fp) == EOF) {
             fclose(fp);
-            free(json);
+            contract_json_free(json);
             return false;
         }
         fclose(fp);
-        free(json);
+        contract_json_free(json);
     }
     return true;
 }
@@ -2415,7 +2467,7 @@ static int contract_export_main(const char *dir)
             goto export_cleanup;
         }
     }
-    ear_obs_manager_on_activity_periodic_hint(&f.om, 5000000, 10000000, true, -31.0f);
+    ear_obs_manager_on_activity_periodic_hint(&f.om, 5000000, sig.window_end_mono_us, true, -31.0f);
 
     sig = make_impulse_sig(12u);
     if (!ear_critical_force_start(&f.crit, &sig, crit_start_us)) {

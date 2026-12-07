@@ -135,6 +135,8 @@ class AssembledObservation:
     installation_latitude: float | None = None
     installation_longitude: float | None = None
     installation_orientation_deg: float | None = None
+    candidate_admission: dict[str, Any] | None = None
+    candidate_start_anchor: datetime | None = None
 
     @property
     def key(self) -> tuple[str, str]:
@@ -416,10 +418,20 @@ def assemble_observations(
         mono = None
         measurements = None
         signature = None
+        candidate_admission = None
+        candidate_start_anchor = None
         for report in reversed(report_list):
             fields = observation_fields(report)
             if signal is None:
                 signal = _finite_number(fields.get("signal_level_dbfs"))
+            acoustic = report.get("acoustic")
+            evidence = acoustic.get("evidence") if isinstance(acoustic, dict) else None
+            if (candidate_admission is None and fields.get("emission_kind") == "start"
+                and isinstance(evidence, dict) and evidence.get("schema") == "ear_ev_v2"):
+                admission = evidence.get("admission")
+                if isinstance(admission, dict):
+                    candidate_admission = admission
+                    candidate_start_anchor = observation_time(report)
             context = report.get("context")
             if isinstance(context, dict):
                 if timing_quality is None and isinstance(
@@ -472,6 +484,8 @@ def assemble_observations(
                 timing_quality=timing_quality,
                 timestamp_uncertainty_ms=uncertainty,
                 capture_timestamp_monotonic_us=mono,
+                candidate_admission=candidate_admission,
+                candidate_start_anchor=candidate_start_anchor,
                 installation_latitude=(
                     _finite_number(installation.get("latitude"))
                     if installation

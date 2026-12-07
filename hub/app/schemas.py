@@ -413,6 +413,7 @@ class ObservationContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     event_time_utc: datetime
+    report_generated_time_utc: AwareDatetime | None = None
     capture_timestamp_monotonic_us: int = Field(ge=0)
     timing_quality: Literal["synchronized", "estimated", "unsynchronized"]
     clock_offset_ms: float | None = Field(default=None, allow_inf_nan=False)
@@ -426,6 +427,11 @@ class ObservationContext(BaseModel):
     # Working Critical Path mark (ADR 0003). Omit/null on normal Observations.
     # Only known value accepted today; unknown strings reject via Literal.
     origin: Literal["critical_path"] | None = None
+
+    @field_validator("report_generated_time_utc")
+    @classmethod
+    def normalize_generation_time(cls, value: datetime | None) -> datetime | None:
+        return value.astimezone(UTC) if value is not None else None
 
     @field_validator("event_time_utc")
     @classmethod
@@ -699,6 +705,136 @@ class ObservationEvidence(BaseModel):
     spectral_flux_mean: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
+class ObservationEvidenceWindow(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    from_ms: int
+    duration_ms: int = Field(gt=0)
+    quality: Literal["ok", "degraded"]
+
+
+class ObservationEvidenceLevel(ObservationEvidenceWindow):
+    rms_dbfs: float = Field(le=0, allow_inf_nan=False)
+
+
+class ObservationEvidenceQualifier(ObservationEvidenceWindow):
+    producer: str = Field(min_length=1, max_length=64)
+    window_seq: int = Field(gt=0)
+    distance: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    streak_windows: int | None = Field(default=None, gt=0)
+
+
+class ObservationAdmissionEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    candidate_id: str = Field(min_length=1, max_length=32)
+    created_ms: int
+    promoted_ms: int
+    first_evidence_start_ms: int
+    last_evidence_end_ms: int
+    evidence_count: int = Field(gt=0)
+    gap_events: int = Field(ge=0)
+    invalid_levels: int = Field(ge=0)
+    retention_omitted: int = Field(ge=0)
+    payload_omitted: int = Field(ge=0)
+    qualifier: ObservationEvidenceQualifier
+    levels: list[ObservationEvidenceLevel] = Field(max_length=32)
+
+    @model_validator(mode="after")
+    def check_history(self):
+        if not (
+            self.first_evidence_start_ms <= self.created_ms
+            <= self.last_evidence_end_ms <= self.promoted_ms
+        ):
+            raise ValueError("invalid Candidate evidence bounds")
+        if (
+            len(self.levels) + self.invalid_levels + self.retention_omitted
+            + self.payload_omitted != self.evidence_count
+        ):
+            raise ValueError("Candidate level counts do not reconcile")
+        previous = self.first_evidence_start_ms
+        for level in self.levels:
+            if level.from_ms < previous:
+                raise ValueError("Candidate levels must be in acoustic order")
+            previous = level.from_ms
+        for window in [self.qualifier, *self.levels]:
+            if (
+                window.from_ms < self.first_evidence_start_ms
+                or window.from_ms + window.duration_ms > self.last_evidence_end_ms
+            ):
+                raise ValueError("window outside Candidate evidence bounds")
+        return self
+
+
+class ObservationEvidenceResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    result_id: str = Field(min_length=1, max_length=64)
+    input_start_offset_ms: int
+    input_end_offset_ms: int
+    available_offset_ms: int | None = None
+    validity: Literal["usable", "degraded", "invalid"]
+
+    @model_validator(mode="after")
+    def check_interval(self):
+        if self.input_end_offset_ms < self.input_start_offset_ms or (
+            self.available_offset_ms is not None
+            and self.available_offset_ms < self.input_end_offset_ms
+        ):
+            raise ValueError("invalid evidence result interval")
+        return self
+
+
+class ObservationProducerCoverage(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    producer: str = Field(min_length=1, max_length=64)
+    scope: Literal["admission", "current", "observation"]
+    association: Literal["candidate_owned"]
+    status: Literal["supported", "non_supporting", "unavailable", "insufficient"]
+    unavailable_reason: Literal["missing", "invalid", "stale"] | None = None
+    eligible_windows: int = Field(ge=0)
+    supporting_windows: int = Field(ge=0)
+    first_input_offset_ms: int | None = None
+    last_input_offset_ms: int | None = None
+    representative: ObservationEvidenceResult | None = None
+
+    @model_validator(mode="after")
+    def check_counts(self):
+        if self.supporting_windows > self.eligible_windows:
+            raise ValueError("support exceeds eligible evidence")
+        if (self.first_input_offset_ms is None) != (self.last_input_offset_ms is None):
+            raise ValueError("coverage bounds must be supplied together")
+        if (
+            self.first_input_offset_ms is not None
+            and self.last_input_offset_ms is not None
+            and self.last_input_offset_ms < self.first_input_offset_ms
+        ):
+            raise ValueError("invalid coverage bounds")
+        return self
+
+
+class ObservationEvidenceV2(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    evidence_schema: Literal["ear_ev_v2"] = Field(alias="schema")
+    version: Literal[2]
+    admission: ObservationAdmissionEvidence | None = None
+    coverage: list[ObservationProducerCoverage] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="after")
+    def unique_coverage(self):
+        keys = {(item.producer, item.scope) for item in self.coverage}
+        if len(keys) != len(self.coverage):
+            raise ValueError("duplicate producer coverage")
+        return self
+
+
+ObservationEvidenceEnvelope = Annotated[
+    ObservationEvidence | ObservationEvidenceV2, Field(discriminator="evidence_schema")
+]
+
+
 class ObservationDebugWindowSnapshot(BaseModel):
     """One analysis-window snapshot for development diagnostics."""
 
@@ -736,7 +872,7 @@ class ObservationAcoustic(BaseModel):
     dynamics: ObservationL2Dynamics | None = None
     classification: ObservationClassification | None = None
     assessment: ObservationAssessment | None = None
-    evidence: ObservationEvidence | None = None
+    evidence: ObservationEvidenceEnvelope | None = None
     debug: ObservationDebug | None = None
 
 
@@ -761,6 +897,13 @@ class ObservationBody(BaseModel):
                 raise ValueError("termination_reason is required for end and complete")
         elif term is not None:
             raise ValueError("termination_reason is only allowed on end or complete")
+        evidence = self.acoustic.evidence
+        if isinstance(evidence, ObservationEvidenceV2):
+            if evidence.admission is not None and kind != "start":
+                raise ValueError("Candidate admission evidence is only allowed on START")
+            expected = {"start": "admission", "periodic": "current"}.get(kind, "observation")
+            if any(entry.scope != expected for entry in evidence.coverage):
+                raise ValueError("coverage scope does not match report emission kind")
         return self
 
 

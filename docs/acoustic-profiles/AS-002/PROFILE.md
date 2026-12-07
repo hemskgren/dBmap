@@ -10,8 +10,11 @@
 | Target | Recognize the **shared continuous siren sound** (not full message timing) |
 | Last updated | 2026-11-17 |
 
-**Not** a VMA classifier. **Not** an Observation creator. No firmware
-`as.profile` matcher is wired for AS-002 in this change (docs/profile only).
+The runtime Signature Engine evaluates AS-002 through the siren tonal
+detector. EAR Promotion Policy can admit a Candidate that owns the qualifying
+window, and Observation Manager owns START and the AS-002 absence hold.
+Classification covers the shared public-alert tone. The host profile and bench
+captures below describe the experimental reference data.
 
 Machine profile: [`profile.json`](./profile.json)  
 Host AE (siren crop): [`artifacts/signatures.csv`](./artifacts/signatures.csv)  
