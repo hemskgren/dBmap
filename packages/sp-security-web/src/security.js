@@ -3,13 +3,13 @@ const TIME_FIELDS = new Set([
   'last_flush', 'created_at', 'rotated_at', 'expires_at', 'rotation_due_at',
   'last_success', 'first_seen', 'last_seen', 'last_used', 'occurred_at', 'established_at',
   'last_observed_source_ip_at',
-  'collection_started_at',
+  'collection_started_at', 'broker_last_beacon_at',
 ]);
 const TONE_FIELDS = new Set([
   'status', 'tracking', 'enforcement', 'outcome', 'collection_status',
   'usage_state', 'policy_description_status', 'binding_state', 'correlation',
   'participant_state', 'configuration_status', 'source_attribution',
-  'source_state', 'context',
+  'source_state', 'context', 'broker_status', 'session_state', 'broker_tracking', 'broker_cache',
 ]);
 const LABELS = {
   collection_status: 'Collection status',
@@ -55,6 +55,14 @@ const LABELS = {
   request_count: 'Request count',
   participant_state: 'Participant',
   occurred_at: 'Occurred',
+  broker_status: 'Broker status',
+  session_state: 'Session',
+  broker_tracking: 'Broker tracking',
+  broker_instance_id: 'Broker instance',
+  broker_last_beacon_at: 'Broker beacon',
+  broker_dropped_connects: 'Dropped connects',
+  broker_unattributed_connects: 'Unattributed connects',
+  broker_cache: 'Broker cache',
 };
 
 const STYLE = `
@@ -323,6 +331,11 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
         add(group, 'h4', title);
         renderMeta(group, record, fields);
       }
+      if (Object.prototype.hasOwnProperty.call(record, 'broker_status')) {
+        const broker = add(groups, 'div', undefined, 'sp-security-group');
+        add(broker, 'h4', 'Broker');
+        renderMeta(broker, record, ['broker_status', 'session_state']);
+      }
       add(content, 'h4', 'Recent source IP addresses');
       const addresses = Array.isArray(record.recent_source_ips) ? record.recent_source_ips : [];
       if (addresses.length) {
@@ -480,6 +493,15 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
           }
           if (data.denial_dropped_since_start > 0 || data.protected_dropped_since_start > 0) {
             add(content, 'p', `Audit loss: ${data.denial_dropped_since_start || 0} denials, ${data.protected_dropped_since_start || 0} protected events`, 'sp-security-warn');
+          }
+          if (data.future_rejected_since_start > 0) {
+            add(content, 'p', `Future authentication times rejected: ${data.future_rejected_since_start}`, 'sp-security-warn');
+          }
+          if (Object.prototype.hasOwnProperty.call(data, 'broker_tracking')) {
+            renderMeta(content, data, [
+              'broker_tracking', 'broker_instance_id', 'broker_last_beacon_at',
+              'broker_dropped_connects', 'broker_unattributed_connects', 'broker_cache',
+            ]);
           }
         } else renderMeta(content, data, fields);
         return;

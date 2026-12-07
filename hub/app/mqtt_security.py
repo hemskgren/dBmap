@@ -136,10 +136,29 @@ def ensure_broker_security() -> None:
         raise MqttSecurityError("could not remove the default Mosquitto user")
 
 
-def ensure_node_security(node_type: str, node_id: str, password: str) -> None:
+def ensure_node_security(
+    node_type: str, node_id: str, password: str, *, reference: str | None = None,
+) -> None:
     role = _role_name(node_id)
     ensure_role(_command, role, _node_acls(node_type, node_id))
-    ensure_client(_command, node_id.lower(), password, role)
+    from app.mqtt_telemetry import active_broker
+
+    channel = active_broker()
+    if channel is None or not reference:
+        ensure_client(_command, node_id.lower(), password, role)
+        return
+    try:
+        outcome = channel.install_client(
+            _command,
+            username=node_id.lower(),
+            password=password,
+            roles=[{"rolename": role, "priority": 1}],
+            new_reference=reference,
+        )
+    except RuntimeError as exc:
+        raise MqttSecurityError("could not configure broker client") from exc
+    if outcome == "unknown":
+        raise MqttSecurityError("could not confirm the broker client")
 
 
 def set_node_security_active(node_type: str, node_id: str, active: bool) -> None:

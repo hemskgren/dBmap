@@ -328,7 +328,10 @@ def provision(db: Session, body: ProvisionRequest) -> ProvisionResponse:
     cred.issued_at = datetime.now(UTC)
     device_api_token = _store_device_api_token(cred)
     if settings.mqtt_enabled:
-        ensure_node_security(node.node_type, node.node_id, password)
+        ensure_node_security(
+            node.node_type, node.node_id, password,
+            reference=f"{username}/{cred.issued_at.isoformat()}",
+        )
 
     if initial:
         node.provisioning_state = "provisioned"
@@ -345,6 +348,9 @@ def provision(db: Session, body: ProvisionRequest) -> ProvisionResponse:
 
     row.consumed_at = datetime.now(UTC)
     db.commit()
+    from app.mqtt_telemetry import finish_rotation
+
+    finish_rotation(username)
 
     t = topics_for(node.node_type, node.node_id)
     return ProvisionResponse(

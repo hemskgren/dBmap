@@ -1,6 +1,5 @@
 """Bounded asynchronous usage collection and version-one SQLite persistence."""
 
-from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from queue import Empty, Full, Queue
@@ -13,6 +12,27 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .audit import AuditEvent, AuditStore
 
+FUTURE_SKEW = timedelta(minutes=2)
+
+
+def _aware(value: datetime) -> datetime:
+    return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def event_stamp(event: "Use", received: datetime) -> str | None:
+    """Return the stored timestamp for one successful use.
+
+    ``occurred_at`` is the authentication time. A missing time stays the flush
+    time. A time more than two minutes ahead of the collector is rejected.
+    """
+    received = _aware(received)
+    if event.occurred_at is None:
+        return received.isoformat()
+    moment = _aware(event.occurred_at)
+    if moment - received > FUTURE_SKEW:
+        return None
+    return moment.isoformat()
+
 
 @dataclass(frozen=True, slots=True)
 class Use:
@@ -20,6 +40,7 @@ class Use:
     address: str | None
     generation: int | None = None
     epoch: str | None = None
+    occurred_at: datetime | None = None
 
     @property
     def scoped(self) -> bool:
@@ -80,8 +101,9 @@ class UsageStore:
                 ON sp_security_ip_usage_generation (last_used)
             """))
 
-    def apply(self, batch_id: str, received: datetime, events: tuple[Use, ...]) -> None:
-        now = received.isoformat()
+    def apply(self, batch_id: str, received: datetime, events: tuple[Use, ...]) -> int:
+        """Store one batch. Return how many events were rejected for future skew."""
+        now = _aware(received).isoformat()
         with self.engine.begin() as db:
             if events:
                 inserted = db.execute(text("""
@@ -89,7 +111,7 @@ class UsageStore:
                     ON CONFLICT(id) DO NOTHING
                 """), {"id": batch_id, "now": now})
                 if not inserted.rowcount:
-                    return
+                    return 0
             cutoff = (received - self.retention).isoformat()
             db.execute(text("DELETE FROM sp_security_ip_usage WHERE last_used < :cutoff"), {
                 "cutoff": cutoff,
@@ -107,34 +129,49 @@ class UsageStore:
                 DELETE FROM sp_security_usage_generation WHERE last_success < :cutoff
             """), {"cutoff": cutoff})
 
-            legacy = tuple(event for event in events if not event.scoped)
-            scoped = tuple(event for event in events if event.scoped)
-            counts = Counter(event.credential_id for event in legacy)
-            if counts:
+            accepted: list[tuple[Use, str]] = []
+            rejected = 0
+            for event in events:
+                stamp = event_stamp(event, received)
+                if stamp is None:
+                    rejected += 1
+                else:
+                    accepted.append((event, stamp))
+            legacy = tuple(item for item in accepted if not item[0].scoped)
+            scoped = tuple(item for item in accepted if item[0].scoped)
+            latest: dict[str, str] = {}
+            for event, stamp in legacy:
+                current = latest.get(event.credential_id)
+                if current is None or stamp > current:
+                    latest[event.credential_id] = stamp
+            if latest:
                 db.execute(text("""
                     INSERT INTO sp_security_usage VALUES (:id, :now)
                     ON CONFLICT(credential_id) DO UPDATE
                     SET last_success = max(last_success, excluded.last_success)
-                """), [{"id": credential, "now": now} for credential in counts])
+                """), [{"id": credential, "now": stamp} for credential, stamp in latest.items()])
 
-            scoped_counts = Counter(
-                (event.credential_id, event.generation, event.epoch) for event in scoped
-            )
-            if scoped_counts:
+            scoped_latest: dict[tuple, str] = {}
+            for event, stamp in scoped:
+                key = (event.credential_id, event.generation, event.epoch)
+                current = scoped_latest.get(key)
+                if current is None or stamp > current:
+                    scoped_latest[key] = stamp
+            if scoped_latest:
                 db.execute(text("""
                     INSERT INTO sp_security_usage_generation
                     VALUES (:id, :generation, :epoch, :now)
                     ON CONFLICT(credential_id, generation, epoch) DO UPDATE
                     SET last_success = max(last_success, excluded.last_success)
                 """), [
-                    {"id": credential, "generation": generation, "epoch": epoch, "now": now}
-                    for credential, generation, epoch in scoped_counts
+                    {"id": credential, "generation": generation, "epoch": epoch, "now": stamp}
+                    for (credential, generation, epoch), stamp in scoped_latest.items()
                 ])
 
             # Preserve occurrence order, including an eviction followed by re-entry.
             # One final replacement per changed credential bounds the database writes.
             addresses: dict[str, dict[str, tuple[str, str, int]]] = {}
-            for event in legacy:
+            for event, stamp in legacy:
                 if event.address is None:
                     continue
                 credential = event.credential_id
@@ -148,8 +185,8 @@ class UsageStore:
                         address: (first, last, count) for address, first, last, count in rows
                     }
                 recent = addresses[credential]
-                first, last, count = recent.pop(event.address, (now, now, 0))
-                recent[event.address] = (min(first, now), max(last, now), count + 1)
+                first, last, count = recent.pop(event.address, (stamp, stamp, 0))
+                recent[event.address] = (min(first, stamp), max(last, stamp), count + 1)
                 if len(recent) > 5:
                     oldest = min(recent, key=lambda address: recent[address][1])
                     del recent[oldest]
@@ -164,11 +201,12 @@ class UsageStore:
                     {"id": credential, "address": address, "first": first, "last": last, "count": count}
                     for address, (first, last, count) in recent.items()
                 ])
-            self._apply_scoped_addresses(db, scoped, now)
+            self._apply_scoped_addresses(db, scoped)
+            return rejected
 
-    def _apply_scoped_addresses(self, db, events: tuple[Use, ...], now: str) -> None:
+    def _apply_scoped_addresses(self, db, events: tuple[tuple[Use, str], ...]) -> None:
         addresses: dict[tuple, dict[str, tuple[str, str, int]]] = {}
-        for event in events:
+        for event, stamp in events:
             if event.address is None:
                 continue
             key = (event.credential_id, event.generation, event.epoch)
@@ -183,8 +221,8 @@ class UsageStore:
                     address: (first, last, count) for address, first, last, count in rows
                 }
             recent = addresses[key]
-            first, last, count = recent.pop(event.address, (now, now, 0))
-            recent[event.address] = (min(first, now), max(last, now), count + 1)
+            first, last, count = recent.pop(event.address, (stamp, stamp, 0))
+            recent[event.address] = (min(first, stamp), max(last, stamp), count + 1)
             if len(recent) > 5:
                 oldest = min(recent, key=lambda address: recent[address][1])
                 del recent[oldest]
@@ -273,7 +311,11 @@ def source_summary(usage: dict) -> dict:
 
 @dataclass(frozen=True, slots=True)
 class Failure:
-    """An authentication or authorization denial. Identity is omitted for status 401."""
+    """An authentication or authorization denial. Identity is omitted for status 401.
+
+    ``reason_observed`` is false when the producer cannot see a reason. The
+    stored reason then stays empty instead of becoming ``credential_rejected``.
+    """
 
     status: int
     occurred_at: datetime | None = None
@@ -285,6 +327,7 @@ class Failure:
     principal_id: str | None = None
     credential_id: str | None = None
     service_id: str | None = None
+    reason_observed: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,6 +365,7 @@ class UsageCollector:
         self.protected_dropped = 0
         self.audit_pending = 0
         self.policy_unavailable = 0
+        self.future_rejected = 0
         self.storage_unavailable = False
 
     def submit(self, event: Use | Failure | AuditEvent | PolicyGap) -> None:
@@ -362,6 +406,7 @@ class UsageCollector:
             "protected_dropped_since_start": self.protected_dropped,
             "audit_pending": self.audit_pending,
             "policy_unavailable_since_start": self.policy_unavailable,
+            "future_rejected_since_start": self.future_rejected,
         }
 
     def flush_ready(self) -> None:
@@ -374,7 +419,7 @@ class UsageCollector:
         merged = self._audit_from(drained, received)
         writing, rest = merged[:FLUSH_KEY_LIMIT], merged[FLUSH_KEY_LIMIT:]
         batch = str(uuid4())
-        self.store.apply(batch, received, events)
+        self.future_rejected += self.store.apply(batch, received, events)
         if self.audit is not None and writing:
             self.audit.append(writing, received, batch)
         self.held = [*self.held, *rest]
@@ -416,12 +461,16 @@ class UsageCollector:
                 when = event.occurred_at or received
                 denied = event.status == 403
                 source = canonical_address(event.source) if event.source else None
+                if event.reason_observed:
+                    reason = event.reason or ("not_authorized" if denied else "credential_rejected")
+                else:
+                    reason = event.reason if event.reason else None
                 audits.append(AuditEvent(
                     occurred_at=when, first_seen=when,
                     kind="authorization" if denied else "authentication",
                     outcome="denied", count=1, protocol=event.protocol or "https",
                     mechanism=event.mechanism, operation=event.operation,
-                    reason=event.reason or ("not_authorized" if denied else "credential_rejected"),
+                    reason=reason,
                     source=source,
                     source_state="recorded" if source else "unavailable",
                     principal_id=event.principal_id if denied else None,
@@ -467,7 +516,7 @@ class UsageCollector:
                 )
             batch, received, events, writing, rest, size, deadline = pending
             try:
-                self.store.apply(batch, received, events)
+                self.future_rejected += self.store.apply(batch, received, events)
                 if self.audit is not None and writing:
                     self.audit.append(writing, received, batch)
                 self.held = list(rest)

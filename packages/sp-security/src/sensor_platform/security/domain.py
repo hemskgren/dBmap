@@ -103,7 +103,10 @@ class DomainCollector(UsageCollector):
                 "credential_id": event.credential_id,
             }]
         else:
-            value = ["use", asdict(event)]
+            payload = asdict(event)
+            if event.occurred_at is not None:
+                payload["occurred_at"] = event.occurred_at.isoformat()
+            value = ["use", payload]
         data = json.dumps(value, separators=(",", ":")).encode()
         return hmac.digest(self.relay_key, data, "sha256") + data
 
@@ -127,21 +130,24 @@ class DomainCollector(UsageCollector):
                     if not isinstance(credential_id, str) or _CREDENTIAL_ID.fullmatch(credential_id) is None:
                         continue
                     generation, epoch = fields.get("generation"), fields.get("epoch")
+                    when = fields.get("occurred_at")
+                    if when is not None and not isinstance(when, str):
+                        continue
+                    occurred = datetime.fromisoformat(when) if isinstance(when, str) else None
+                    peer = canonical_address(address) if address else None
                     if generation is None and epoch is None:
-                        event = Use(credential_id, canonical_address(address) if address else None)
+                        event = Use(credential_id, peer, None, None, occurred)
                     elif (
                         type(generation) is int and 1 <= generation <= 1_000_000
                         and isinstance(epoch, str) and _EPOCH.fullmatch(epoch)
                     ):
-                        event = Use(
-                            credential_id, canonical_address(address) if address else None,
-                            generation, epoch,
-                        )
+                        event = Use(credential_id, peer, generation, epoch, occurred)
                     else:
                         continue
                 elif kind == "failure" and fields.get("status") in {401, 403}:
                     when = fields.get("occurred_at")
                     denied = fields["status"] == 403
+                    observed = fields.get("reason_observed", True)
                     event = Failure(
                         fields["status"],
                         datetime.fromisoformat(when) if isinstance(when, str) else None,
@@ -153,6 +159,7 @@ class DomainCollector(UsageCollector):
                         fields.get("principal_id") if denied else None,
                         fields.get("credential_id") if denied else None,
                         fields.get("service_id"),
+                        bool(observed) if isinstance(observed, bool) else True,
                     )
                 elif kind == "policy" and isinstance(fields, dict):
                     when = fields.get("occurred_at")

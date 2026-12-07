@@ -100,6 +100,7 @@ class TrackUsage:
             ):
                 self.collector.submit(Use(
                     attribution.credential_id, address, attribution.generation, attribution.epoch,
+                    datetime.now(UTC),
                 ))
                 counted = True
             elif (

@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterable
 from time import monotonic
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -16,7 +16,7 @@ from .usage import UsageCollector, source_summary
 def security_router(
     inventory: Inventory, authorize: Callable, collector: UsageCollector, audit: AuditStore,
     identity: Callable[[], dict] | None = None, telemetry: Callable[[], Iterable] | None = None,
-    prefix: str = "/api/v1/security",
+    prefix: str = "/api/v1/security", broker: Any | None = None,
 ) -> APIRouter:
     def disable_cache(response: Response) -> None:
         response.headers["Cache-Control"] = "no-store"
@@ -37,9 +37,11 @@ def security_router(
 
     @router.get("/overview")
     def overview():
+        broker_fields = broker.overview() if broker is not None else {}
         return {
             **described_identity(),
             **collector.coverage(),
+            **broker_fields,
             "credential_count": sum(1 for _ in inventory.credentials()),
             "principal_count": sum(1 for _ in inventory.principals()),
         }
@@ -72,13 +74,22 @@ def security_router(
                 usage = usage_for(record)
                 coverage = collector.coverage()
                 collection_status = coverage["collection_status"]
+                broker_fields = {}
+                broker_tracking = None
+                if broker is not None and broker.covers(record.id):
+                    broker_fields = broker.detail(record.id)
+                    broker_tracking = broker.broker_tracking()
                 if record.status == "absent":
                     state = "absent"
                 elif record.status == "disabled":
                     state = "disabled"
                 elif usage["last_success"] is not None:
                     state = "recorded"
-                elif record.tracking == "unavailable" or collection_status in {
+                elif broker_tracking == "partial":
+                    state = "partial"
+                elif broker_tracking == "unavailable" or (
+                    broker_tracking is None and record.tracking == "unavailable"
+                ) or collection_status in {
                     "collector relay unavailable", "storage unavailable",
                 }:
                     state = "unavailable"
@@ -88,7 +99,7 @@ def security_router(
                     state = "not_observed"
                 return {
                     **record.model_dump(), **usage, "usage_state": state,
-                    **source_summary(usage),
+                    **source_summary(usage), **broker_fields,
                 }
         raise HTTPException(404, "credential not found")
 

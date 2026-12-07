@@ -1,10 +1,10 @@
 # MQTT credential visibility
 
-**Status** — Proposed. Implementation is not approved. Do not deploy this design with the Mosquitto 2.1.4 upgrade.
+**Status** — The producer is implemented in `sp-security` and `packages/sp-mqtt-telemetry`. It is not loaded by the running broker. Set `SP_MQTT_TELEMETRY_DIR` only for a disposable broker. Do not recreate the running Hub or Mosquitto as part of this change.
 
 **Baseline** — Eclipse Mosquitto `2.1.4-alpine`, index digest `sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4`. The connect, disconnect, and tick callbacks below were checked against that release. The broker listener remains MQTT on TLS. Dynamic Security remains the authentication plugin.
 
-**Architecture** — [ADR 0004](../adr/0004-sensor-platform-server-architecture.md) and [SP Security](./security.md). This design adds broker authentication evidence. It does not add password administration, allowlists, or a second credential lifecycle. Authentication denials belong on the shared audit collector described in [Audit](./security-audit.md). This design does not submit them.
+**Architecture** — [ADR 0004](../adr/0004-sensor-platform-server-architecture.md) and [SP Security](./security.md). This design adds broker authentication evidence. It does not add password administration, allowlists, or a second credential lifecycle. Authentication denials that the broker delivers belong on the shared audit collector described in [Audit](./security-audit.md). A denial whose client id is null is not delivered and is not reconstructed.
 
 ## 1. What is recorded
 
@@ -37,7 +37,7 @@ The connect callback only loads memory that was mapped earlier. It copies the se
 
 Other usernames are other slots. Concurrent connections for the rotating username each read `rotating` and are unattributed. A delayed control response does not rewrite a snapshot already taken.
 
-The mapping is created by the Hub at a fixed capacity of 1,024 slots before the broker is expected to attribute anything. Username and reference fields are fixed width: 128 bytes and 192 bytes. A longer username cannot take a slot and stays unattributed. A full table does the same and increments one Hub counter. Empty slots are not scanned from a directory.
+The mapping is created by the Hub at a fixed capacity of 1,024 slots before the broker is expected to attribute anything. The header is 16 bytes so every slot sequence is 8-byte aligned. Username and reference fields are fixed width: 128 bytes and 192 bytes. A longer username cannot take a slot and stays unattributed. A full table does the same and increments one Hub counter. Empty slots are not scanned from a directory.
 
 Crash behavior follows the sequence. An odd sequence is torn and reads as unattributed. A durable `rotating` slot stays rotating across Hub and broker restarts because the file is on the shared volume. Restart does not clear it and does not attribute until `getClient` `textdescription`, the Hub credential row, and a new `stable` publication all name the same reference. A broker restart reloads Dynamic Security and does not rotate passwords.
 
@@ -45,7 +45,7 @@ The plugin maps the file read-only on load and again from `MOSQ_EVT_TICK` if the
 
 ## 4. Connect callback
 
-`MOSQ_EVT_CONNECT`, `MOSQ_EVT_DISCONNECT`, and the non-blocking send path must not call `open`, `stat`, `read`, `write`, `fsync`, `mmap`, or `sleep`, and must not take a lock the Hub can hold. HMAC uses the key already copied into plugin memory. A missing key increments a drop counter and returns. The datagram socket is opened at load; `send` is non-blocking. `EAGAIN` or a short send is one drop. The callback then returns. Broker authentication has already completed and does not wait on telemetry.
+`MOSQ_EVT_CONNECT`, `MOSQ_EVT_DISCONNECT`, and the non-blocking send path must not call `open`, `stat`, `read`, `write`, `fsync`, `mmap`, or `sleep`, and must not take a lock the Hub can hold. HMAC uses the key already copied into plugin memory. A missing key increments a drop counter and returns. The datagram socket is opened at load and again from `MOSQ_EVT_TICK` after a failed send. `send` is non-blocking. `EAGAIN` or a short send is one drop, and that send closes the socket so the next tick can reconnect. The callback then returns. Broker authentication has already completed and does not wait on telemetry.
 
 `MOSQ_EVT_DISCONNECT` carries the client and the reason. It updates session state only. It does not write `Use`.
 
@@ -184,7 +184,7 @@ Implementation waits for a separate approval. The slices below are the order aft
 - `msync` before a broker write can stall the administrator rotation request. It must not run on the broker thread.
 - Regional has no Mosquitto in its own composition. Its Security views omit broker fields unless a later adapter supplies them.
 - Historical MQTT activity remains unmeasured. This design does not backfill it.
-- A rejected MQTT connection is an audit event on the shared collector, not a usage row and not a separate broker log. Submitting those denials waits for the audit aggregate. It is not part of implementing this visibility design.
+- A rejected MQTT connection is an audit event on the shared collector, not a usage row and not a separate broker log. The plugin submits it from `MOSQ_EVT_DISCONNECT` when the reason is `MOSQ_ERR_AUTH` and the client id is present. The stored reason stays empty when a username was presented. `credential_missing` is used only when no username was presented. Disabled, unknown, and bad-password results are not distinguished, and a null client id is not reconstructed.
 
 ## 15. Decisions required before implementation
 

@@ -29,7 +29,7 @@ Usage from two services is not added together. `correlation` is `unverified`. Ma
 
 ## Usage
 
-A request is counted once, after the existing path has authorized it and the successful response has completed. Outbound client success is separate from inbound usage. The collector keeps the last successful use when no address is available, and at most five unique trusted addresses per credential. A returning evicted address starts a new address record. Addresses expire after 30 days without use.
+A request is counted once, after the existing path has authorized it and the successful response has completed. Outbound client success is separate from inbound usage. `Use.occurred_at` is that success time. `last_success`, `first_seen`, and `last_used` store it, and `last_success` still moves only forward. A missing `occurred_at` stays the flush time. A time more than two minutes ahead of the collector is rejected and counted. The same rule applies to HTTPS and MQTT. The collector keeps the last successful use when no address is available, and at most five unique trusted addresses per credential. A returning evicted address starts a new address record. Addresses expire after 30 days without use.
 
 Collection is asynchronous. The request path enqueues. One logical collector per database flushes short idempotent batches. The queue holds 4,096 events. The flush interval is 10 seconds. A full queue or a flush that exhausts its retry window reports loss. Restart keeps committed rows and drops anything still queued.
 
