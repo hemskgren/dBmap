@@ -225,8 +225,51 @@ static void test_end_empty_l0(void)
         EXPECT(strstr(json, "\"window_count\":0") != NULL);
         EXPECT(strstr(json, "\"rms_slope_db_per_s\":null") != NULL);
         EXPECT(strstr(json, "\"dynamics\":null") != NULL);
+        EXPECT(strstr(json, "\"channels\"") == NULL);
         free(json);
     }
+}
+
+static void test_mic_levels_extension(void)
+{
+    dbmap_l0_interval_t iv = empty_interval();
+    ear_mic_levels_interval_t levels;
+    dbmap_observation_fields_t fields;
+    char *json;
+    char *without;
+    memset(&levels, 0, sizeof(levels));
+    levels.coverage = EAR_MIC_COVERAGE_PARTIAL;
+    levels.window_count = 2;
+    levels.has_span = true;
+    levels.first_window_end_mono_us = 1500;
+    levels.last_window_end_mono_us = 2500;
+    levels.microphone_count = 2;
+    levels.microphones[0].index = 0;
+    levels.microphones[0].valid_window_count = 2;
+    levels.microphones[0].valid_sample_count = 32000;
+    levels.microphones[0].has_levels = true;
+    levels.microphones[0].rms_dbfs = -20.0f;
+    levels.microphones[0].peak_dbfs = -10.0f;
+    levels.microphones[1].index = 1;
+    levels.microphones[1].invalid_window_count = 2;
+    fields = base_fields(&iv);
+    without = dbmap_observation_build_json(&fields);
+    fields.mic_levels = &levels;
+    json = dbmap_observation_build_json(&fields);
+    EXPECT(without != NULL && json != NULL);
+    if (without != NULL && json != NULL) {
+        printf("mic_levels json_growth=%zu\n", strlen(json) - strlen(without));
+        EXPECT(strstr(without, "ear_mic_levels_v1") == NULL);
+        EXPECT(strstr(json, "\"schema\":\"ear_mic_levels_v1\"") != NULL);
+        EXPECT(strstr(json, "\"coverage\":\"partial\"") != NULL);
+        EXPECT(strstr(json, "\"first_window_end_mono_us\":1500") != NULL);
+        EXPECT(strstr(json, "\"rms_dbfs\":-20") != NULL);
+        EXPECT(strstr(json, "\"rms_dbfs\":null") != NULL);
+        EXPECT(strstr(json, "\"bearing\":null") != NULL);
+        EXPECT(strstr(json, "\"signal_level_dbfs\":-42.5") != NULL);
+    }
+    free(without);
+    free(json);
 }
 
 static void test_dynamics_valid_object(void)
@@ -487,6 +530,7 @@ int main(void)
     test_hierarchical_start();
     test_complete_requires_termination();
     test_end_empty_l0();
+    test_mic_levels_extension();
     test_dynamics_valid_object();
     test_dynamics_null();
     test_dynamics_feature_null_rules();

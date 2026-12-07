@@ -863,6 +863,88 @@ class ObservationDebug(BaseModel):
     )
 
 
+class ObservationMicLevelChannel(BaseModel):
+    """One microphone in schema ear_mic_levels_v1.
+
+    RMS is the sample-weighted mean of linear power. Peak is the maximum
+    valid-window peak. Neither is the schema l0 dBFS mean.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    index: int = Field(ge=0, le=3)
+    valid_window_count: int = Field(ge=0)
+    invalid_window_count: int = Field(ge=0)
+    valid_sample_count: int = Field(ge=0)
+    clipped_window_count: int = Field(ge=0)
+    rms_dbfs: float | None = Field(default=None, ge=-120, le=0, allow_inf_nan=False)
+    peak_dbfs: float | None = Field(default=None, ge=-120, le=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def levels_match_counts(self) -> "ObservationMicLevelChannel":
+        if (self.rms_dbfs is None) != (self.peak_dbfs is None):
+            raise ValueError("rms_dbfs and peak_dbfs are present together")
+        if self.valid_window_count == 0:
+            if (
+                self.rms_dbfs is not None
+                or self.valid_sample_count != 0
+                or self.clipped_window_count != 0
+            ):
+                raise ValueError("valid window counts do not match levels")
+        elif self.rms_dbfs is None or self.valid_sample_count == 0:
+            raise ValueError("valid windows require finite levels and samples")
+        elif self.clipped_window_count > self.valid_window_count:
+            raise ValueError("clipped windows exceed valid windows")
+        elif self.peak_dbfs is not None and self.peak_dbfs + 1e-3 < self.rms_dbfs:
+            raise ValueError("peak_dbfs is below rms_dbfs")
+        return self
+
+
+class ObservationMicLevels(BaseModel):
+    """Optional per-microphone report-interval levels. Omission stays valid."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, populate_by_name=True)
+
+    levels_schema: Literal["ear_mic_levels_v1"] = Field(alias="schema")
+    version: Literal[1]
+    coverage: Literal["complete", "partial", "empty", "unavailable"]
+    window_count: int = Field(ge=0)
+    first_window_end_mono_us: int | None = None
+    last_window_end_mono_us: int | None = None
+    microphones: list[ObservationMicLevelChannel] = Field(min_length=1, max_length=4)
+
+    @model_validator(mode="after")
+    def coverage_rules(self) -> "ObservationMicLevels":
+        indexes = [item.index for item in self.microphones]
+        if indexes != list(range(len(indexes))):
+            raise ValueError("microphone indexes must be dense from 0")
+        span_set = self.first_window_end_mono_us is not None
+        if span_set != (self.last_window_end_mono_us is not None):
+            raise ValueError("window span must be supplied together")
+        if span_set and (
+            self.coverage != "partial"
+            or self.window_count == 0
+            or self.last_window_end_mono_us < self.first_window_end_mono_us
+        ):
+            raise ValueError("window span is only valid for a partial aggregate")
+        if self.coverage == "partial" and self.window_count > 0 and not span_set:
+            raise ValueError("partial aggregate requires the retained window span")
+        if self.coverage in ("empty", "unavailable") and (
+            self.window_count != 0 or span_set
+        ):
+            raise ValueError("empty and unavailable intervals have no windows")
+        if self.coverage == "complete" and (self.window_count == 0 or span_set):
+            raise ValueError("complete coverage has windows and no partial span")
+        for item in self.microphones:
+            if item.valid_window_count + item.invalid_window_count > self.window_count:
+                raise ValueError("channel windows exceed the coherent window count")
+            if self.window_count == 0 and (
+                item.valid_window_count != 0 or item.invalid_window_count != 0
+            ):
+                raise ValueError("channel counts require coherent windows")
+        return self
+
+
 class ObservationAcoustic(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -874,6 +956,7 @@ class ObservationAcoustic(BaseModel):
     assessment: ObservationAssessment | None = None
     evidence: ObservationEvidenceEnvelope | None = None
     debug: ObservationDebug | None = None
+    channels: ObservationMicLevels | None = None
 
 
 class ObservationBody(BaseModel):

@@ -58,6 +58,17 @@ OPERATIONS = {
         "response": "SessionResponse",
         "errors": ["401", "403", "503"],
     },
+    ("GET", "/api/v1/regional/integration"): {
+        "operationId": "getRegionalIntegration",
+        "summary": "Regional integration identity",
+        "description": (
+            "Returns this Local Hub id, the authenticated principal, and the public "
+            "device route when one is configured. Regional Hub uses it before device "
+            "synchronization. The route does not include LAN addresses or bootstrap tokens."
+        ),
+        "response": "RegionalIntegrationResponse",
+        "errors": ["401", "403", "503"],
+    },
     ("GET", "/api/v1/users"): {
         "operationId": "listUsers",
         "summary": "List internal users",
@@ -212,6 +223,24 @@ OPERATIONS = {
         "summary": "Get node detail",
         "errors": ["401", "403", "404", "503"],
     },
+    ("DELETE", "/api/v1/nodes/{node_id}"): {
+        "operationId": "deleteNode",
+        "summary": "Permanently delete a deactivated Local Hub device",
+        "description": (
+            "Admin only. Removes device credentials, installation and operational history, "
+            "including observation statistics. Recorded observations retain their original device ID. "
+            "The physical MAC address becomes available for registration under a new device ID. "
+            "The device must already be deactivated."
+        ),
+        "errors": ["401", "403", "404", "409", "503"],
+    },
+    ("PUT", "/api/v1/nodes/{node_id}/management-source"): {
+        "operationId": "setManagementSource",
+        "summary": "Set publication eligibility as a Local Hub administrator",
+        "description": "Chooses local or regional management for one device. Regional selection requires this Hub's regional identity.",
+        "response": "NodeView",
+        "errors": ["401", "403", "404", "409", "422", "503"],
+    },
     ("GET", "/api/v1/nodes/{node_id}/monitoring/events"): {
         "operationId": "getNodeMonitoringEvents",
         "summary": "List recent device monitoring events",
@@ -318,6 +347,16 @@ OPERATIONS = {
         "summary": "Count observation reports and unique observation IDs",
         "response": "ObservationCountView",
         "errors": ["401", "403", "503"],
+    },
+    ("POST", "/api/v1/identity-sync/assignments"): {
+        "operationId": "importRegionalAssignments",
+        "summary": "Import authoritative Regional device ownership history",
+        "description": (
+            "Local administrator only. Validates Hub and device bindings and applies "
+            "each history atomically. Dry run uses the same reconciliation without "
+            "persisting the proposed identities, histories, or revisions."
+        ),
+        "errors": ["401", "403", "409", "422", "503"],
     },
     ("GET", "/api/v1/hub/status"): {
         "operationId": "getHubStatus",
@@ -482,6 +521,30 @@ EXTRA_SCHEMAS = {
         "properties": {
             "status": {"type": "string", "example": "ok"},
             "service": {"type": "string", "example": "hub"},
+        },
+    },
+    "ExternalDeviceRoute": {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["https_url", "mqtt_host", "mqtt_port", "mqtt_use_tls"],
+        "properties": {
+            "https_url": {"type": "string"},
+            "mqtt_host": {"type": "string"},
+            "mqtt_port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "mqtt_use_tls": {"type": "boolean"},
+        },
+    },
+    "RegionalIntegrationResponse": {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["hub_id", "principal", "external_device_route"],
+        "properties": {
+            "hub_id": {"type": "string"},
+            "principal": {"type": "string"},
+            "external_device_route": {
+                "allOf": [{"$ref": "#/components/schemas/ExternalDeviceRoute"}],
+                "nullable": True,
+            },
         },
     },
     "DeviceDesiredFirmware": {
@@ -988,12 +1051,19 @@ def build() -> dict:
         },
     }
     components.setdefault("schemas", {}).update(EXTRA_SCHEMAS)
+    undocumented = []
     for path, methods in schema["paths"].items():
         for method, operation in list(methods.items()):
             if method.startswith("x-"):
                 continue
             key = (method.upper(), path)
-            meta = OPERATIONS[key]
+            meta = OPERATIONS.get(key)
+            if meta is None:
+                # Live routes still absent from this catalog stay out of the
+                # regenerated file until they have their own operation metadata.
+                undocumented.append(key)
+                methods.pop(method)
+                continue
             operation["tags"] = [tag_for(path)]
             operation["operationId"] = meta["operationId"]
             operation["summary"] = meta["summary"]
@@ -1043,6 +1113,14 @@ def build() -> dict:
                 responses[code] = error_response(code)
             if "422" in responses and "422" not in meta.get("errors", []):
                 responses.pop("422")
+    for path in [path for path, methods in schema["paths"].items() if not methods]:
+        del schema["paths"][path]
+    if undocumented:
+        print(
+            "OpenAPI catalog omits routes without operation metadata:",
+            ", ".join(f"{method} {path}" for method, path in undocumented),
+            file=sys.stderr,
+        )
     return schema
 
 

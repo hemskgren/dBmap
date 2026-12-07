@@ -268,6 +268,17 @@ menu "dBmap Ear Observation"
             Keep disabled until Hub accepts the extension. Incomplete L0 runtime
             state refuses publish (no silent omission of measurements).
 
+    config DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+        bool "Publish optional acoustic.channels schema ear_mic_levels_v1"
+        default n
+        depends on DBMAP_EAR_OBS_L0
+        help
+            Attach per-microphone report-interval levels to the existing
+            Observation publisher. The ring holds the same number of windows
+            as L0 and is allocated in PSRAM when SPIRAM is enabled. It is not
+            part of the L0 ring. Keep disabled until the Hub reader that
+            accepts acoustic.channels is deployed. Legacy reports omit the object.
+
     config DBMAP_EAR_OBS_L1
         bool "Step 3: L1 Acoustic Signature (FFT features on Observation intervals)"
         default y

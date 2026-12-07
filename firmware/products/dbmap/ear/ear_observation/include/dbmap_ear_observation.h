@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "dbmap_acoustic_l0.h"
+#include "ear_mic_levels.h"
 #include "dbmap_acoustic_l1.h"
 #include "dbmap_acoustic_l2.h"
 #include "dbmap_observation_payload.h"
@@ -95,7 +96,8 @@ esp_err_t dbmap_ear_observation_publish_ex(
     const dbmap_l1_interval_t *signature,
     const dbmap_l2_interval_t *dynamics,
     const char *origin,
-    const ear_cls_assessment_wire_t *assessment
+    const ear_cls_assessment_wire_t *assessment,
+    const ear_mic_levels_interval_t *mic_levels
 );
 
 /**

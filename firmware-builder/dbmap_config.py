@@ -197,6 +197,7 @@ GROUP_KEYS: dict[str, tuple[str, ...]] = {
         "EAR_OBS_L0",
         "EAR_OBS_L0_MAX_WINDOWS",
         "EAR_OBS_PUBLISH_L0",
+        "EAR_OBS_PUBLISH_MIC_LEVELS",
         "EAR_OBS_L1",
         "EAR_OBS_L2",
         "EAR_OBS_L2_PUBLISH",

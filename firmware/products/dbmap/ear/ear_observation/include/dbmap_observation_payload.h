@@ -6,6 +6,7 @@
 #include "dbmap_acoustic_l0.h"
 #include "dbmap_acoustic_l1.h"
 #include "dbmap_acoustic_l2.h"
+#include "ear_mic_levels.h"
 #include "ear_obs_manager.h"
 
 #ifdef __cplusplus
@@ -69,6 +70,11 @@ typedef struct {
     const ear_cls_assessment_wire_t *assessment;
     const ear_obs_promote_snapshot_t *admission;
     const ear_obs_binding_view_t *evidence_binding;
+    /**
+     * Optional per-microphone interval levels. NULL omits acoustic.channels.
+     * Legacy reports stay valid.
+     */
+    const ear_mic_levels_interval_t *mic_levels;
     uint8_t omit_tail_levels;
 
     /* spatial: bearing/position always null on physical Ear Stage 1 */

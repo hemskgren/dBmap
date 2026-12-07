@@ -24,6 +24,7 @@
 #include "ear_obs_ota_cleanup.h"
 #include "ae_engine.h"
 #include "dbmap_ear_acoustic.h"
+#include "ear_mic_levels.h"
 #include "sp_mic.h"
 #include "sp_mic_window_job.h"
 #include "ear_runtime_diag.h"
@@ -283,6 +284,15 @@ typedef struct {
 #endif
 #endif
 } ear_obs_history_t;
+
+#if CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+static ear_mic_levels_history_t s_mic_hist;
+static uint32_t s_mic_levels_last_seq;
+static ear_mic_levels_slot_t *s_mic_slots;
+#if !CONFIG_SPIRAM
+static ear_mic_levels_slot_t s_mic_slots_internal[EAR_OBS_L0_HIST_CAP];
+#endif
+#endif
 
 #if ESP_IDF_VERSION_MAJOR >= 6 && CONFIG_SPIRAM
 #define EAR_OBS_HISTORY_IN_PSRAM 1
@@ -742,6 +752,7 @@ esp_err_t dbmap_ear_observation_publish(
         signature,
         dynamics,
         NULL,
+        NULL,
         NULL
     );
 }
@@ -764,6 +775,7 @@ static esp_err_t observation_publish_result(
     const ear_cls_assessment_wire_t *assessment,
     const ear_obs_promote_snapshot_t *admission,
     const ear_obs_binding_view_t *evidence_binding,
+    const ear_mic_levels_interval_t *mic_levels,
     sp_mqtt_publish_result_t *result
 )
 {
@@ -863,6 +875,7 @@ static esp_err_t observation_publish_result(
         .dynamics = dynamics,
         .assessment = (assessment != NULL && assessment->present) ? assessment
                                                                   : NULL,
+        .mic_levels = mic_levels,
     };
 
     char generated_time[40];
@@ -943,14 +956,15 @@ esp_err_t dbmap_ear_observation_publish_ex(
     const dbmap_l1_interval_t *signature,
     const dbmap_l2_interval_t *dynamics,
     const char *origin,
-    const ear_cls_assessment_wire_t *assessment
+    const ear_cls_assessment_wire_t *assessment,
+    const ear_mic_levels_interval_t *mic_levels
 )
 {
     return observation_publish_result(
         cfg, observation_id, has_signal_level_dbfs, signal_level_dbfs,
         interval_duration_ms, episode_duration_ms, capture_timestamp_monotonic_us,
         interval_start_monotonic_us, emission_kind, termination_reason, measurements,
-        signature, dynamics, origin, assessment, NULL, NULL, NULL
+        signature, dynamics, origin, assessment, NULL, NULL, mic_levels, NULL
     );
 }
 
@@ -1161,6 +1175,146 @@ static void l2_finalize_interval(
 #endif /* L2 */
 #endif /* L1 */
 
+#if CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+/*
+ * The 64-slot history is not DMA-critical. On the product (SPIRAM enabled,
+ * ESP-IDF 5.4.4) the L0/L1/L2 rings are static BSS, so this history is a
+ * separate PSRAM allocation rather than an extension of that struct.
+ * Allocation failure leaves the slots unset. Observation, Candidate, and
+ * Critical Path continue, and acoustic.channels is omitted. There is no
+ * internal-SRAM fallback while SPIRAM is configured.
+ */
+static void mic_levels_bind(void)
+{
+    const size_t bytes = (size_t)EAR_OBS_L0_HIST_CAP * sizeof(*s_mic_slots);
+#if CONFIG_SPIRAM
+    s_mic_slots = heap_caps_calloc(
+        EAR_OBS_L0_HIST_CAP, sizeof(*s_mic_slots), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
+    );
+    if (s_mic_slots == NULL) {
+        ear_mic_levels_history_init(&s_mic_hist, NULL, 0u);
+        s_mic_levels_last_seq = 0u;
+        ESP_LOGW(
+            TAG,
+            "mic level PSRAM history failed (%u bytes); acoustic.channels omitted",
+            (unsigned)bytes
+        );
+        return;
+    }
+#else
+    s_mic_slots = s_mic_slots_internal;
+#endif
+    ear_mic_levels_history_init(&s_mic_hist, s_mic_slots, EAR_OBS_L0_HIST_CAP);
+    s_mic_levels_last_seq = 0u;
+    ESP_LOGI(
+        TAG,
+        "mic level history slots=%lu slot_bytes=%u total_bytes=%u spiram=%d",
+        (unsigned long)EAR_OBS_L0_HIST_CAP,
+        (unsigned)sizeof(*s_mic_slots),
+        (unsigned)bytes,
+#if CONFIG_SPIRAM
+        1
+#else
+        0
+#endif
+    );
+}
+
+static void mic_levels_release(void)
+{
+#if CONFIG_SPIRAM
+    if (s_mic_slots != NULL) {
+        heap_caps_free(s_mic_slots);
+        s_mic_slots = NULL;
+    }
+#endif
+    ear_mic_levels_history_init(&s_mic_hist, NULL, 0u);
+    s_mic_levels_last_seq = 0u;
+}
+
+static void mic_levels_note_analyzed_window(void)
+{
+    sp_audio_window_result_t result;
+    ear_mic_levels_input_t in;
+    uint8_t ch;
+
+    if (s_mic_hist.slots == NULL) {
+        return;
+    }
+    if (dbmap_ear_acoustic_get_window_result(&result) != ESP_OK) {
+        return;
+    }
+    if (result.window_seq == 0u || result.active_mic_count < 1u
+        || result.window_seq == s_mic_levels_last_seq) {
+        return;
+    }
+    memset(&in, 0, sizeof(in));
+    in.window_seq = result.window_seq;
+    in.window_end_mono_us = result.window_end_mono_us;
+    in.live_count = result.active_mic_count;
+    if (in.live_count > EAR_MIC_LEVELS_MAX) {
+        in.live_count = EAR_MIC_LEVELS_MAX;
+    }
+    in.coherent = 1u;
+    for (ch = 0; ch < in.live_count; ++ch) {
+        const sp_audio_channel_result_t *channel = &result.channels[ch];
+        if (channel->window_seq != result.window_seq
+            || channel->window_end_mono_us != result.window_end_mono_us) {
+            in.coherent = 0u;
+        }
+        if (channel->input_valid && channel->l0.valid) {
+            in.ch[ch].valid = 1u;
+            in.ch[ch].clipped = channel->l0.clipped ? 1u : 0u;
+            in.ch[ch].sample_count = channel->l0.sample_count;
+            in.ch[ch].rms_dbfs = channel->l0.rms_dbfs;
+            in.ch[ch].peak_dbfs = channel->l0.peak_dbfs;
+        }
+    }
+    ear_mic_levels_history_push(&s_mic_hist, &in);
+    s_mic_levels_last_seq = result.window_seq;
+}
+
+static const ear_mic_levels_interval_t *mic_levels_for_interval(
+    int64_t interval_start_mono_us,
+    int64_t interval_end_mono_us,
+    ear_mic_levels_interval_t *storage
+)
+{
+    uint8_t live;
+    sp_mic_stream_t stream;
+
+    if (storage == NULL) {
+        return NULL;
+    }
+    if (s_mic_hist.slots == NULL) {
+        memset(storage, 0, sizeof(*storage));
+        return NULL;
+    }
+    live = dbmap_ear_acoustic_active_mic_count();
+    if (live < 1u && sp_mic_get_stream(&stream) == ESP_OK && stream.live_mic_count >= 1u) {
+        live = stream.live_mic_count;
+    }
+    /*
+     * Signature listeners, including START freeze and Critical publish, run
+     * inside ae_device_poll before l0_on_new_window records the window.
+     * Commit the latest analyze result before the scan. The post-poll note
+     * then sees the same sequence and does not push again.
+     */
+    mic_levels_note_analyzed_window();
+    ear_mic_levels_history_finalize(
+        &s_mic_hist,
+        interval_start_mono_us,
+        interval_end_mono_us,
+        live,
+        storage
+    );
+    if (storage->microphone_count == 0u) {
+        return NULL;
+    }
+    return storage;
+}
+#endif
+
 static void l0_on_new_window(const sp_mic_levels_t *levels, bool levels_ok)
 {
 #if defined(CONFIG_DBMAP_EAR_AUDIO_ENGINE) && CONFIG_DBMAP_EAR_AUDIO_ENGINE
@@ -1172,6 +1326,9 @@ static void l0_on_new_window(const sp_mic_levels_t *levels, bool levels_ok)
     }
 #else
     (void)dbmap_ear_mic_l0_poll();
+#endif
+#if CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+    mic_levels_note_analyzed_window();
 #endif
 
     if (!levels_ok || levels == NULL || !levels->valid) {
@@ -1379,7 +1536,16 @@ static bool critical_publish_cb(
     /*
      * Critical END must not depend on L0 availability. Empty measurements keep
      * the payload schema valid; lifecycle already released the binding.
+     * Channel levels are a separate read-only scan and cannot refuse END.
      */
+#if CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+    ear_mic_levels_interval_t mic_storage;
+    const ear_mic_levels_interval_t *mic_levels = mic_levels_for_interval(
+        interval_start_mono_us, capture_mono_us, &mic_storage
+    );
+#else
+    const ear_mic_levels_interval_t *mic_levels = NULL;
+#endif
     esp_err_t err = dbmap_ear_observation_publish_ex(
         s_cfg,
         observation_id,
@@ -1395,7 +1561,8 @@ static bool critical_publish_cb(
         NULL,
         NULL,
         origin,
-        NULL
+        NULL,
+        mic_levels
     );
     if (err != ESP_OK) {
         ESP_LOGW(
@@ -1447,6 +1614,11 @@ static void mgr_build_start_aggregates(
     if (dyn != NULL) {
         out->have_l2 = true;
     }
+#if CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+    (void)mic_levels_for_interval(
+        interval_start_mono_us, capture_mono_us, &out->mic_levels
+    );
+#endif
 }
 
 static void mgr_on_binding_released(
@@ -1529,6 +1701,11 @@ static bool mgr_publish_start(
         assess,
         snap,
         NULL,
+#if CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+        (meas.mic_levels.microphone_count > 0u) ? &meas.mic_levels : NULL,
+#else
+        NULL,
+#endif
         result
     );
 #if CONFIG_DBMAP_EAR_OBS_SERIAL_DIAG
@@ -1620,6 +1797,14 @@ static bool mgr_publish_periodic(
 #endif
     const ear_cls_assessment_wire_t *assess =
         (binding->assessment.present) ? &binding->assessment : NULL;
+#if CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+    ear_mic_levels_interval_t mic_storage;
+    const ear_mic_levels_interval_t *mic_levels = mic_levels_for_interval(
+        interval_start_mono_us, interval_end_mono_us, &mic_storage
+    );
+#else
+    const ear_mic_levels_interval_t *mic_levels = NULL;
+#endif
     esp_err_t err = observation_publish_result(
         s_cfg,
         binding->observation_id,
@@ -1638,6 +1823,7 @@ static bool mgr_publish_periodic(
         assess,
         NULL,
         binding,
+        mic_levels,
         result
     );
 #if CONFIG_DBMAP_EAR_OBS_SERIAL_DIAG
@@ -1722,6 +1908,14 @@ static bool mgr_publish_end(
 #endif
     const ear_cls_assessment_wire_t *assess =
         (binding->assessment.present) ? &binding->assessment : NULL;
+#if CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+    ear_mic_levels_interval_t mic_storage;
+    const ear_mic_levels_interval_t *mic_levels = mic_levels_for_interval(
+        interval_start_mono_us, interval_end_mono_us, &mic_storage
+    );
+#else
+    const ear_mic_levels_interval_t *mic_levels = NULL;
+#endif
     esp_err_t err = observation_publish_result(
         s_cfg,
         binding->observation_id,
@@ -1740,6 +1934,7 @@ static bool mgr_publish_end(
         assess,
         NULL,
         binding,
+        mic_levels,
         result
     );
 #if CONFIG_DBMAP_EAR_OBS_SERIAL_DIAG
@@ -3617,12 +3812,18 @@ esp_err_t dbmap_ear_observation_start(const sp_effective_t *cfg)
         return ESP_ERR_NO_MEM;
     }
 #endif
+#if CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+    mic_levels_bind();
+#endif
     TaskHandle_t obs_task = NULL;
     BaseType_t ok = xTaskCreate(activity_task, "ear_obs", 8192, NULL, 4, &obs_task);
     if (ok == pdPASS && obs_task != NULL) {
         sp_diag_register_task("ear_obs", obs_task);
     }
     if (ok != pdPASS) {
+#if CONFIG_DBMAP_EAR_OBS_PUBLISH_MIC_LEVELS
+        mic_levels_release();
+#endif
 #if EAR_OBS_HISTORY_IN_PSRAM
         heap_caps_free(s_history);
         s_history = NULL;
