@@ -198,11 +198,11 @@ def main() -> None:
         if store.get("device")["last_success"] == restarted:
             raise SystemExit("rotated credential was not attributed")
         channel.stop()
+        time.sleep(3)
         lost = _publish(container, "device-password", "while-telemetry-down")
         refused = _publish(container, "wrong-password", "still-refused")
         if lost.returncode != 0 or refused.returncode == 0:
             raise SystemExit("telemetry loss changed authentication or delivery")
-        time.sleep(3)
         channel.start()
         _share_with_broker(share)
         deadline = time.monotonic() + 15

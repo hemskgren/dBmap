@@ -2,15 +2,21 @@
 
 import os
 import socket
+import struct
 import time
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sensor_platform.security.audit import AuditStore
 from sensor_platform.security.contracts import Credential, Inventory
 from sensor_platform.security.mqtt_telemetry import (
+    CAPACITY,
     KIND_BEACON,
     KIND_CONNECT,
     KIND_DENIAL,
+    MAX_LIST_BYTES,
+    OPEN_ROTATIONS,
+    STATE_EMPTY,
     STATE_ROTATING,
     STATE_STABLE,
     UNATTRIBUTED,
@@ -205,6 +211,54 @@ def test_failed_install_leaves_the_previous_reference_stable(tmp_path):
         assert commands.count("modifyClient") == 1
         assert channel.snapshot.read("ear-1") == (STATE_STABLE, "ear-1/old")
         assert channel.rotations.get("ear-1") is None
+    finally:
+        channel.stop()
+
+
+def test_torn_slot_and_full_table_create_no_use(tmp_path):
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+    try:
+        assert channel.snapshot.publish("ear-1", "ear-1/issued", STATE_STABLE)
+        offset = channel.snapshot._offset(channel.snapshot._index["ear-1"])
+        sequence = struct.unpack_from("<Q", channel.snapshot.map, offset)[0]
+        struct.pack_into("<Q", channel.snapshot.map, offset, sequence + 1)
+        assert channel.snapshot.read("ear-1") == (STATE_EMPTY, "")
+        for index in range(CAPACITY):
+            channel.publish(f"slot-{index}", f"slot-{index}/issued", STATE_STABLE)
+        assert channel.full_table == 1
+        packet, _when = _packet(channel, KIND_CONNECT, "ear-1", UNATTRIBUTED, 4)
+        channel.receive_packet(packet, os.getuid())
+        collector.flush_ready()
+        assert collector.store.get("mqtt-1")["last_success"] is None
+        assert channel.unattributed == 1
+    finally:
+        channel.stop()
+
+
+def test_rotation_cache_and_list_bounds(tmp_path):
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+    try:
+        for index in range(OPEN_ROTATIONS):
+            channel.rotations.insert(f"user-{index}", "", f"user-{index}/next")
+        with pytest.raises(RuntimeError, match="too many open MQTT rotations"):
+            channel.install_client(
+                lambda _body: {}, username="overflow", password="secret", roles=[],
+                new_reference="overflow/next",
+            )
+        oversized = {"totalCount": 1, "clients": [{"username": "ear-1", "pad": "x" * MAX_LIST_BYTES}]}
+        channel.list_clients = lambda: oversized
+        channel.refresh_cache(0)
+        assert channel.cache_state == "unknown"
+        collector.service_id = "hub"
+        denial, _when = _packet(channel, KIND_DENIAL, "ear-1", "", 8)
+        channel.receive_packet(denial, os.getuid())
+        collector.flush_ready()
+        stored = collector.audit.recent(5)
+        assert stored[0].service_id == "hub"
+        assert stored[0].protocol == "mqtt"
+        assert stored[0].credential_id is None
     finally:
         channel.stop()
 
