@@ -13,6 +13,7 @@ from app.device_monitor import start_monitor_thread as start_device_monitor_thre
 from app.logging_config import configure_logging
 from app.mqtt_listener import start_mqtt_thread
 from app.mqtt_security import ensure_broker_security
+from app.mqtt_telemetry import active_broker, start_mqtt_telemetry
 from app.regional_environment import start_weather_worker
 from app.service import reconcile_broker_lifecycle
 from app.sp_security import inventory, local_outbound, security
@@ -58,6 +59,7 @@ def create_app() -> FastAPI:
     init_db()
     if settings.mqtt_enabled:
         _validate_security_settings()
+        start_mqtt_telemetry()
         ensure_broker_security()
         db = SessionLocal()
         try:
@@ -67,7 +69,7 @@ def create_app() -> FastAPI:
         start_mqtt_thread()
     app = FastAPI(title="dBmap hub", version="0.1.0", lifespan=_lifespan)
     app.include_router(router)
-    security.mount(app, inventory, require_security_admin)
+    security.mount(app, inventory, require_security_admin, broker=active_broker())
     if os.getenv("SP_SECURITY_CAPTURE_SOCKET_PEER") == "1":
         # Uvicorn's outer proxy rewriting is disabled in this entry point.
         # Preserve the legacy request/log behavior after the socket capture.

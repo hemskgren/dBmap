@@ -48,7 +48,7 @@ def local_outbound():
                 if security.submit_use("outbound-regional", token):
                     return
                 if credential_id is not None:
-                    security.collector.submit(Use(credential_id, None))
+                    security.collector.submit(Use(credential_id, None, None, None, datetime.now(UTC)))
 
             stack.enter_context(outbound_receiver(path, token, accepted))
         except OSError:
@@ -199,10 +199,14 @@ def credentials():
                     purpose="device firmware access", method="bearer", direction="inbound",
                     status="active", created_at=row.device_api_issued_at, tracking="available",
                 )
+            from app.mqtt_telemetry import active_broker
+
+            channel = active_broker()
             yield Credential(
                 id=security.handle("mqtt", f"{row.mqtt_username}/{row.issued_at.isoformat()}"),
                 principal_id=row.node_id, purpose="device broker access", method="mqtt password",
                 direction="inbound", status="issued", created_at=row.issued_at,
+                tracking="available" if channel and channel.broker_tracking() == "available" else "unavailable",
             )
 
 

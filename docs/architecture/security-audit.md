@@ -1,6 +1,6 @@
 # SP Security audit
 
-**Status** — Implemented in `sp-security` and `sp-security-web`. Local and Regional authentication and authorization paths submit into it. MQTT authentication denials are not ingested.
+**Status** — Implemented in `sp-security` and `sp-security-web`. Local and Regional authentication and authorization paths submit into it. MQTT authentication denials are ingested only from the telemetry plugin, and only when the broker delivers them.
 
 **Capability** — [SP Security](./security.md). Successful use remains a usage record. A credential lifecycle event and a policy outage are audit rows. They use the same collector as denials and a separate queue, so a denial flood does not discard them by filling the denial queue.
 
@@ -10,8 +10,8 @@
 
 | Field | Meaning |
 | --- | --- |
-| `service_id` | The service that owns this database, when `SP_SECURITY_SERVICE_ID` is configured. |
-| `protocol` | `https` for these paths. `mqtt` is reserved and unused. |
+| `service_id` | The service that owns this database, when `SP_SECURITY_SERVICE_ID` is configured. Protocol `mqtt` does not replace it. A broker denial stored by the Local Hub stays `hub`. |
+| `protocol` | `https` for Hub and Regional paths. `mqtt` is used for broker authentication denials observed by the telemetry plugin. |
 | `kind` | `authentication`, `authorization`, `policy`, or `credential`. |
 | `outcome` | `denied`, `unavailable`, or `success`. Success here is a lifecycle record, not ordinary use. |
 | `mechanism` | `bearer`, `bootstrap`, `session`, `password`, or `mqtt-password`. |
@@ -75,4 +75,4 @@ The previous Local and Regional images started on a copy of that migrated databa
 - Events still in memory when the process stops before a successful flush are a reported loss, not reconstructed history.
 - The device token check distinguishes a missing bearer (`credential_missing`) from an unrecognized token (`credential_unrecognized`). A deactivated node is `not_authorized` and can name the node because the token already matched.
 - Regional login failure does not record the username that was offered.
-- MQTT connect denials are not submitted.
+- MQTT connect denials are submitted only when the telemetry plugin observes `MOSQ_EVT_DISCONNECT` with `MOSQ_ERR_AUTH`. A denial whose client id is null is not delivered to any plugin and is not reconstructed. The reason stays empty unless the client presented no username (`credential_missing`). Disabled, unknown, and bad-password results are not distinguished.

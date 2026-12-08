@@ -163,7 +163,9 @@ class SecurityHost:
         if not handled or credential is None:
             return handled
         if self.binding_states.get(credential.id) in {"established", "initialized"}:
-            self.collector.submit(Use(credential.id, address, credential.generation, credential.epoch))
+            self.collector.submit(Use(
+                credential.id, address, credential.generation, credential.epoch, datetime.now(UTC),
+            ))
         return True
 
     def note_policy_unavailable(self) -> None:
@@ -246,7 +248,7 @@ class SecurityHost:
         message = b"sp-security/inventory\0" + source.encode() + b"\0" + generation
         return str(UUID(bytes=hmac.digest(self._key, message, "sha256")[:16], version=4))
 
-    def mount(self, app, inventory, authorize):
+    def mount(self, app, inventory, authorize, broker=None):
         self.refresh()
         self.collector.service_id = self.public_identity().get("service_id")
         peers = frozenset(
@@ -258,4 +260,5 @@ class SecurityHost:
         app.include_router(security_router(
             inventory, authorize, self.collector, self.audit,
             identity=self.public_identity, telemetry=self.telemetry_rows, prefix=self.api_prefix(),
+            broker=broker,
         ))

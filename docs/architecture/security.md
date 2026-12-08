@@ -1,6 +1,6 @@
 # SP Security
 
-**Status** — Inventory, usage, trusted-ingress attribution, and contextual audit aggregation are implemented. MQTT authentication evidence is specified separately and is not implemented. MQTT authentication denials are not ingested.
+**Status** — Inventory, usage, trusted-ingress attribution, and contextual audit aggregation are implemented. MQTT authentication evidence for credentials the Local Hub issued is implemented in that Hub's collector. The running broker does not load it until a separate deployment approval. A denial is ingested only when that broker delivers it.
 
 **Decisions** — [ADR 0001](../adr/0001-sensor-platform-architecture.md) and [ADR 0004](../adr/0004-sensor-platform-server-architecture.md). Operator procedures are in [SP Security operations](../security-operations.md). MQTT evidence is in [MQTT credential visibility](./security-mqtt.md). Audit behavior is in [Audit](./security-audit.md).
 
@@ -10,10 +10,20 @@
 | --- | --- |
 | `packages/sp-security/` | Installable `sp-security` distribution exposing `sensor_platform.security`. Owns principal, credential, role, policy, binding, condition, usage, and audit models. Includes shared persistence, aggregation, trusted IP parsing, read-only API schemas and handlers, and shared tests. |
 | `packages/sp-security-web/` | Browser module for Overview, Principals, Credentials, Roles, Policies, and Audit. The host supplies the authenticated request function, session lifecycle, and navigation. |
-| Product adapters | Map existing verifiers, authorization, credential sources, ingress trust, and storage onto those interfaces. Local lives in `hub/`. Regional lives in `regional/hub/`. A later service, including Observations, mounts the same package against its own database. |
+| Product adapters | Map existing verifiers, authorization, credential sources, ingress trust, and storage onto those interfaces. Local lives in `hub/`. Regional lives in `regional/hub/`. Observations and Operations mount the same package against their own databases when those integrations are approved. |
 | Web shells | Mount the same module and keep their own session handling and branding. |
 
-Products depend on SP. SP does not import a Hub application, a product credential source, an environment key, a product policy, or a Community service. Local and Regional each mount this same package and the same Web module on their own database. They do not keep a second collector, audit schema, migration, read API, or Audit view. A later service, including Observations, does the same. There is no shared Security database and no Security container.
+Products depend on SP. SP does not import a Hub application, a product credential source, an environment key, a product policy, or a Community service. Local and Regional each mount this same package and the same Web module on their own database. They do not keep a second collector, audit schema, migration, read API, or Audit view. Observations and Operations do the same when they are integrated. There is no shared Security database and no Security container.
+
+## Service ownership
+
+`service_id` is the application service that owns that Security database, collector, retention, and API. The participant field `service` is the same owner and selects that process's `base_path`. Local is `hub`. Regional is `regional`. Audit and telemetry rows store that owner. Filtering `service_id` searches one database. It does not name a protocol, a broker, or another service.
+
+The Web module reads every configured participant through its same-origin `base_path` when the local overview lists more than one. Usage from those services is not added together. `correlation` stays `unverified`. The checked-in Local and Regional files each list only themselves.
+
+Each participating application service hosts its own `SecurityHost`. Observations and Operations do not host one yet. The Hub does not collect their telemetry.
+
+Mosquitto is an integration exception inside the Local Hub credential authority. It is not a participant and it does not host a collector. The broker process is the event origin. The Local Hub remains the credential authority, the collector, and the storage owner for device MQTT credentials. Those rows keep `service_id` `hub` and `protocol` `mqtt`. The distinction is recorded in [MQTT credential visibility](./security-mqtt.md). Regional omits broker fields. This exception is not the pattern for Observations, Operations, or any other independent service.
 
 ## Identity
 
@@ -29,7 +39,7 @@ Usage from two services is not added together. `correlation` is `unverified`. Ma
 
 ## Usage
 
-A request is counted once, after the existing path has authorized it and the successful response has completed. Outbound client success is separate from inbound usage. The collector keeps the last successful use when no address is available, and at most five unique trusted addresses per credential. A returning evicted address starts a new address record. Addresses expire after 30 days without use.
+A request is counted once, after the existing path has authorized it and the successful response has completed. Outbound client success is separate from inbound usage. `Use.occurred_at` is that success time. `last_success`, `first_seen`, and `last_used` store it, and `last_success` still moves only forward. A missing `occurred_at` stays the flush time. A time more than two minutes ahead of the collector is rejected and counted. The same rule applies to HTTPS and MQTT. The collector keeps the last successful use when no address is available, and at most five unique trusted addresses per credential. A returning evicted address starts a new address record. Addresses expire after 30 days without use.
 
 Collection is asynchronous. The request path enqueues. One logical collector per database flushes short idempotent batches. The queue holds 4,096 events. The flush interval is 10 seconds. A full queue or a flush that exhausts its retry window reports loss. Restart keeps committed rows and drops anything still queued.
 
@@ -49,7 +59,7 @@ Trusted source attribution accepts an address only from configured ingress that 
 
 These remain specified or deferred. They are not part of the running package:
 
-- MQTT authentication evidence, broker session state, and generation attribution. See [MQTT credential visibility](./security-mqtt.md).
+- Observations and Operations each hosting a SecurityHost, collector, and API on their own database. The participant mechanism already exists. Those integrations are separate work.
 - Credential administration: authorized creation, overlapping rotation, expiration, revocation, and renewal through the existing generation model.
 - Principal and policy administration, allowlist enforcement, and alerts.
 - Federated human identity. Regional username and password authentication stays the current account behavior.

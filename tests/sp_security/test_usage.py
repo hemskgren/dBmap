@@ -218,6 +218,41 @@ store.apply("shared", datetime(2026, 1, 1, tzinfo=UTC), (Use("credential", "203.
     assert store.get("credential")["recent_source_ips"][0]["request_count"] == 1
 
 
+def test_last_success_uses_the_authentication_time(tmp_path):
+    store = UsageStore(create_engine(f"sqlite:///{tmp_path / 'event-time.db'}"))
+    store.migrate()
+    occurred = datetime(2026, 12, 8, 1, 2, 3, tzinfo=UTC)
+    flushed = occurred + timedelta(seconds=9)
+    store.apply("batch", flushed, (Use("credential", "203.0.113.8", None, None, occurred),))
+    assert store.get("credential")["last_success"] == occurred.isoformat()
+    assert store.get("credential")["recent_source_ips"][0]["last_used"] == occurred.isoformat()
+    rejected = store.apply(
+        "future", flushed, (Use("credential", "203.0.113.9", None, None, flushed + timedelta(minutes=3)),),
+    )
+    assert rejected == 1
+    assert store.get("credential")["last_success"] == occurred.isoformat()
+
+
+def test_unobserved_denial_reason_stays_empty(tmp_path):
+    from sensor_platform.security.audit import AuditStore
+    from sensor_platform.security.usage import Failure, UsageCollector
+
+    store = UsageStore(create_engine(f"sqlite:///{tmp_path / 'reason.db'}"))
+    audit = AuditStore(create_engine(f"sqlite:///{tmp_path / 'reason.db'}"))
+    store.migrate()
+    audit.migrate()
+    collector = UsageCollector(store, audit=audit, interval=0.01)
+    collector.submit(Failure(
+        401, datetime(2026, 12, 8, tzinfo=UTC), "mqtt", "mqtt-password",
+        "operation.other", None, "203.0.113.7", None, None, None, False,
+    ))
+    collector.flush_ready()
+    stored = audit.recent(5)
+    assert stored[0].reason is None
+    assert stored[0].protocol == "mqtt"
+    assert stored[0].credential_id is None
+
+
 def test_audit_retry_is_idempotent(tmp_path):
     from sensor_platform.security.audit import AuditEvent, AuditStore
 

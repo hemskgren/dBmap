@@ -38,7 +38,7 @@ def track_outbound(hub_id: str, token: str) -> None:
         return
     credential = security.handle("outbound peer", outbound_reference(hub_id, token))
     if credential is not None:
-        security.collector.submit(Use(credential, None))
+        security.collector.submit(Use(credential, None, None, None, datetime.now(UTC)))
 
 
 def record_peer_generation(hub, actor: str, *, rotated: bool) -> None:

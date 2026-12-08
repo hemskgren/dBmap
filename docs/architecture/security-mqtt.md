@@ -1,10 +1,23 @@
 # MQTT credential visibility
 
-**Status** — Proposed. Implementation is not approved. Do not deploy this design with the Mosquitto 2.1.4 upgrade.
+**Status** — The producer is implemented in `sp-security` and `packages/sp-mqtt-telemetry`. It is not loaded by the running broker. Set `SP_MQTT_TELEMETRY_DIR` only for a disposable broker. Do not recreate the running Hub or Mosquitto as part of this change.
 
 **Baseline** — Eclipse Mosquitto `2.1.4-alpine`, index digest `sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4`. The connect, disconnect, and tick callbacks below were checked against that release. The broker listener remains MQTT on TLS. Dynamic Security remains the authentication plugin.
 
-**Architecture** — [ADR 0004](../adr/0004-sensor-platform-server-architecture.md) and [SP Security](./security.md). This design adds broker authentication evidence. It does not add password administration, allowlists, or a second credential lifecycle. Authentication denials belong on the shared audit collector described in [Audit](./security-audit.md). This design does not submit them.
+**Architecture** — [ADR 0004](../adr/0004-sensor-platform-server-architecture.md) and [SP Security](./security.md). This design adds broker authentication evidence for credentials the Local Hub issued. It does not add password administration, allowlists, a Security service, or a second credential lifecycle. Authentication denials that the broker delivers belong on the Local Hub audit collector described in [Audit](./security-audit.md). A denial whose client id is null is not delivered and is not reconstructed.
+
+## Ownership
+
+Mosquitto is a specific integration exception. It is not a Security participant, and it is not the pattern for Observations or any other independent service. `service_id` keeps its existing meaning: the application service that owns the database.
+
+| Concern | Owner | What is stored or shown |
+| --- | --- | --- |
+| Event origin | Mosquitto process | Connect, disconnect, and tick callbacks. The datagram carries protocol evidence, the broker instance id, and the peer address. |
+| Credential authority | Local Hub inventory | A `Use` is created only when a stable snapshot reference matches a Hub `NodeCredential` `username/issued_at`. The id is `handle("mqtt", reference)`. |
+| Collector ownership | Local Hub `SecurityHost` | The Hub adapter submits into that host's usage and audit collectors. Rows are stamped `service_id` `hub`. `protocol` is `mqtt`. |
+| Storage ownership | Local Hub database | Usage, audit, and the rotation table live in the Hub SQLite file. The session cache is Hub process memory. Plugin counters stay in the broker process and are not a database. |
+
+The Hub does not become a collector for Observations, Operations, or Regional MQTT. Regional has no broker adapter and omits these fields. A later application service mounts the same package on its own database and appears as its own participant.
 
 ## 1. What is recorded
 
@@ -37,7 +50,7 @@ The connect callback only loads memory that was mapped earlier. It copies the se
 
 Other usernames are other slots. Concurrent connections for the rotating username each read `rotating` and are unattributed. A delayed control response does not rewrite a snapshot already taken.
 
-The mapping is created by the Hub at a fixed capacity of 1,024 slots before the broker is expected to attribute anything. Username and reference fields are fixed width: 128 bytes and 192 bytes. A longer username cannot take a slot and stays unattributed. A full table does the same and increments one Hub counter. Empty slots are not scanned from a directory.
+The mapping is created by the Hub at a fixed capacity of 1,024 slots before the broker is expected to attribute anything. The header is 16 bytes so every slot sequence is 8-byte aligned. Username and reference fields are fixed width: 128 bytes and 192 bytes. A longer username cannot take a slot and stays unattributed. A full table does the same and increments one Hub counter. Empty slots are not scanned from a directory.
 
 Crash behavior follows the sequence. An odd sequence is torn and reads as unattributed. A durable `rotating` slot stays rotating across Hub and broker restarts because the file is on the shared volume. Restart does not clear it and does not attribute until `getClient` `textdescription`, the Hub credential row, and a new `stable` publication all name the same reference. A broker restart reloads Dynamic Security and does not rotate passwords.
 
@@ -45,7 +58,7 @@ The plugin maps the file read-only on load and again from `MOSQ_EVT_TICK` if the
 
 ## 4. Connect callback
 
-`MOSQ_EVT_CONNECT`, `MOSQ_EVT_DISCONNECT`, and the non-blocking send path must not call `open`, `stat`, `read`, `write`, `fsync`, `mmap`, or `sleep`, and must not take a lock the Hub can hold. HMAC uses the key already copied into plugin memory. A missing key increments a drop counter and returns. The datagram socket is opened at load; `send` is non-blocking. `EAGAIN` or a short send is one drop. The callback then returns. Broker authentication has already completed and does not wait on telemetry.
+`MOSQ_EVT_CONNECT`, `MOSQ_EVT_DISCONNECT`, and the non-blocking send path must not call `open`, `stat`, `read`, `write`, `fsync`, `mmap`, or `sleep`, and must not take a lock the Hub can hold. HMAC uses the key already copied into plugin memory. A missing key increments a drop counter and returns. The datagram socket is opened at load and again from `MOSQ_EVT_TICK` after a failed send. `send` is non-blocking. `EAGAIN` or a short send is one drop, and that send closes the socket so the next tick can reconnect. The callback then returns. Broker authentication has already completed and does not wait on telemetry.
 
 `MOSQ_EVT_DISCONNECT` carries the client and the reason. It updates session state only. It does not write `Use`.
 
@@ -150,7 +163,7 @@ The Hub may start before or after the broker. Until the mapping, key, and beacon
 
 ## 12. Implementation plan
 
-Implementation waits for a separate approval. The slices below are the order after that approval.
+The producer, Hub adapter, and disposable Mosquitto 2.1.4 checks are implemented. Loading the plugin on a running broker, and the coordinated container dry-run below, wait for a separate deployment approval. No additional container is part of this change.
 
 1. **Platform contract.** Add the snapshot, receiver, rotation helper, and cache in `sp-security` with injected broker read and write functions. Add the coverage and detail fields. Extend `sp-security-web` overview and credential detail. Migrate one additive rotation table with no secret column.
 2. **Plugin.** Add `packages/sp-mqtt-telemetry`, build it inside the pinned image, and run the disposable load test.
@@ -169,7 +182,7 @@ Implementation waits for a separate approval. The slices below are the order aft
 - Disable and enable change `broker_status` and do not change the credential id. Session state follows connect, disconnect, and the bounded cache, and is `unknown` when the cache is stale or over capacity.
 - Overview and credential detail show issuance, broker status, usage, source IPs, telemetry coverage, and session state as separate fields. The list payload stays free of `usage_state` and broker columns.
 - The Clean Consumer exercises the wheel, the Web bundle, and the plugin build without dBmap source. Local and Regional keep their existing authorization decisions.
-- A coordinated dry-run recreates only the Hub and Mosquitto containers and does not replace `mosquitto-data`. Rollback removes the plugin and leaves credentials working.
+- A coordinated dry-run that recreates Hub and Mosquitto together is specified and is not approved. It was not run. Rollback remains: remove `global_plugin` and keep `mosquitto-data`. The disposable broker check does not replace that volume.
 
 ## 14. Limitations
 
@@ -184,12 +197,12 @@ Implementation waits for a separate approval. The slices below are the order aft
 - `msync` before a broker write can stall the administrator rotation request. It must not run on the broker thread.
 - Regional has no Mosquitto in its own composition. Its Security views omit broker fields unless a later adapter supplies them.
 - Historical MQTT activity remains unmeasured. This design does not backfill it.
-- A rejected MQTT connection is an audit event on the shared collector, not a usage row and not a separate broker log. Submitting those denials waits for the audit aggregate. It is not part of implementing this visibility design.
+- A rejected MQTT connection is an audit event on the shared collector, not a usage row and not a separate broker log. The plugin submits it from `MOSQ_EVT_DISCONNECT` when the reason is `MOSQ_ERR_AUTH` and the client id is present. The stored reason stays empty when a username was presented. `credential_missing` is used only when no username was presented. Disabled, unknown, and bad-password results are not distinguished, and a null client id is not reconstructed.
 
-## 15. Decisions required before implementation
+## 15. Accepted decisions
 
-1. Approve forward-only rotation: no attempt to restore the previous MQTT password, and no product password change until the client already has the new secret or the operator accepts lockout.
-2. Approve the shared mount, group 1883, configured sender uid 1883 for the current official image, and a wrapper update that names both `hub` and `mosquitto`.
-3. Approve the bounds: 1,024 snapshot slots, 32 open rotations, cache of 4,096 clients and 1 MiB, beacon interval 10 seconds, future-skew limit two minutes.
-4. Approve `packages/sp-mqtt-telemetry` as the plugin package and the broker fields on overview and credential detail only.
-5. Approve implementation as a separate change from the Mosquitto 2.1.4 deployment. This document does not authorize either one by itself.
+1. Rotation is forward-only. The previous MQTT password is not restored.
+2. The bounds are 1,024 snapshot slots, 32 open rotations, a cache of 4,096 clients and 1 MiB, a beacon interval of 10 seconds, and a future-skew limit of two minutes.
+3. `packages/sp-mqtt-telemetry` is the plugin package. Broker fields appear on overview and credential detail only.
+4. The sender uid stays deployment configuration. The current official image uses 1883. The shared mount and a wrapper that recreates Hub and Mosquitto together are not approved.
+5. Implementation is separate from loading the plugin on a running broker. This document does not authorize that deployment.
