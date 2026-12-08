@@ -8,7 +8,9 @@ x-logging: &default-logging
 
 services:
   mosquitto:
-    image: eclipse-mosquitto:2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
+    image: ${DBMAP_DEPLOYMENT_PROJECT}-mosquitto:local
+    build:
+      context: ./packages/sp-mqtt-telemetry
     platform: linux/amd64
     restart: unless-stopped
     logging: *default-logging
@@ -22,6 +24,7 @@ services:
       - ./shared/mosquitto/certs:/mosquitto/certs:ro
       - ./shared/mosquitto/logs:/mosquitto/log
       - mosquitto-data:/mosquitto/data
+      - mqtt-telemetry:/sp-mqtt-telemetry
     entrypoint: ["/bin/sh", "/docker-entrypoint.sh"]
     healthcheck:
       test: ["CMD-SHELL", "mosquitto_ctrl -o /mosquitto/data/mosquitto-health.options dynsec getClient admin >/dev/null 2>&1"]
@@ -177,6 +180,8 @@ services:
       DBMAP_NGINX_PROBE_PORT: ${DBMAP_HTTPS_PORT:-8443}
       SP_SECURITY_CONFIG: /sp-security.json
       SP_SECURITY_SERVICE_ID: hub
+      SP_MQTT_TELEMETRY_DIR: /sp-mqtt-telemetry
+      SP_MQTT_TELEMETRY_UID: "1883"
       DBMAP_WEATHER_ENABLED: ${DBMAP_WEATHER_ENABLED:-true}
       DBMAP_WEATHER_REGION_ID: ${DBMAP_WEATHER_REGION_ID:-${DBMAP_HUB_ID:-local-01}}
       DBMAP_WEATHER_REGION_LATITUDE: ${DBMAP_WEATHER_REGION_LATITUDE:-59.337926}
@@ -185,6 +190,7 @@ services:
     volumes:
       - bootstrap-data:/data
       - firmware-catalog:/firmware-catalog
+      - mqtt-telemetry:/sp-mqtt-telemetry
       - ./deploy/local/sp-security.json:/sp-security.json:ro
       - ./shared/hub/certs:/certs:ro
     networks:
@@ -346,6 +352,7 @@ services:
 
 volumes:
   mosquitto-data:
+  mqtt-telemetry:
   bootstrap-data:
   operations-data:
   firmware-catalog:

@@ -126,4 +126,21 @@ EOF
 chown mosquitto:mosquitto "$HEALTH_OPTIONS"
 chmod 0600 "$HEALTH_OPTIONS"
 
-exec /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf
+# The mounted broker config stays free of global_plugin. A source rollback
+# restores this script, so the next start no longer activates the plugin even
+# if the shared library is still mounted. A missing library keeps Dynamic
+# Security alone and still lets the broker start.
+RUNTIME_CONF=/mosquitto/data/mosquitto.runtime.conf
+cp /mosquitto/config/mosquitto.conf "$RUNTIME_CONF"
+if [ -f /opt/sp-mqtt-telemetry.so ]; then
+  cat >> "$RUNTIME_CONF" <<'EOF'
+global_plugin /opt/sp-mqtt-telemetry.so
+plugin_opt_socket /sp-mqtt-telemetry/telemetry.sock
+plugin_opt_key /sp-mqtt-telemetry/telemetry.key
+plugin_opt_map /sp-mqtt-telemetry/telemetry.map
+EOF
+fi
+chown mosquitto:mosquitto "$RUNTIME_CONF"
+chmod 0640 "$RUNTIME_CONF"
+
+exec /usr/sbin/mosquitto -c "$RUNTIME_CONF"

@@ -1,6 +1,6 @@
 # MQTT credential visibility
 
-**Status** — The producer is implemented in `sp-security` and `packages/sp-mqtt-telemetry`. It is not loaded by the running broker. Set `SP_MQTT_TELEMETRY_DIR` only for a disposable broker. Do not recreate the running Hub or Mosquitto as part of this change.
+**Status** — The producer is implemented in `sp-security` and `packages/sp-mqtt-telemetry`. The running broker does not load it. Section 11 is the activation procedure. It has been checked with the deployment wrapper and a Compose dry-run, and it has not been applied.
 
 **Baseline** — Eclipse Mosquitto `2.1.4-alpine`, index digest `sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4`. The connect, disconnect, and tick callbacks below were checked against that release. The broker listener remains MQTT on TLS. Dynamic Security remains the authentication plugin.
 
@@ -149,27 +149,50 @@ Credential detail keeps the implemented `usage_state`, `source_attribution`, and
 | Topic ACLs, node provisioning, when a product is allowed to replace a device secret | product adapter in the Hub |
 | Dynsec command transport | existing `sp-security` client, called by the rotation helper through injected functions |
 
-The plugin is built inside the pinned `eclipse-mosquitto:2.1.4-alpine` image so it links musl. The build context is only that package. The recorded outputs are the image digest and the source revision. A host glibc build is not a valid artifact. `global_plugin` loads it. `plugin_use` remains Dynamic Security. A bad plugin path prevents broker start, so a disposable broker must load the `.so` before the live broker is replaced. Telemetry failure after a successful load must not affect authentication.
+The plugin is compiled in a multi-stage build whose only base is the pinned `eclipse-mosquitto:2.1.4-alpine` image, so the result links musl. The build context is only `packages/sp-mqtt-telemetry`. The final stage is that same official image plus `/opt/sp-mqtt-telemetry.so`. A host glibc build is not a valid artifact. `global_plugin` loads the library when the entrypoint finds it. `plugin_use` remains Dynamic Security. Telemetry failure after a successful load must not affect authentication.
 
 Clean Consumer verification installs the same `sp-security` wheel and Web bundle used by the Hubs, with no dBmap source on the path. The neutral app uses synthetic identities and its own store. It publishes a snapshot, receives datagrams as the configured uid, and checks stable attribution, unattributed rotation, HMAC and credential rejection, cache overflow, and the Web broker group. The plugin job is separate and uses only `packages/sp-mqtt-telemetry` plus the pinned image: a disposable broker loads the `.so`, a test client connects, and the neutral receiver accepts one datagram. dBmap compatibility tests stay beside that gate. They check that product ACL and provisioning behavior are unchanged and that the adapter fills `coverage_channel`.
 
 ## 11. Deployment
 
-The snapshot file, HMAC key, and socket live on one new shared mount, mounted at the same path in the Hub and Mosquitto containers. They do not live in `dynamic-security.json` and they are not stored in `mosquitto-data`. The official image runs as uid/gid 1883 without user-namespace remapping. The product adapter configures that uid as the accepted sender and creates the mount owned by the Hub user and group 1883. A deployment that remaps user namespaces must configure the uid the Hub actually observes.
+The snapshot file, HMAC key, and socket live on the named volume `mqtt-telemetry`, mounted at `/sp-mqtt-telemetry` in the Hub and Mosquitto containers. They do not live in `dynamic-security.json` and they are not stored in `mosquitto-data`. The official image runs as uid/gid 1883 without user-namespace remapping. The Hub process creates the directory mode `0750`, the key and mapping mode `0640`, and the socket mode `0660`, and sets their group to `SP_MQTT_TELEMETRY_UID` when it is allowed to. The Hub image runs as root, so that group change works in the container. A deployment that remaps user namespaces must configure the uid the Hub actually observes.
 
-Compose changes add the mount to both services and add `global_plugin` to the broker config. The deployment wrapper rejects an update that would recreate a container other than the services named on the command. Updating only Mosquitto is rejected when the Hub spec also changes. The coordinated command names both `hub` and `mosquitto`. The dry-run must show those two containers recreating and must not replace `mosquitto-data`, the network, or any other service. The new mount is additive.
+`mqtt/mosquitto.conf` does not contain `global_plugin`. The broker entrypoint copies that file to `/mosquitto/data/mosquitto.runtime.conf` and appends the plugin only when `/opt/sp-mqtt-telemetry.so` is a regular file. The project image contains that file. The pinned official image does not, so the same entrypoint leaves Dynamic Security in place and the broker still starts. Persistence, Dynamic Security, and the staged TLS files stay in `mosquitto-data`. Host certificates stay in `shared/mosquitto/certs`.
 
-The Hub may start before or after the broker. Until the mapping, key, and beacon exist, authentication continues and MQTT tracking stays unavailable. Rollback is the previous broker image and the previous config without `global_plugin`, using the same `mosquitto-data` volume. The telemetry mount can remain. Telemetry stops. Passwords, ACLs, TLS, and persistence stay. Restore a `mosquitto-data` backup only if the upgraded broker rewrote state the previous image cannot open.
+The image tag is `${DBMAP_DEPLOYMENT_PROJECT}-mosquitto:local`. Each Local Hub project builds the same plugin source into its own tag. A clean installation needs the package source and the pinned base image. It does not need a shared library compiled on the host.
+
+The coordinated update names `hub`, `web`, and `mosquitto`, and it builds those images. Web is included because the Security bundle from the telemetry change is compiled into `dbmap-web:local`. The wrapper refuses a plan that recreates a network, a volume, or a service that was not named. `mosquitto-data` stays. The Hub environment sets `SP_MQTT_TELEMETRY_DIR=/sp-mqtt-telemetry` and `SP_MQTT_TELEMETRY_UID=1883`. `deploy/local/sp-security.json` and `.env` are not part of this change.
+
+Rollback is the revision before this activation, then the same coordinated update. That revision restores the pinned official image and the entrypoint that does not append `global_plugin`. Checking out that revision without recreating the containers leaves the running processes unchanged. The mounted `mqtt/mosquitto.conf` never contains `global_plugin`, so the checkout itself does not leave the plugin configured for the next start.
+
+Compose's own dry-run reports an image build and then looks up the tag. It does not save that image. Build the project broker image before the dry-run. That build does not recreate containers. The apply command builds again.
+
+```bash
+./scripts/dbmap-compose.sh local-01 check
+./scripts/dbmap-compose.sh local-01 build mosquitto
+./scripts/dbmap-compose.sh local-01 --dry-run up -d --build hub web mosquitto
+./scripts/dbmap-compose.sh local-01 up -d --build hub web mosquitto
+```
+
+Rollback from `5fd32c4`, the revision before this activation:
+
+```bash
+git checkout 5fd32c4e288b1356d4d47b1c634ce7789ab5d535
+./scripts/dbmap-compose.sh local-01 --dry-run up -d --build hub web mosquitto
+./scripts/dbmap-compose.sh local-01 up -d --build hub web mosquitto
+```
+
+Do not use `down -v`. The web source at that revision still contains the Security bundle. The broker returns to the official image, which has no telemetry library.
 
 ## 12. Implementation plan
 
-The producer, Hub adapter, and disposable Mosquitto 2.1.4 checks are implemented. Loading the plugin on a running broker, and the coordinated container dry-run below, wait for a separate deployment approval. No additional container is part of this change.
+The producer, Hub adapter, and disposable Mosquitto 2.1.4 checks are implemented. The coordinated dry-run has been run. Applying the update still needs a separate approval. No additional container is part of this change.
 
 1. **Platform contract.** Add the snapshot, receiver, rotation helper, and cache in `sp-security` with injected broker read and write functions. Add the coverage and detail fields. Extend `sp-security-web` overview and credential detail. Migrate one additive rotation table with no secret column.
 2. **Plugin.** Add `packages/sp-mqtt-telemetry`, build it inside the pinned image, and run the disposable load test.
 3. **Clean Consumer.** Run the neutral app and the plugin job without the dBmap tree.
 4. **dBmap adapter.** Point MQTT inventory at the broker channel, call the rotation helper from the existing provision and password path, and mount the shared directory. Do not change Device Monitor, topic ACLs, or firmware.
-5. **Deployment rehearsal.** Dry-run `hub` and `mosquitto` together on a disposable Compose project. Confirm a bad `.so` fails that project closed, and that removing `global_plugin` returns the broker to Dynamic Security alone.
+5. **Deployment rehearsal.** Build the project Mosquitto image from `packages/sp-mqtt-telemetry` and dry-run `hub`, `web`, and `mosquitto` together. Confirm the official image, which has no library, still starts Dynamic Security alone.
 
 ## 13. Acceptance criteria
 
@@ -182,7 +205,7 @@ The producer, Hub adapter, and disposable Mosquitto 2.1.4 checks are implemented
 - Disable and enable change `broker_status` and do not change the credential id. Session state follows connect, disconnect, and the bounded cache, and is `unknown` when the cache is stale or over capacity.
 - Overview and credential detail show issuance, broker status, usage, source IPs, telemetry coverage, and session state as separate fields. The list payload stays free of `usage_state` and broker columns.
 - The Clean Consumer exercises the wheel, the Web bundle, and the plugin build without dBmap source. Local and Regional keep their existing authorization decisions.
-- A coordinated dry-run that recreates Hub and Mosquitto together is specified and is not approved. It was not run. Rollback remains: remove `global_plugin` and keep `mosquitto-data`. The disposable broker check does not replace that volume.
+- The coordinated dry-run is the wrapper command in section 11. It must recreate Hub and Mosquitto, include Web in the same command, and must not replace `mosquitto-data`. Web is recreated when its built image differs. Applying that update remains a separate approval.
 
 ## 14. Limitations
 
@@ -204,5 +227,5 @@ The producer, Hub adapter, and disposable Mosquitto 2.1.4 checks are implemented
 1. Rotation is forward-only. The previous MQTT password is not restored.
 2. The bounds are 1,024 snapshot slots, 32 open rotations, a cache of 4,096 clients and 1 MiB, a beacon interval of 10 seconds, and a future-skew limit of two minutes.
 3. `packages/sp-mqtt-telemetry` is the plugin package. Broker fields appear on overview and credential detail only.
-4. The sender uid stays deployment configuration. The current official image uses 1883. The shared mount and a wrapper that recreates Hub and Mosquitto together are not approved.
+4. The sender uid stays deployment configuration. The current official image uses 1883. The project image is built per Compose project from `packages/sp-mqtt-telemetry`.
 5. Implementation is separate from loading the plugin on a running broker. This document does not authorize that deployment.

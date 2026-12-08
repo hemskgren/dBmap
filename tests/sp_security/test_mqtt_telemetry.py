@@ -215,6 +215,88 @@ def test_failed_install_leaves_the_previous_reference_stable(tmp_path):
         channel.stop()
 
 
+def test_disable_and_enable_keep_the_credential_identity(tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sensor_platform.security.api import security_router
+
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+    try:
+        channel.last_beacon = datetime.now(UTC)
+        channel.cache_state = "current"
+        channel._clients = {"ear-1": {"disabled": False, "connections": 0}}
+        credential = Credential(
+            id="mqtt-1", principal_id="node", purpose="device broker access",
+            method="mqtt password", direction="inbound", status="issued",
+        )
+        inventory = Inventory(
+            principals=lambda: (), credentials=lambda: (credential,), policies=lambda: (),
+        )
+        app = FastAPI()
+        app.include_router(security_router(
+            inventory, lambda: None, collector, AuditStore(engine), broker=channel,
+        ))
+        client = TestClient(app)
+        enabled = client.get("/api/v1/security/credentials/mqtt-1").json()
+        channel._clients["ear-1"]["disabled"] = True
+        disabled = client.get("/api/v1/security/credentials/mqtt-1").json()
+        channel._clients["ear-1"]["disabled"] = False
+        restored = client.get("/api/v1/security/credentials/mqtt-1").json()
+        assert [enabled["id"], disabled["id"], restored["id"]] == ["mqtt-1", "mqtt-1", "mqtt-1"]
+        assert [enabled["status"], disabled["status"], restored["status"]] == ["issued", "issued", "issued"]
+        assert [enabled["broker_status"], disabled["broker_status"], restored["broker_status"]] == [
+            "enabled", "disabled", "enabled",
+        ]
+    finally:
+        channel.stop()
+
+
+def test_recover_after_crash_before_commit(tmp_path):
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+    calls = []
+
+    def command(body):
+        calls.append(body["command"])
+        return {"data": {"client": {"username": "ear-1", "textdescription": "ear-1/new"}}}
+
+    try:
+        channel.rotations.insert("ear-1", "ear-1/old", "ear-1/new")
+        channel.publish("ear-1", "", STATE_ROTATING)
+        channel.recover(command)
+        assert calls == ["getClient"]
+        assert channel.rotations.get("ear-1")["phase"] == "installed"
+        assert channel.snapshot.read("ear-1") == (STATE_ROTATING, "")
+        packet, _when = _packet(channel, KIND_CONNECT, "ear-1", UNATTRIBUTED, 6)
+        channel.receive_packet(packet, os.getuid())
+        collector.flush_ready()
+        assert collector.store.get("mqtt-1")["last_success"] is None
+        channel.finish("ear-1")
+        assert channel.rotations.get("ear-1") is None
+        assert channel.snapshot.read("ear-1") == (STATE_STABLE, "ear-1/new")
+    finally:
+        channel.stop()
+
+
+def test_recover_restores_the_previous_reference_when_the_password_was_not_applied(tmp_path):
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+
+    def command(body):
+        assert body["command"] == "getClient"
+        return {"data": {"client": {"username": "ear-1", "textdescription": "ear-1/old"}}}
+
+    try:
+        channel.rotations.insert("ear-1", "ear-1/old", "ear-1/new")
+        channel.publish("ear-1", "", STATE_ROTATING)
+        channel.recover(command)
+        assert channel.rotations.get("ear-1") is None
+        assert channel.snapshot.read("ear-1") == (STATE_STABLE, "ear-1/old")
+    finally:
+        channel.stop()
+
+
 def test_torn_slot_and_full_table_create_no_use(tmp_path):
     engine, collector = _collector(tmp_path)
     channel = _telemetry(tmp_path, collector, engine)
