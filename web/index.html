@@ -1835,11 +1835,18 @@
             if (!event.target.closest('button') && !window.getSelection()?.toString()) item.click();
           });
           const timing = [
+            Object.prototype.hasOwnProperty.call(context, 'acoustic_start_utc')
+              && context.acoustic_start_utc
+              && `Acoustic start ${formatSeen(context.acoustic_start_utc)}`,
             context.report_generated_time_utc && `Generated ${formatSeen(context.report_generated_time_utc)}`,
             report.received_time_utc && `Received ${formatSeen(report.received_time_utc)}`,
           ].filter(Boolean);
           if (timing.length) item.title = timing.join(' · ');
           cells[0].append(item);
+          if (Object.prototype.hasOwnProperty.call(context, 'acoustic_start_utc')
+              && context.acoustic_start_utc == null) {
+            cells[0].append(el('div', 'Acoustic start unknown'));
+          }
           cells[1].append(el('span', observationNodeId(report) || 'Unknown'));
           cells[2].append(el('code', uuid || 'Unknown'));
           if (uuid) {

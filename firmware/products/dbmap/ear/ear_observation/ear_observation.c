@@ -143,6 +143,10 @@ typedef struct {
     double signal_level_dbfs;
     double interval_duration_ms;
     double episode_duration_ms;
+    bool episode_duration_unknown;
+    bool emit_acoustic_start;
+    bool acoustic_start_known;
+    char acoustic_start_utc[40];
     int64_t interval_start_mono_us;
     int64_t interval_end_mono_us;
     bool has_measurements;
@@ -757,6 +761,14 @@ esp_err_t dbmap_ear_observation_publish(
     );
 }
 
+typedef struct {
+    bool known;
+    const char *frozen_utc;
+    int64_t mono_us;
+    bool episode_known;
+    double episode_duration_ms;
+} ear_obs_acoustic_statement_t;
+
 static esp_err_t observation_publish_result(
     const sp_effective_t *cfg,
     const char *observation_id,
@@ -776,6 +788,7 @@ static esp_err_t observation_publish_result(
     const ear_obs_promote_snapshot_t *admission,
     const ear_obs_binding_view_t *evidence_binding,
     const ear_mic_levels_interval_t *mic_levels,
+    const ear_obs_acoustic_statement_t *acoustic,
     sp_mqtt_publish_result_t *result
 )
 {
@@ -842,6 +855,51 @@ static esp_err_t observation_publish_result(
         return time_err == ESP_ERR_INVALID_STATE ? ESP_ERR_INVALID_STATE : time_err;
     }
 
+    char acoustic_utc_buf[40];
+    const char *acoustic_utc = NULL;
+    bool episode_unknown = false;
+    double episode_ms = episode_duration_ms;
+    if (acoustic != NULL) {
+        if (!acoustic->known) {
+            episode_unknown = true;
+        } else if (acoustic->frozen_utc != NULL && acoustic->frozen_utc[0] != '\0') {
+            acoustic_utc = acoustic->frozen_utc;
+        } else {
+            const char *ignored_quality = timing_quality;
+            double ignored_uncertainty = uncertainty_ms;
+            esp_err_t acoustic_err = format_event_time_for_interval_start(
+                acoustic->mono_us,
+                acoustic_utc_buf,
+                &ignored_quality,
+                &ignored_uncertainty
+            );
+            if (acoustic_err != ESP_OK) {
+                ESP_LOGW(TAG, "refuse observation publish: acoustic start has no wall mapping");
+                return acoustic_err == ESP_ERR_INVALID_STATE
+                    ? ESP_ERR_INVALID_STATE
+                    : acoustic_err;
+            }
+            acoustic_utc = acoustic_utc_buf;
+#if defined(CONFIG_DBMAP_EAR_AUDIO_ENGINE) && CONFIG_DBMAP_EAR_AUDIO_ENGINE
+            if (s_obs_mgr != NULL) {
+                ear_obs_manager_note_acoustic_start_utc(
+                    s_obs_mgr, observation_id, acoustic_utc_buf
+                );
+            }
+#endif
+        }
+        if (acoustic->known) {
+            if (strcmp(emission_kind, "start") == 0 && acoustic_utc != NULL) {
+                snprintf(event_time, sizeof(event_time), "%s", acoustic_utc);
+            }
+            if (acoustic->episode_known) {
+                episode_ms = acoustic->episode_duration_ms;
+            } else {
+                episode_unknown = true;
+            }
+        }
+    }
+
     uint32_t sequence = 0;
     esp_err_t seq_err = seq_allocate_consumed(&sequence);
     if (seq_err != ESP_OK) {
@@ -864,7 +922,11 @@ static esp_err_t observation_publish_result(
         .clock_offset_ms = 0.0,
         .timestamp_uncertainty_ms = uncertainty_ms,
         .interval_duration_ms = interval_duration_ms,
-        .episode_duration_ms = episode_duration_ms,
+        .episode_duration_ms = episode_ms,
+        .episode_duration_unknown = episode_unknown,
+        .emit_acoustic_start = acoustic != NULL,
+        .acoustic_start_known = acoustic != NULL && acoustic->known,
+        .acoustic_start_utc = acoustic_utc,
         .emission_kind = emission_kind,
         .termination_reason = termination_reason,
         .origin = origin,
@@ -964,7 +1026,7 @@ esp_err_t dbmap_ear_observation_publish_ex(
         cfg, observation_id, has_signal_level_dbfs, signal_level_dbfs,
         interval_duration_ms, episode_duration_ms, capture_timestamp_monotonic_us,
         interval_start_monotonic_us, emission_kind, termination_reason, measurements,
-        signature, dynamics, origin, assessment, NULL, NULL, mic_levels, NULL
+        signature, dynamics, origin, assessment, NULL, NULL, mic_levels, NULL, NULL
     );
 }
 
@@ -1631,6 +1693,29 @@ static void mgr_on_binding_released(
     ear_obs_start_retain_drop(observation_id, generation);
 }
 
+static void acoustic_statement_from_binding(
+    const ear_obs_binding_view_t *binding,
+    int64_t interval_end_mono_us,
+    bool at_origin,
+    ear_obs_acoustic_statement_t *out
+)
+{
+    memset(out, 0, sizeof(*out));
+    if (binding == NULL || out == NULL) {
+        return;
+    }
+    out->known = binding->acoustic_start_known;
+    out->frozen_utc = binding->acoustic_start_utc;
+    out->mono_us = binding->acoustic_start_mono_us;
+    out->episode_known = ear_obs_acoustic_episode_ms(
+        binding->acoustic_start_known,
+        binding->acoustic_start_mono_us,
+        interval_end_mono_us,
+        at_origin,
+        &out->episode_duration_ms
+    );
+}
+
 static bool mgr_publish_start(
     sp_mqtt_publish_result_t *result,
     const ear_obs_binding_view_t *binding,
@@ -1674,6 +1759,11 @@ static bool mgr_publish_start(
     const int64_t iv_start = meas.interval_start_mono_us;
     const int64_t capture_us = meas.capture_mono_us;
     const double interval_ms = (double)(capture_us - iv_start) / 1000.0;
+    const int64_t event_anchor = binding->acoustic_start_known
+        ? binding->acoustic_start_mono_us
+        : iv_start;
+    ear_obs_acoustic_statement_t acoustic;
+    acoustic_statement_from_binding(binding, capture_us, true, &acoustic);
     bool has_lvl = true;
     double lvl = (double)snap->ema_rms_dbfs;
 #if CONFIG_DBMAP_EAR_OBS_L0
@@ -1691,7 +1781,7 @@ static bool mgr_publish_start(
         interval_ms,
         0.0,
         capture_us,
-        iv_start,
+        event_anchor,
         "start",
         NULL,
         &meas.l0,
@@ -1706,6 +1796,7 @@ static bool mgr_publish_start(
 #else
         NULL,
 #endif
+        &acoustic,
         result
     );
 #if CONFIG_DBMAP_EAR_OBS_SERIAL_DIAG
@@ -1761,8 +1852,10 @@ static bool mgr_publish_periodic(
 #endif
     const double interval_ms =
         (double)(interval_end_mono_us - interval_start_mono_us) / 1000.0;
-    const double ep_ms =
-        (double)(interval_end_mono_us - binding->start_mono_us) / 1000.0;
+    ear_obs_acoustic_statement_t acoustic;
+    acoustic_statement_from_binding(
+        binding, interval_end_mono_us, false, &acoustic
+    );
     dbmap_l0_interval_t local_iv;
     dbmap_l1_interval_t local_l1;
     dbmap_l2_interval_t local_l2;
@@ -1811,7 +1904,7 @@ static bool mgr_publish_periodic(
         has_lvl,
         lvl,
         interval_ms,
-        ep_ms,
+        0.0,
         interval_end_mono_us,
         interval_start_mono_us,
         "periodic",
@@ -1824,6 +1917,7 @@ static bool mgr_publish_periodic(
         NULL,
         binding,
         mic_levels,
+        &acoustic,
         result
     );
 #if CONFIG_DBMAP_EAR_OBS_SERIAL_DIAG
@@ -1881,8 +1975,10 @@ static bool mgr_publish_end(
     }
     const double interval_ms =
         (double)(interval_end_mono_us - interval_start_mono_us) / 1000.0;
-    const double ep_ms =
-        (double)(interval_end_mono_us - binding->start_mono_us) / 1000.0;
+    ear_obs_acoustic_statement_t acoustic;
+    acoustic_statement_from_binding(
+        binding, interval_end_mono_us, false, &acoustic
+    );
     dbmap_l0_interval_t local_iv;
     dbmap_l1_interval_t local_l1;
     dbmap_l2_interval_t local_l2;
@@ -1922,7 +2018,7 @@ static bool mgr_publish_end(
         has_lvl,
         lvl,
         interval_ms > 0.0 ? interval_ms : (double)CONFIG_DBMAP_EAR_OBS_INTERVAL_MS,
-        ep_ms,
+        0.0,
         interval_end_mono_us,
         interval_start_mono_us,
         "end",
@@ -1935,6 +2031,7 @@ static bool mgr_publish_end(
         NULL,
         binding,
         mic_levels,
+        &acoustic,
         result
     );
 #if CONFIG_DBMAP_EAR_OBS_SERIAL_DIAG
@@ -3184,6 +3281,10 @@ static esp_err_t publish_ota_end_snapshot(const ear_obs_end_snapshot_t *snap)
         .timestamp_uncertainty_ms = uncertainty_ms,
         .interval_duration_ms = snap->interval_duration_ms,
         .episode_duration_ms = snap->episode_duration_ms,
+        .episode_duration_unknown = snap->episode_duration_unknown,
+        .emit_acoustic_start = snap->emit_acoustic_start,
+        .acoustic_start_known = snap->acoustic_start_known,
+        .acoustic_start_utc = snap->acoustic_start_utc,
         .emission_kind = snap->emission_kind,
         .termination_reason = snap->termination_reason,
         .origin = NULL,
@@ -3265,6 +3366,49 @@ static void ota_close_locked(void *ctx)
             (double)(now_us - slot->last_report_end_mono_us) / 1000.0;
         snap->episode_duration_ms =
             (double)(now_us - slot->episode_start_mono_us) / 1000.0;
+#if defined(CONFIG_DBMAP_EAR_AUDIO_ENGINE) && CONFIG_DBMAP_EAR_AUDIO_ENGINE
+        if (slot->producer_tag == EAR_OBS_PRODUCER_MGR && s_obs_mgr_ready && s_obs_mgr != NULL) {
+            bool known = false;
+            int64_t acoustic_us = 0;
+            snap->emit_acoustic_start = true;
+            if (!ear_obs_manager_copy_acoustic_start(
+                    s_obs_mgr,
+                    slot->observation_id,
+                    &known,
+                    &acoustic_us,
+                    snap->acoustic_start_utc
+                ) || !known) {
+                snap->acoustic_start_known = false;
+                snap->episode_duration_unknown = true;
+                snap->acoustic_start_utc[0] = '\0';
+            } else {
+                double episode_ms = 0.0;
+                snap->acoustic_start_known = true;
+                if (snap->acoustic_start_utc[0] == '\0') {
+                    const char *ignored_quality = "unsynchronized";
+                    double ignored_uncertainty = 0.0;
+                    if (format_event_time_for_interval_start(
+                            acoustic_us,
+                            snap->acoustic_start_utc,
+                            &ignored_quality,
+                            &ignored_uncertainty
+                        ) != ESP_OK) {
+                        snap->acoustic_start_known = false;
+                        snap->acoustic_start_utc[0] = '\0';
+                        snap->episode_duration_unknown = true;
+                    }
+                }
+                if (snap->acoustic_start_known
+                    && ear_obs_acoustic_episode_ms(
+                        true, acoustic_us, now_us, false, &episode_ms
+                    )) {
+                    snap->episode_duration_ms = episode_ms;
+                } else if (snap->acoustic_start_known) {
+                    snap->episode_duration_unknown = true;
+                }
+            }
+        }
+#endif
         snap->has_signal_level_dbfs = false;
 #if CONFIG_DBMAP_EAR_OBS_L0
         l0_finalize_interval(

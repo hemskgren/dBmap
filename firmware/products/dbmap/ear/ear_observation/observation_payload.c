@@ -601,7 +601,12 @@ char *dbmap_observation_build_json(const dbmap_observation_fields_t *fields)
         return NULL;
     }
     if (fields->capture_timestamp_monotonic_us < 0 || fields->timestamp_uncertainty_ms < 0.0 ||
-        fields->interval_duration_ms < 0.0 || fields->episode_duration_ms < 0.0) {
+        fields->interval_duration_ms < 0.0 ||
+        (!fields->episode_duration_unknown && fields->episode_duration_ms < 0.0)) {
+        return NULL;
+    }
+    if (fields->emit_acoustic_start && fields->acoustic_start_known
+        && (fields->acoustic_start_utc == NULL || fields->acoustic_start_utc[0] == '\0')) {
         return NULL;
     }
     if (fields->has_signal_level_dbfs && fields->signal_level_dbfs > 0.0) {
@@ -662,7 +667,18 @@ char *dbmap_observation_build_json(const dbmap_observation_fields_t *fields)
     }
     cJSON_AddNumberToObject(context, "timestamp_uncertainty_ms", fields->timestamp_uncertainty_ms);
     cJSON_AddNumberToObject(context, "interval_duration_ms", fields->interval_duration_ms);
-    cJSON_AddNumberToObject(context, "episode_duration_ms", fields->episode_duration_ms);
+    if (fields->episode_duration_unknown) {
+        cJSON_AddNullToObject(context, "episode_duration_ms");
+    } else {
+        cJSON_AddNumberToObject(context, "episode_duration_ms", fields->episode_duration_ms);
+    }
+    if (fields->emit_acoustic_start) {
+        if (fields->acoustic_start_known) {
+            cJSON_AddStringToObject(context, "acoustic_start_utc", fields->acoustic_start_utc);
+        } else {
+            cJSON_AddNullToObject(context, "acoustic_start_utc");
+        }
+    }
     cJSON_AddStringToObject(context, "emission_kind", fields->emission_kind);
     if (fields->termination_reason != NULL) {
         cJSON_AddStringToObject(context, "termination_reason", fields->termination_reason);

@@ -10,6 +10,7 @@ from pydantic import (
     Field,
     Tag,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from sensor_platform.device_management.installation import InstallationMetadataBody
@@ -419,7 +420,12 @@ class ObservationContext(BaseModel):
     clock_offset_ms: float | None = Field(default=None, allow_inf_nan=False)
     timestamp_uncertainty_ms: float = Field(ge=0, allow_inf_nan=False)
     interval_duration_ms: float = Field(ge=0, allow_inf_nan=False)
-    episode_duration_ms: float = Field(ge=0, allow_inf_nan=False)
+    episode_duration_ms: float | None = Field(ge=0, allow_inf_nan=False)
+    # Omitted: this report does not state acoustic-start knowledge.
+    # JSON null: the publisher states that the acoustic start is unknown.
+    # A timestamp: that UTC is the frozen candidate acoustic start.
+    # Offset sign is not a firmware generation identifier.
+    acoustic_start_utc: datetime | None = None
     emission_kind: Literal["start", "periodic", "end", "complete"]
     termination_reason: (
         Literal["natural", "invalid_hold", "ota_reboot", "report_rotation"] | None
@@ -439,6 +445,41 @@ class ObservationContext(BaseModel):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("event_time_utc must include a timezone")
         return value.astimezone(UTC)
+
+    @field_validator("acoustic_start_utc")
+    @classmethod
+    def normalize_acoustic_start(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("acoustic_start_utc must include a timezone")
+        return value.astimezone(UTC)
+
+    @model_serializer(mode="wrap")
+    def omit_unstated_acoustic_start(self, serializer, _info):
+        """Keep an omitted acoustic start omitted in JSON.
+
+        A default of null would otherwise become an explicit unknown start
+        on the next validation, including Hub list readback.
+        """
+        payload = serializer(self)
+        if (
+            isinstance(payload, dict)
+            and "acoustic_start_utc" not in self.model_fields_set
+        ):
+            payload.pop("acoustic_start_utc", None)
+        return payload
+
+    @model_validator(mode="after")
+    def couple_acoustic_start_and_episode(self):
+        stated = "acoustic_start_utc" in self.model_fields_set
+        if not stated:
+            if self.episode_duration_ms is None:
+                raise ValueError("episode_duration_ms is required unless acoustic start is stated")
+            return self
+        if self.acoustic_start_utc is None and self.episode_duration_ms is not None:
+            raise ValueError("unknown acoustic start cannot carry an episode duration")
+        return self
 
 
 class ObservationSpatial(BaseModel):

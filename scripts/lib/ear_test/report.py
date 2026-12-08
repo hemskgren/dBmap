@@ -9,6 +9,14 @@ from typing import Any
 from lib.ear_test.job import JobController
 from lib.ear_test.store import load_observations
 from lib.ear_test.summary import build_summary
+from lib.observation_timing import (
+    acoustic_start_label,
+    episode_label,
+    interval_duration_ms,
+    report_context,
+    signal_level_dbfs,
+    statement,
+)
 
 
 def render_report_html(
@@ -145,7 +153,8 @@ def render_report_html(
     <thead>
       <tr>
         <th>node</th><th>seq</th><th>event_time</th><th>received_time</th>
-        <th>duration_ms</th><th>level</th>
+        <th>acoustic_start</th><th>generated</th>
+        <th>duration_ms</th><th>episode_ms</th><th>level</th>
         <th>phase(recv)</th><th>period(recv)</th><th>period(event)</th><th>payload</th>
       </tr>
     </thead>
@@ -273,11 +282,33 @@ def _ear_row(node_id: str, data: dict[str, Any]) -> str:
     )
 
 
+def _timing_cells(payload: dict[str, Any]) -> tuple[str, str, str, str]:
+    context = report_context(payload)
+    acoustic_state, acoustic_value = statement(context, "acoustic_start_utc")
+    episode_state, episode_value = statement(context, "episode_duration_ms")
+    hierarchical = isinstance(payload.get("context"), dict)
+    if hierarchical:
+        acoustic = acoustic_start_label(acoustic_state, acoustic_value)
+        episode = episode_label(episode_state, episode_value)
+    else:
+        acoustic = "—" if acoustic_state == "omitted" else acoustic_start_label(
+            acoustic_state, acoustic_value
+        )
+        episode = "—" if episode_state == "omitted" else episode_label(
+            episode_state, episode_value
+        )
+    generated = context.get("report_generated_time_utc")
+    generated_text = generated if isinstance(generated, str) else "—"
+    return acoustic, generated_text, str(interval_duration_ms(payload)), episode
+
+
 def _obs_row(row: dict[str, Any]) -> str:
     payload = row.get("payload") or {}
     assoc = row.get("association") or {}
     disagree = "1" if assoc.get("received_event_disagree") else "0"
     cls = "disagree" if disagree == "1" else ""
+    acoustic, generated, duration, episode = _timing_cells(payload)
+    level = signal_level_dbfs(payload)
     return (
         f"<tr class='{cls}' data-ear='{html.escape(str(row.get('node_id') or ''))}' "
         f"data-period='{html.escape(str(assoc.get('period_id_by_received') or ''))}' "
@@ -286,8 +317,11 @@ def _obs_row(row: dict[str, Any]) -> str:
         f"<td>{html.escape(str(row.get('sequence_number')))}</td>"
         f"<td>{html.escape(str(row.get('event_time_utc')))}</td>"
         f"<td>{html.escape(str(row.get('received_time_utc')))}</td>"
-        f"<td>{html.escape(str(payload.get('duration_ms')))}</td>"
-        f"<td>{html.escape(str(payload.get('signal_level_dbfs')))}</td>"
+        f"<td>{html.escape(acoustic)}</td>"
+        f"<td>{html.escape(generated)}</td>"
+        f"<td>{html.escape(duration)}</td>"
+        f"<td>{html.escape(episode)}</td>"
+        f"<td>{html.escape(str(level))}</td>"
         f"<td>{html.escape(str(assoc.get('phase_by_received')))}</td>"
         f"<td>{html.escape(str(assoc.get('period_id_by_received')))}</td>"
         f"<td>{html.escape(str(assoc.get('period_id_by_event')))}</td>"

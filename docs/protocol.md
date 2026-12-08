@@ -248,13 +248,56 @@ the validated envelope; the API returns it plus `received_time_utc`.
 
 #### Normal EAR admission evidence and Assessment (#134)
 
-Normal EAR START represents its lifecycle anchor. An empty START interval has
-zero duration and zero elapsed episode time. Optional interval aggregates may
-be empty, and a START level may be the Candidate EMA. PERIODIC and END preserve
-their actual report interval bounds even when those bounds precede earlier
-emissions. Lifecycle order follows device sequence. Hub reception follows
-`received_time_utc`. Optional `context.report_generated_time_utc` captures the
-report construction time when wall clock mapping is available.
+Normal EAR START from the Observation Manager carries two anchors. The
+lifecycle open anchor is the last owned evidence end on direct admission, or
+the pending-drain handoff when admission was queued. It is not rewritten by
+promotion delay or report generation. The acoustic start is inherited from
+the Candidate Engine at admission and then frozen.
+
+`ce_level_history_t.first_start_us` is the start of the first evidence window
+associated with that candidate (`window_end - duration`). It stays in place
+when that window's level sample is invalid and when later `gap_events`
+advance. It is not candidate creation, which is the end of the same window
+(`admission.created_ms`), and it is not the promotion decision
+(`admission.promoted_ms`). A zero-duration first window collapses
+`first_start_us` onto creation time. That value, an unset zero, or a start
+later than the lifecycle anchor is not a verified acoustic start. The
+publisher then sends `context.acoustic_start_utc` as JSON null and
+`episode_duration_ms` as JSON null. It does not copy the lifecycle, promotion,
+generation, or reception time into the acoustic start.
+
+A verified start sets `context.acoustic_start_utc` to that frozen instant on
+START, PERIODIC, and END. START `event_time_utc` is the same instant. START
+`interval_duration_ms` and START `episode_duration_ms` stay 0. The START
+measurement aggregate stays empty and is still clipped at the lifecycle
+anchor, so the lead-in is not published as an L0/L1/L2 or microphone interval.
+PERIODIC and END keep their RMS interval bounds, including a first PERIODIC
+that begins before promotion. Their `episode_duration_ms` is the interval end
+minus the acoustic start: elapsed acoustic time, including gaps, not the sum
+of measurement intervals and not accumulated active time. When that difference
+would be negative, `episode_duration_ms` is JSON null while
+`acoustic_start_utc` stays set.
+
+`context.capture_timestamp_monotonic_us` on START remains the lifecycle
+anchor. `report_generated_time_utc` remains construction time. Hub
+`received_time_utc` remains ingestion time. Admission offsets are signed
+integer milliseconds from START `event_time_utc`, truncated by dividing each
+monotonic timestamp to milliseconds before subtraction. A sub-millisecond
+separation can therefore appear as offset 0. Offset 0, a negative offset, or
+the absence of `acoustic_start_utc` is not a firmware generation identifier.
+
+`acoustic_start_utc` omitted means this report does not state acoustic-start
+knowledge. Historical firmware, the legacy RMS publisher, and Critical Path
+reports omit it. Their `event_time_utc` keeps its existing interval-beginning
+meaning. JSON null means the publisher looked and the acoustic start is
+unknown. A timestamp means that UTC is the acoustic start.
+
+An empty START interval still has zero duration. Optional interval aggregates
+may be empty, and a START level may be the Candidate EMA. PERIODIC and END
+preserve their actual report interval bounds even when those bounds precede
+earlier emissions. Lifecycle order follows device sequence. Hub reception
+follows `received_time_utc`. Optional `context.report_generated_time_utc`
+captures the report construction time when wall clock mapping is available.
 
 `acoustic.evidence` accepts strict `ear_ev_v1` and `ear_ev_v2` variants. v2 uses
 `"schema": "ear_ev_v2", "version": 2` and can contain `admission` on START and
@@ -263,8 +306,9 @@ evidence schemas, and the v2 writer is enabled only where that reader is already
 deployed. Legacy firmware and reports stay accepted. Roll writers back before
 removing the compatible reader while v2 rows are stored.
 
-Admission offsets are signed milliseconds from START's acoustic timestamp,
-with that report's timing quality and uncertainty. `created_ms` is the first
+Admission offsets are signed milliseconds from START `event_time_utc`,
+with that report's timing quality and uncertainty. When the acoustic start
+is verified, that timestamp is the acoustic start. `created_ms` is the first
 association's window-end marker; `promoted_ms` represents the promotion
 decision. The first acoustic start and last acoustic end bound measured
 Candidate evidence. Candidate ID is local and scoped to the promotion.

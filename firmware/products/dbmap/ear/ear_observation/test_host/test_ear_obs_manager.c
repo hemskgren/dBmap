@@ -4240,6 +4240,20 @@ static void test_p7_fifo_end_anchor_and_attempt_clock(void)
     plant(&f.ce, 7202u, AE_CAND_ACTIVE, 4u, -31.0f);
     plant(&f.ce, 7203u, AE_CAND_ACTIVE, 4u, -32.0f);
     age_evidence(&f.ce, 7203u, 1000000);
+    {
+        ae_candidate_t *queued = NULL;
+        for (uint8_t i = 0; i < CE_MAX_CANDIDATES; i++) {
+            if (f.ce.slots[i].in_use && f.ce.slots[i].candidate_id == 7203u) {
+                queued = &f.ce.slots[i];
+                break;
+            }
+        }
+        EXPECT(queued != NULL);
+        queued->created_mono_us = 1500000;
+        queued->level_history.first_start_us = 500000;
+        queued->level_history.invalid_levels = 1u;
+        queued->gap_events = 1u;
+    }
     EXPECT(promote_with_reserve(&f, 7201u, 7201000));
     EXPECT(promote_with_reserve(&f, 7202u, 7202000));
     EXPECT(promote_with_reserve(&f, 7203u, 1000000));
@@ -4263,6 +4277,10 @@ static void test_p7_fifo_end_anchor_and_attempt_clock(void)
     const int bi = find_bind_idx(&f, 7203u);
     EXPECT(bi >= 0);
     EXPECT(f.om.bind[bi].start_mono_us == handoff);
+    EXPECT(f.om.bind[bi].acoustic_start_known);
+    EXPECT(f.om.bind[bi].acoustic_start_mono_us == 500000);
+    EXPECT(f.om.bind[bi].acoustic_start_mono_us != handoff);
+    EXPECT(f.om.bind[bi].acoustic_start_mono_us != promo);
     EXPECT(f.om.bind[bi].start_capture_mono_us == handoff);
     EXPECT(f.om.bind[bi].start_capture_mono_us != promo);
     EXPECT(g_emit.sample[2].capture == handoff);
@@ -4644,11 +4662,77 @@ static void test_owned_assessment_replays(void)
     }
 }
 
+static void test_acoustic_start_frozen_from_candidate(void)
+{
+    int64_t ignored = 99;
+    EXPECT(!ear_obs_acoustic_start_accept(0, 2000, 3000, &ignored));
+    EXPECT(ignored == 99);
+    EXPECT(!ear_obs_acoustic_start_accept(1000, 1000, 3000, &ignored));
+    EXPECT(ignored == 99);
+    EXPECT(!ear_obs_acoustic_start_accept(4000, 5000, 3000, &ignored));
+    EXPECT(ignored == 99);
+    int64_t accepted = 0;
+    EXPECT(ear_obs_acoustic_start_accept(10000000, 11000000, 20015000, &accepted));
+    EXPECT(accepted == 10000000);
+
+    double episode = -1.0;
+    EXPECT(ear_obs_acoustic_episode_ms(true, 10000000, 0, true, &episode));
+    EXPECT(episode == 0.0);
+    EXPECT(ear_obs_acoustic_episode_ms(true, 10000000, 22010134, false, &episode));
+    EXPECT(episode > 12010.133 && episode < 12010.135);
+    EXPECT(!ear_obs_acoustic_episode_ms(false, 0, 22010134, false, &episode));
+    EXPECT(!ear_obs_acoustic_episode_ms(true, 10000000, 9999999, false, &episode));
+
+    fixture_t f;
+    fixture_init(&f, false);
+    ae_candidate_t *known = plant(&f.ce, 8100u, AE_CAND_ACTIVE, 4u, -30.0f);
+    EXPECT(known != NULL);
+    known->created_mono_us = 11000000;
+    known->level_history.first_start_us = 10000000;
+    known->level_history.invalid_levels = 1u;
+    known->gap_events = 2u;
+    age_evidence(&f.ce, 8100u, 20015000);
+    EXPECT(promote_with_reserve(&f, 8100u, 30000000));
+    const int bi = find_bind_idx(&f, 8100u);
+    EXPECT(bi >= 0);
+    EXPECT(f.om.bind[bi].acoustic_start_known);
+    EXPECT(f.om.bind[bi].acoustic_start_mono_us == 10000000);
+    EXPECT(f.om.bind[bi].start_mono_us == 20015000);
+    host_obs_poll(&f.om, 40000000);
+    EXPECT(f.om.bind[bi].acoustic_start_mono_us == 10000000);
+    EXPECT(f.om.bind[bi].start_mono_us == 20015000);
+    ear_obs_manager_note_acoustic_start_utc(
+        &f.om, f.om.bind[bi].observation_id, "2026-12-07T18:26:31.788Z"
+    );
+    ear_obs_manager_note_acoustic_start_utc(
+        &f.om, f.om.bind[bi].observation_id, "2026-12-07T18:26:41.803Z"
+    );
+    EXPECT(strcmp(f.om.bind[bi].acoustic_start_utc, "2026-12-07T18:26:31.788Z") == 0);
+
+    ae_candidate_t *unknown = plant(&f.ce, 8101u, AE_CAND_ACTIVE, 2u, -31.0f);
+    EXPECT(unknown != NULL);
+    unknown->created_mono_us = 5000000;
+    unknown->level_history.first_start_us = 5000000;
+    age_evidence(&f.ce, 8101u, 6000000);
+    EXPECT(promote_with_reserve(&f, 8101u, 7000000));
+    const int ui = find_bind_idx(&f, 8101u);
+    EXPECT(ui >= 0);
+    EXPECT(!f.om.bind[ui].acoustic_start_known);
+    EXPECT(f.om.bind[ui].acoustic_start_mono_us == 0);
+    EXPECT(f.om.bind[ui].start_mono_us == 6000000);
+    ear_obs_manager_note_acoustic_start_utc(
+        &f.om, f.om.bind[ui].observation_id, "2026-12-07T18:26:41.803Z"
+    );
+    EXPECT(f.om.bind[ui].acoustic_start_utc[0] == '\0');
+    fixture_fini(&f);
+}
+
 int main(void)
 {
     printf(
-        "host admission_snapshot_bytes=%u\n",
-        (unsigned)sizeof(ear_obs_promote_snapshot_t)
+        "host admission_snapshot_bytes=%u manager_bytes=%u\n",
+        (unsigned)sizeof(ear_obs_promote_snapshot_t),
+        (unsigned)sizeof(ear_obs_manager_t)
     );
     test_owned_assessment_replays();
     test_no_promote_no_obs();
@@ -4744,6 +4828,7 @@ int main(void)
     test_p7_same_poll_admits_without_retry();
     test_p7_late_poll_one_retry();
     test_p7_product_section_start_before_unlock();
+    test_acoustic_start_frozen_from_candidate();
 
     if (g_failures != 0) {
         fprintf(stderr, "%d failure(s)\n", g_failures);

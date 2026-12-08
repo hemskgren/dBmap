@@ -111,6 +111,68 @@ def valid_observation_payload(node_id: str = "SIM-EAR-001") -> dict:
     }
 
 
+def test_stored_payload_keeps_omitted_acoustic_start_omitted() -> None:
+    from app.service import observation_payload_json
+
+    legacy = ObservationBody.model_validate(valid_observation_payload())
+    stored = json.loads(observation_payload_json(legacy))
+    assert "acoustic_start_utc" not in stored["context"]
+    assert stored["context"]["episode_duration_ms"] == 850.0
+    dumped = legacy.model_dump(mode="json")
+    assert "acoustic_start_utc" not in dumped["context"]
+    ObservationBody.model_validate(dumped)
+
+    unknown = valid_observation_payload()
+    unknown["context"]["acoustic_start_utc"] = None
+    unknown["context"]["episode_duration_ms"] = None
+    stored_unknown = json.loads(
+        observation_payload_json(ObservationBody.model_validate(unknown))
+    )
+    assert stored_unknown["context"]["acoustic_start_utc"] is None
+    assert stored_unknown["context"]["episode_duration_ms"] is None
+
+    known = valid_observation_payload()
+    known["context"]["acoustic_start_utc"] = "2026-12-07T18:26:31.788Z"
+    known["context"]["episode_duration_ms"] = 0
+    stored_known = json.loads(
+        observation_payload_json(ObservationBody.model_validate(known))
+    )
+    assert stored_known["context"]["acoustic_start_utc"].startswith("2026-12-07T18:26:31.788")
+
+
+def test_acoustic_start_statement_is_explicit() -> None:
+    from pydantic import ValidationError
+
+    legacy = valid_observation_payload()
+    ObservationBody.model_validate(legacy)
+    legacy["context"].pop("episode_duration_ms")
+    with pytest.raises(ValidationError):
+        ObservationBody.model_validate(legacy)
+
+    unknown = valid_observation_payload()
+    unknown["context"]["acoustic_start_utc"] = None
+    unknown["context"]["episode_duration_ms"] = None
+    ObservationBody.model_validate(unknown)
+    unknown["context"]["episode_duration_ms"] = 0
+    with pytest.raises(ValidationError):
+        ObservationBody.model_validate(unknown)
+
+    known = valid_observation_payload()
+    known["context"]["acoustic_start_utc"] = "2026-12-07T18:26:31.788Z"
+    known["context"]["episode_duration_ms"] = 12010.134
+    ObservationBody.model_validate(known)
+    known["context"]["episode_duration_ms"] = None
+    ObservationBody.model_validate(known)
+
+    zero_offset = valid_observation_payload()
+    zero_offset["context"]["acoustic_start_utc"] = "2026-12-07T18:26:31.788Z"
+    zero_offset["context"]["episode_duration_ms"] = 0
+    ObservationBody.model_validate(zero_offset)
+    historical_zero = valid_observation_payload()
+    historical_zero["context"]["episode_duration_ms"] = 0
+    ObservationBody.model_validate(historical_zero)
+
+
 def test_create_provision_and_desired_state() -> None:
     app = create_app()
     client = TestClient(app)

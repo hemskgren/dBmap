@@ -9,6 +9,12 @@ from typing import Any
 from lib.ear_test.job import JobController
 from lib.ear_test.models import format_utc, parse_utc, utc_now
 from lib.ear_test.store import load_observations
+from lib.observation_timing import (
+    interval_duration_ms,
+    report_context,
+    signal_level_dbfs,
+    statement,
+)
 
 
 def build_summary(controller: JobController) -> dict[str, Any]:
@@ -34,18 +40,34 @@ def build_summary(controller: JobController) -> dict[str, Any]:
 
     ear_summaries = {}
     for node_id, items in sorted(by_ear.items()):
-        durations = [
-            float(item["payload"]["duration_ms"])
-            for item in items
-            if isinstance(item.get("payload"), dict)
-            and isinstance(item["payload"].get("duration_ms"), (int, float))
-        ]
-        levels = [
-            float(item["payload"]["signal_level_dbfs"])
-            for item in items
-            if isinstance(item.get("payload"), dict)
-            and isinstance(item["payload"].get("signal_level_dbfs"), (int, float))
-        ]
+        durations: list[float] = []
+        episodes: list[float] = []
+        levels: list[float] = []
+        acoustic_counts = {"known": 0, "unknown": 0, "omitted": 0}
+        for item in items:
+            payload = item.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            interval = interval_duration_ms(payload)
+            if interval is not None:
+                durations.append(interval)
+            context = report_context(payload)
+            episode_state, episode_value = statement(context, "episode_duration_ms")
+            if (
+                episode_state == "known"
+                and isinstance(episode_value, (int, float))
+                and not isinstance(episode_value, bool)
+            ):
+                episodes.append(float(episode_value))
+            acoustic_state, _acoustic_value = statement(context, "acoustic_start_utc")
+            if "context" not in payload and acoustic_state == "omitted":
+                # Flat historical rows have no acoustic-start field to omit.
+                pass
+            else:
+                acoustic_counts[acoustic_state] = acoustic_counts.get(acoustic_state, 0) + 1
+            level = signal_level_dbfs(payload)
+            if level is not None:
+                levels.append(level)
         received_times = sorted(
             t
             for t in (parse_utc(item.get("received_time_utc")) for item in items)
@@ -58,6 +80,8 @@ def build_summary(controller: JobController) -> dict[str, Any]:
         ear_summaries[node_id] = {
             "observation_count": len(items),
             "duration_ms": _stats(durations),
+            "episode_duration_ms": _stats(episodes),
+            "acoustic_start_counts": acoustic_counts,
             "signal_level_dbfs": _stats(levels),
             "inter_received_seconds": _stats(gaps),
         }
@@ -166,7 +190,12 @@ def build_summary(controller: JobController) -> dict[str, Any]:
         ),
         "notes": [
             "Counts describe Observations received by the Hub during the job.",
-            "No START/PERIODIC/END or acoustic-episode conclusions are made.",
+            "No START/PERIODIC/END conclusions are inferred from reception time.",
+            (
+                "duration_ms is the payload interval length. episode_duration_ms counts "
+                "only numeric device-stated episodes. JSON null is unknown and is not "
+                "stored as zero. An omitted acoustic_start_utc is not a firmware marker."
+            ),
             ("final_collection is a trailing poll window after the last active period; "
             "it is not an active test period. event_time_utc may still refer to an "
             "earlier interval."),

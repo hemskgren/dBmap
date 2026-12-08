@@ -4211,9 +4211,15 @@ components:
           minimum: 0.0
           title: Interval Duration Ms
         episode_duration_ms:
+          title: Episode Duration Ms
           type: number
           minimum: 0.0
-          title: Episode Duration Ms
+          nullable: true
+        acoustic_start_utc:
+          title: Acoustic Start Utc
+          type: string
+          format: date-time
+          nullable: true
         emission_kind:
           type: string
           enum:

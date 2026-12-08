@@ -38,6 +38,20 @@ typedef struct {
     double timestamp_uncertainty_ms;
     double interval_duration_ms;
     double episode_duration_ms;
+    /**
+     * When true, episode_duration_ms is omitted as a number and JSON null is
+     * emitted. Used when the acoustic start is unknown, or a known start has
+     * no non-negative elapsed time to this interval end.
+     */
+    bool episode_duration_unknown;
+    /**
+     * Normal Observation Manager reports set this. Critical Path and the
+     * legacy RMS publisher leave it false so the field is omitted.
+     * known false emits JSON null. known true requires acoustic_start_utc.
+     */
+    bool emit_acoustic_start;
+    bool acoustic_start_known;
+    const char *acoustic_start_utc;
     const char *emission_kind; /* required */
     /** Required for end/complete; NULL omits (invalid for those kinds). */
     const char *termination_reason;

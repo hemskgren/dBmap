@@ -14,6 +14,14 @@ from lib.ear_test.job import JobController
 from lib.ear_test.models import format_utc
 from lib.ear_test.store import load_observations
 from lib.ear_test.summary import build_summary
+from lib.observation_timing import (
+    acoustic_start_label,
+    episode_label,
+    interval_duration_ms,
+    report_context,
+    signal_level_dbfs,
+    statement,
+)
 
 
 def render_analysis_md(
@@ -201,19 +209,27 @@ def render_analysis_md(
     else:
         lines.append(
             "| EAR | n | duration_ms median | duration_ms min/max | "
+            "episode_ms median | acoustic start known/unknown/omitted | "
             "level_dbfs median | level_dbfs min/max |"
         )
-        lines.append("|---|---:|---:|---|---:|---|")
+        lines.append("|---|---:|---:|---|---:|---|---:|---|")
         for node_id, ear in sorted(ears.items()):
             dur = ear.get("duration_ms") or {}
+            episode = ear.get("episode_duration_ms") or {}
+            acoustic = ear.get("acoustic_start_counts") or {}
             lvl = ear.get("signal_level_dbfs") or {}
             lines.append(
-                "| `{ear}` | {n} | {dmed} | {dmin} / {dmax} | {lmed} | {lmin} / {lmax} |".format(
+                "| `{ear}` | {n} | {dmed} | {dmin} / {dmax} | {emed} | "
+                "{known}/{unknown}/{omitted} | {lmed} | {lmin} / {lmax} |".format(
                     ear=node_id,
                     n=ear.get("observation_count", 0),
                     dmed=_num(dur.get("median")),
                     dmin=_num(dur.get("min")),
                     dmax=_num(dur.get("max")),
+                    emed=_num(episode.get("median")),
+                    known=acoustic.get("known", 0),
+                    unknown=acoustic.get("unknown", 0),
+                    omitted=acoustic.get("omitted", 0),
                     lmed=_num(lvl.get("median")),
                     lmin=_num(lvl.get("min")),
                     lmax=_num(lvl.get("max")),
@@ -221,7 +237,10 @@ def render_analysis_md(
             )
         lines.append("")
         lines.append(
-            "`duration_ms` and `signal_level_dbfs` are copied from Observation payloads. "
+            "`duration_ms` is the payload interval length. "
+            "`episode_duration_ms` median uses numeric device-stated episodes only. "
+            "JSON null is unknown and is not treated as zero. "
+            "Omitted `acoustic_start_utc` is not a firmware generation marker. "
             "No emit-kind inference is applied."
         )
     lines.append("")
@@ -259,9 +278,10 @@ def render_analysis_md(
         lines.append("")
         lines.append(
             "| received_time_utc | node_id | seq | event_time_utc | "
-            "duration_ms | signal_level_dbfs | phase_recv | period_recv | disagree |"
+            "acoustic_start | generated | duration_ms | episode_ms | "
+            "signal_level_dbfs | phase_recv | period_recv | disagree |"
         )
-        lines.append("|---|---|---:|---|---:|---:|---|---|---|")
+        lines.append("|---|---|---:|---|---|---|---:|---|---:|---|---|---|")
         ordered = sorted(
             observations,
             key=lambda row: str(row.get("received_time_utc") or ""),
@@ -269,14 +289,35 @@ def render_analysis_md(
         for row in ordered[:20]:
             payload = row.get("payload") or {}
             assoc = row.get("association") or {}
+            context = report_context(payload) if isinstance(payload, dict) else {}
+            acoustic_state, acoustic_value = statement(context, "acoustic_start_utc")
+            episode_state, episode_value = statement(context, "episode_duration_ms")
+            if not isinstance(payload, dict) or "context" not in payload:
+                if acoustic_state == "omitted":
+                    acoustic_text = "—"
+                else:
+                    acoustic_text = acoustic_start_label(acoustic_state, acoustic_value)
+                episode_text = (
+                    "—"
+                    if episode_state == "omitted"
+                    else episode_label(episode_state, episode_value)
+                )
+            else:
+                acoustic_text = acoustic_start_label(acoustic_state, acoustic_value)
+                episode_text = episode_label(episode_state, episode_value)
+            generated = context.get("report_generated_time_utc") if isinstance(context, dict) else None
+            timing_payload = payload if isinstance(payload, dict) else {}
             lines.append(
-                "| {recv} | `{node}` | {seq} | {event} | {dur} | {lvl} | {phase} | {period} | {dis} |".format(
+                "| {recv} | `{node}` | {seq} | {event} | {acoustic} | {generated} | {dur} | {episode} | {lvl} | {phase} | {period} | {dis} |".format(
                     recv=row.get("received_time_utc") or "—",
                     node=row.get("node_id") or "—",
                     seq=row.get("sequence_number") if row.get("sequence_number") is not None else "—",
                     event=row.get("event_time_utc") or "—",
-                    dur=_num(payload.get("duration_ms")),
-                    lvl=_num(payload.get("signal_level_dbfs")),
+                    acoustic=acoustic_text,
+                    generated=generated or "—",
+                    dur=_num(interval_duration_ms(timing_payload)),
+                    episode=episode_text,
+                    lvl=_num(signal_level_dbfs(timing_payload)),
                     phase=assoc.get("phase_by_received") or "—",
                     period=assoc.get("period_id_by_received") or "—",
                     dis="yes" if assoc.get("received_event_disagree") else "no",

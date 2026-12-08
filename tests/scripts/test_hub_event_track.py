@@ -3037,6 +3037,92 @@ def test_candidate_lead_in_is_retained_separately_for_ended_ears(ear_count):
     for earlier in assembled[:-1]:
         assert earlier.interval_end == datetime(2026, 12, 6, 12, 0, 5, tzinfo=UTC)
         assert earlier.interval_end < late.interval_start
-    assert "Candidate acoustic bounds" in "\n".join(
-        hub_event_track.format_assembled_observation_lines(assembled)
+    rendered = "\n".join(hub_event_track.format_assembled_observation_lines(assembled))
+    assert "Candidate acoustic bounds" in rendered
+    assert "acoustic start: not stated" in rendered
+
+
+def test_acoustic_start_known_null_and_omitted_stay_distinct() -> None:
+    known = _hierarchical_report(
+        observation_id="11111111-1111-4111-8111-111111111111",
+        node_id="EAR-004",
+        sequence_number=1,
+        event_time_utc="2026-12-07T18:26:31.788Z",
+        emission_kind="start",
+        interval_duration_ms=0,
+        episode_duration_ms=0,
+    )
+    known["context"]["acoustic_start_utc"] = "2026-12-07T18:26:31.788Z"
+    known["context"]["report_generated_time_utc"] = "2026-12-07T18:26:42.047Z"
+    known["acoustic"]["evidence"] = {
+        "schema": "ear_ev_v2",
+        "admission": {
+            "candidate_id": 1394,
+            "first_evidence_start_ms": 0,
+            "created_ms": 1000,
+            "last_evidence_end_ms": 10015,
+            "promoted_ms": 10244,
+        },
+    }
+    known_text = hub_event_track.format_observation(known)
+    assert "acoustic start 2026-12-07T18:26:31.788Z" in known_text
+    assert "episode 0" in known_text
+    assert "generated 2026-12-07T18:26:42.047Z" in known_text
+    assert "first 0 created 1000 last 10015 promoted 10244" in known_text
+
+    unknown = _hierarchical_report(
+        observation_id="11111111-1111-4111-8111-111111111111",
+        node_id="EAR-004",
+        sequence_number=2,
+        event_time_utc="2026-12-07T18:26:41.803Z",
+        emission_kind="end",
+        interval_duration_ms=1000,
+        episode_duration_ms=0,
+    )
+    unknown["context"]["acoustic_start_utc"] = None
+    unknown["context"]["episode_duration_ms"] = None
+    unknown_text = hub_event_track.format_observation(unknown)
+    assert "acoustic start unknown" in unknown_text
+    assert "episode unknown" in unknown_text
+    assert "18:26:42" not in unknown_text
+
+    omitted = _hierarchical_report(
+        observation_id="22222222-2222-4222-8222-222222222222",
+        node_id="EAR-001",
+        sequence_number=3,
+        event_time_utc="2026-12-07T18:26:41.803Z",
+        emission_kind="end",
+        episode_duration_ms=1995.139,
+    )
+    omitted_text = hub_event_track.format_observation(omitted)
+    assert "acoustic start not stated" in omitted_text
+    assert "episode 1995.139" in omitted_text
+
+    summary = hub_event_track.summarize_observation_lifecycles([known, unknown])
+    assert summary.combined.completed_observations == 1
+    assert summary.combined.completed_with_duration == 0
+    assert any("stated episode_duration_ms as unknown" in note for note in summary.quality_notes)
+
+    legacy = _hierarchical_report(
+        observation_id="33333333-3333-4333-8333-333333333333",
+        node_id="EAR-002",
+        sequence_number=1,
+        event_time_utc="2026-12-07T18:00:00Z",
+        emission_kind="start",
+    )
+    legacy_end = _hierarchical_report(
+        observation_id="33333333-3333-4333-8333-333333333333",
+        node_id="EAR-002",
+        sequence_number=2,
+        event_time_utc="2026-12-07T18:00:10Z",
+        emission_kind="end",
+        episode_duration_ms=10000,
+    )
+    legacy_end["context"].pop("episode_duration_ms")
+    omitted_summary = hub_event_track.summarize_observation_lifecycles([legacy, legacy_end])
+    assert omitted_summary.combined.completed_with_duration == 0
+    assert any("lacked usable" in note for note in omitted_summary.quality_notes)
+    assert not any(
+        "stated episode_duration_ms as unknown" in note
+        for note in omitted_summary.quality_notes
     )
