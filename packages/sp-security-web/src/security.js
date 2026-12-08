@@ -62,6 +62,7 @@ const LABELS = {
   broker_last_beacon_at: 'Broker beacon',
   broker_dropped_connects: 'Dropped connects',
   broker_unattributed_connects: 'Unattributed connects',
+  broker_excluded_connects: 'Excluded connects',
   broker_cache: 'Broker cache',
 };
 
@@ -500,7 +501,7 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
           if (Object.prototype.hasOwnProperty.call(data, 'broker_tracking')) {
             renderMeta(content, data, [
               'broker_tracking', 'broker_instance_id', 'broker_last_beacon_at',
-              'broker_dropped_connects', 'broker_unattributed_connects', 'broker_cache',
+              'broker_dropped_connects', 'broker_unattributed_connects', 'broker_excluded_connects', 'broker_cache',
             ]);
           }
         } else renderMeta(content, data, fields);

@@ -29,10 +29,11 @@
 #define CAPACITY 1024
 #define HEADER_SIZE 16
 #define SLOT_SIZE 336
-#define PAYLOAD_SIZE 461
+#define PAYLOAD_SIZE 469
 #define USERNAME_LEN 128
 #define REFERENCE_LEN 192
 #define STATE_STABLE 1
+#define STATE_EXCLUDED 3
 #define KIND_CONNECT 1
 #define KIND_DENIAL 2
 #define KIND_BEACON 3
@@ -53,6 +54,7 @@ static uint64_t connects_seen;
 static uint64_t connects_sent;
 static uint64_t connects_dropped;
 static uint64_t unattributed_sent;
+static uint64_t excluded_sent;
 static uint64_t beacons_sent;
 static uint64_t beacons_dropped;
 static uint64_t invalid_refused;
@@ -176,10 +178,14 @@ static void read_reference(const char *username, char *reference, size_t referen
 		seq1 = __atomic_load_n((uint64_t *)slot, __ATOMIC_ACQUIRE);
 		state = slot[8];
 		seq2 = __atomic_load_n((uint64_t *)slot, __ATOMIC_ACQUIRE);
-		if(seq1 != seq2 || (seq1 & 1u) != 0 || state != STATE_STABLE){
+		if(seq1 != seq2 || (seq1 & 1u) != 0 || (state != STATE_STABLE && state != STATE_EXCLUDED)){
 			continue;
 		}
 		if(memcmp(slot + 16, username, name_len) == 0 && slot[16 + name_len] == '\0'){
+			if(state == STATE_EXCLUDED){
+				snprintf(reference, reference_size, "excluded");
+				return;
+			}
 			size_t ref_len = strnlen((char *)slot + 144, REFERENCE_LEN);
 			if(ref_len > 0 && ref_len < reference_size){
 				memcpy(reference, slot + 144, ref_len);
@@ -223,6 +229,7 @@ static void fill_identity(unsigned char *payload, int kind, const char *username
 	put_u64(payload + 437, beacons_sent);
 	put_u64(payload + 445, beacons_dropped);
 	put_u64(payload + 453, invalid_refused);
+	put_u64(payload + 461, excluded_sent);
 }
 
 static void transmit(const unsigned char *payload)
@@ -277,6 +284,8 @@ static int connect_callback(int event, void *event_data, void *userdata)
 	read_reference(username, reference, sizeof(reference));
 	if(strcmp(reference, "unattributed") == 0){
 		unattributed_sent++;
+	}else if(strcmp(reference, "excluded") == 0){
+		excluded_sent++;
 	}
 	fill_identity(payload, KIND_CONNECT, username, address, mosquitto_client_port(data->client), reference);
 	transmit(payload);
