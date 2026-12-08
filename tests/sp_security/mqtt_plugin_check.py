@@ -1,8 +1,8 @@
 """Disposable Mosquitto 2.1.4 check for the telemetry plugin.
 
-This does not use the running Compose project. It builds the plugin inside the
-pinned image, starts a separate broker, and checks success, denial, delivery,
-and that a bad password is still refused.
+This does not use the running Compose project. It builds the project Mosquitto
+image from the plugin package, starts a separate broker, and checks success,
+denial, delivery, and that a bad password is still refused.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from sensor_platform.security.mqtt_telemetry import (
 from sensor_platform.security.usage import UsageCollector, UsageStore
 from sqlalchemy import create_engine
 
-IMAGE = "eclipse-mosquitto:2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4"
+IMAGE = "sp-mqtt-telemetry:repro"
 ROOT = Path(__file__).resolve().parents[2]
 PASSWORD = "disposable-telemetry-secret-32xx"
 
@@ -46,10 +46,14 @@ def main() -> None:
     data.mkdir()
     container = f"sp-mqtt-telemetry-{os.getpid()}"
     try:
-        run(["docker", "build", "-t", "sp-mqtt-telemetry-build", str(ROOT / "packages/sp-mqtt-telemetry")])
-        create = run(["docker", "create", "--name", f"{container}-so", "sp-mqtt-telemetry-build"])
-        run(["docker", "cp", f"{create.stdout.strip()}:/sp-mqtt-telemetry.so", str(work / "plugin.so")])
-        run(["docker", "rm", create.stdout.strip()])
+        run(["docker", "build", "-t", IMAGE, str(ROOT / "packages/sp-mqtt-telemetry")])
+        baked = subprocess.run(
+            ["docker", "run", "--rm", "--entrypoint", "sh", IMAGE, "-c",
+             "test -f /opt/sp-mqtt-telemetry.so && ! command -v gcc"],
+            text=True, capture_output=True, check=False,
+        )
+        if baked.returncode != 0:
+            raise SystemExit(f"built image is missing the plugin or still contains the compiler\n{baked.stderr}")
         run([
             "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
             "-keyout", str(certs / "ca.key"), "-out", str(certs / "ca.crt"),
@@ -80,10 +84,6 @@ def main() -> None:
             "sys_interval 2\n"
             "plugin_load dynsec /usr/lib/mosquitto_dynamic_security.so\n"
             "plugin_opt_config_file /mosquitto/data/dynamic-security.json\n"
-            "global_plugin /opt/sp-mqtt-telemetry.so\n"
-            "plugin_opt_socket /share/telemetry.sock\n"
-            "plugin_opt_key /share/telemetry.key\n"
-            "plugin_opt_map /share/telemetry.map\n"
             "listener 8883 0.0.0.0\n"
             "protocol mqtt\n"
             "cafile /mosquitto/data/runtime/ca.crt\n"
@@ -118,15 +118,14 @@ def main() -> None:
             "-v", f"{config}:/mosquitto/config/mosquitto.conf:ro",
             "-v", f"{certs}:/mosquitto/certs:ro",
             "-v", f"{data}:/mosquitto/data",
-            "-v", f"{share}:/share",
-            "-v", f"{work / 'plugin.so'}:/opt/sp-mqtt-telemetry.so:ro",
+            "-v", f"{share}:/sp-mqtt-telemetry",
             "-v", f"{ROOT / 'mqtt/docker-entrypoint.sh'}:/docker-entrypoint.sh:ro",
             "--entrypoint", "/bin/sh", IMAGE, "/docker-entrypoint.sh",
         ])
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline:
             top = subprocess.run(["docker", "top", container], text=True, capture_output=True, check=False)
-            if "mosquitto -c /mosquitto/config/mosquitto.conf" in top.stdout:
+            if "mosquitto -c /mosquitto/data/mosquitto.runtime.conf" in top.stdout:
                 break
             time.sleep(0.2)
         else:

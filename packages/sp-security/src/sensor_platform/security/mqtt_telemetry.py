@@ -334,8 +334,16 @@ class BrokerTelemetry:
     def covers(self, credential_id: str) -> bool:
         return self.username_for(credential_id) is not None
 
+    def _grant_broker_group(self, path: Path) -> None:
+        """Give the configured broker uid group access. A non-root host keeps the owner."""
+        try:
+            os.chown(path, -1, self.sender_uid)
+        except OSError:
+            return
+
     def start(self) -> None:
         self.directory.mkdir(mode=0o750, parents=True, exist_ok=True)
+        self._grant_broker_group(self.directory)
         key_path = self.directory / "telemetry.key"
         if not key_path.exists():
             fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
@@ -344,9 +352,11 @@ class BrokerTelemetry:
             finally:
                 os.close(fd)
         os.chmod(key_path, 0o640)
+        self._grant_broker_group(key_path)
         self.key = key_path.read_bytes()
         self.rotations.migrate()
         self.snapshot = Snapshot(self.directory / "telemetry.map")
+        self._grant_broker_group(self.snapshot.path)
         if self.socket_path.exists():
             self.socket_path.unlink()
         self._stop.clear()
@@ -361,8 +371,11 @@ class BrokerTelemetry:
             self._thread.join(timeout=2)
         if self.snapshot is not None:
             self.snapshot.close()
-        if self.socket_path.exists():
-            self.socket_path.unlink()
+        try:
+            if self.socket_path.exists():
+                self.socket_path.unlink()
+        except OSError:
+            return
 
     def publish(self, username: str, reference: str, state: int) -> None:
         if self.snapshot is None or not self.snapshot.publish(username, reference, state):
@@ -600,6 +613,7 @@ class BrokerTelemetry:
         server.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
         server.bind(str(self.socket_path))
         os.chmod(self.socket_path, 0o660)
+        self._grant_broker_group(self.socket_path)
         server.settimeout(0.2)
         self._ready.set()
         try:

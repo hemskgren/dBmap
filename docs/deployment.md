@@ -106,11 +106,11 @@ Operations is the infrastructure monitor. It uses the `operations-data` volume a
 
 ## Networks, volumes, and images
 
-Local networks are `default`, internal `opa-private`, and internal `firmware-private`. Local volumes are `mosquitto-data`, `bootstrap-data`, `operations-data`, `firmware-catalog`, `firmware-artifacts`, and `observations-data`. Regional networks are `proxy`, `local-api-egress`, and internal `services`. Regional volumes are `regional-data` and `regional-firmware`. Compose prefixes every name with the project, for example `dbmap-local-01_bootstrap-data`.
+Local networks are `default`, internal `opa-private`, and internal `firmware-private`. Local volumes are `mosquitto-data`, `mqtt-telemetry`, `bootstrap-data`, `operations-data`, `firmware-catalog`, `firmware-artifacts`, and `observations-data`. Regional networks are `proxy`, `local-api-egress`, and internal `services`. Regional volumes are `regional-data` and `regional-firmware`. Compose prefixes every name with the project, for example `dbmap-local-01_bootstrap-data`.
 
 Do not add custom labels to networks, volumes, or services to record deployment identity. Compose already labels them with the project, and extra labels change the configuration hash. The next `up` then tries to replace the network or volume. The Hub database is `bootstrap-data`. The Regional database is `regional-data`. Replacing either volume deletes that database.
 
-The Local web image tag `dbmap-web:local` is shared by every Local Compose file. Preflight stops a second project from building or replacing that tag while another project is using it. Giving each Local Hub its own web image tag is future work and is not done here. Public images such as Mosquitto and OPA are not treated as project collisions.
+The Local web image tag `dbmap-web:local` is shared by every Local Compose file. Preflight stops a second project from building or replacing that tag while another project is using it. Giving each Local Hub its own web image tag is future work and is not done here. The Local Mosquitto image tag is `${DBMAP_DEPLOYMENT_PROJECT}-mosquitto:local`, so each project builds its own. Public images such as OPA are not treated as project collisions.
 
 ## Data, backup, and reset
 
@@ -118,7 +118,7 @@ Normal `down` keeps named volumes. `down -v` is rejected. To copy a database, le
 
 ## Mosquitto 2.1.4
 
-The Local broker image is `eclipse-mosquitto:2.1.4-alpine`, pinned by the index digest in `compose.yaml`. Docker Hub does not publish an untagged `2.1.4` image. `latest` currently points at that same index, but the Compose file names the version tag and the digest. The image is Alpine 3.24. Official manifests exist for `linux/amd64`, `linux/arm64`, `linux/arm/v6`, `linux/386`, `linux/ppc64le`, and `linux/s390x`. This deployment selects `linux/amd64`.
+The Local broker image is `${DBMAP_DEPLOYMENT_PROJECT}-mosquitto:local`. Compose builds it from `packages/sp-mqtt-telemetry`. Both stages use the pinned `eclipse-mosquitto:2.1.4-alpine` digest, and the build context is that package only. The final image adds `/opt/sp-mqtt-telemetry.so` and leaves the official entrypoint user, Dynamic Security plugin, and persistence paths unchanged. Docker Hub does not publish an untagged `2.1.4` image. The base image is Alpine 3.24. Official manifests exist for `linux/amd64`, `linux/arm64`, `linux/arm/v6`, `linux/386`, `linux/ppc64le`, and `linux/s390x`. This deployment selects `linux/amd64`. A clean installation builds this image from source. It does not require a shared library compiled on the host. The activation command, including the Web image, is in [MQTT authentication telemetry](./architecture/security-mqtt.md).
 
 2.1.3 is the critical security release. 2.1.4 keeps those fixes and restores legacy SHA-512 password verification, which 2.1.3 rejected. The running broker is the pinned 2.1.2 Alpine image. Its Dynamic Security file and Mosquitto persistence stay in the `mosquitto-data` volume. An upgrade does not reprovision devices or rotate MQTT passwords.
 
