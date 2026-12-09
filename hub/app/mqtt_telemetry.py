@@ -13,6 +13,7 @@ from sensor_platform.security.mqtt import MqttSecurityError
 from sensor_platform.security.mqtt_telemetry import STATE_STABLE, BrokerTelemetry
 from sqlalchemy import select
 
+from app.config import settings
 from app.db import SessionLocal
 from app.models import NodeCredential
 from app.sp_security import security
@@ -59,6 +60,15 @@ def _list_clients() -> dict:
     return data
 
 
+def _configured_exclusions() -> tuple[str, ...]:
+    names: list[str] = []
+    for username in (settings.mqtt_admin_username, settings.mqtt_username):
+        name = username.strip()
+        if name and name not in names:
+            names.append(name)
+    return tuple(names)
+
+
 def _publish_known(channel: BrokerTelemetry) -> None:
     with SessionLocal() as db:
         for row in db.scalars(select(NodeCredential)):
@@ -91,6 +101,7 @@ def start_mqtt_telemetry() -> None:
         channel.start()
         channel.recover(_command)
         _publish_known(channel)
+        channel.exclude(_configured_exclusions())
     except (OSError, MqttSecurityError):
         channel.stop()
         return

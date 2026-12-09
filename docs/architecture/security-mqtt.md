@@ -46,7 +46,7 @@ The plugin does not keep a flag file and a reference file, and it does not read 
 3. It adds one again, making the sequence even, with a release store.
 4. It `msync`s the mapping before it sends a broker command that depends on that publication.
 
-The connect callback only loads memory that was mapped earlier. It copies the sequence, the state, and the reference, then loads the sequence again. It retries at most three times and never sleeps. A changed sequence, an odd sequence, a missing slot, or a state other than `stable` snapshots `unattributed`. A `stable` read snapshots that reference and no other. The datagram keeps the snapshot from the callback, so a late datagram stays unattributed after the slot has moved on.
+The connect callback only loads memory that was mapped earlier. It copies the sequence, the state, and the reference, then loads the sequence again. It retries at most three times and never sleeps. A changed sequence, an odd sequence, a missing slot, or a state other than `stable` or `excluded` snapshots `unattributed`. A `stable` read snapshots that reference and no other. An `excluded` read snapshots the sentinel `excluded` and no credential reference. The owning application publishes that state for an explicit set of at most 32 identities. The plugin does not recognize product usernames. The datagram keeps the snapshot from the callback, so a late datagram stays unattributed after the slot has moved on.
 
 Other usernames are other slots. Concurrent connections for the rotating username each read `rotating` and are unattributed. A delayed control response does not rewrite a snapshot already taken.
 
@@ -64,7 +64,7 @@ The plugin maps the file read-only on load and again from `MOSQ_EVT_TICK` if the
 
 `MOSQ_EVT_TICK` runs every 10 seconds. It may reload the HMAC key and retry the mapping. It sends one beacon with a process instance id and the aggregate counters. A beacon is not an authentication.
 
-Plugin counters are process-local totals: connects seen, connects sent, connects dropped, unattributed sent, beacons sent, beacons dropped, and invalid events refused. There is no per-event diagnostic record. A plugin crash loses those totals. The next process uses a new instance id. That change is a coverage gap, not zero loss.
+Plugin counters are process-local totals: connects seen, connects sent, connects dropped, unattributed sent, excluded sent, beacons sent, beacons dropped, and invalid events refused. There is no per-event diagnostic record and no counter is written to SQLite. A plugin crash loses those totals. The next process uses a new instance id. That change is a coverage gap, not zero loss.
 
 ## 5. Datagram authentication
 
@@ -72,7 +72,7 @@ The socket is a pathname `AF_UNIX` `SOCK_DGRAM` on the shared mount. An abstract
 
 `SO_PEERCRED` is not the sender check. On an unconnected datagram socket it does not identify the process that sent an individual message. The Hub sets `SO_PASSCRED` before it binds. For each `recvmsg` it requires a kernel `SCM_CREDENTIALS` ancillary message and rejects `MSG_TRUNC` and `MSG_CTRUNC`. Linux checks a sender-supplied credential structure against the sending process, and when the sender attaches none the kernel fills the real sender uid, gid, and pid. The Hub trusts that ancillary uid and ignores any uid inside the payload. The pid is not an identity: it changes when the broker restarts. The accepted uid is deployment configuration supplied by the product, not a constant inside the platform package.
 
-The payload is versioned and covered by HMAC-SHA256 with its own context string. The key file is created by the Hub. It is not the Dynamic Security admin password and not an environment token. The plugin reads it at load and on tick. The Hub rejects a short, oversized, replayed, or malformed datagram, a non-IP address, an empty username, and a reference that is neither `unattributed` nor `username/issued_at` for that username. Rejects increment a counter and do not become usage. Replay state is a bounded window of recent sequence numbers per plugin instance, at most 64 entries, replaced when the instance id changes.
+The payload is versioned and covered by HMAC-SHA256 with its own context string. The key file is created by the Hub. It is not the Dynamic Security admin password and not an environment token. The plugin reads it at load and on tick. The Hub rejects a short, oversized, replayed, or malformed datagram, a non-IP address, an empty username, and a reference that is neither `unattributed`, `excluded`, nor `username/issued_at` for that username. Rejects increment a counter and do not become usage. `excluded` counts only when the Hub's own slot for that username is `excluded`. A claim of exclusion for any other identity is an attribution failure. Replay state is a bounded window of recent sequence numbers per plugin instance, at most 64 entries, replaced when the instance id changes.
 
 A datagram can still be sent by the broker uid, because that uid can read the group-readable key. The uid check rejects a different user that can write the group socket. The HMAC rejects a sender that can write a wrongly exposed socket but cannot read the key. Telemetry failure does not change authentication.
 
@@ -113,17 +113,17 @@ Displayed broker state is `enabled` or `disabled` when the current complete snap
 
 Tracking for an MQTT credential is available only after a valid beacon within three 10-second intervals and while the collector is running. The socket file existing is not health. Drops while the socket is down appear only when a later beacon arrives. Until that beacon, tracking is unavailable and the lost total is unknown.
 
-Partial coverage is broker-wide. It is set when a delivered beacon shows new drops, when the beacon sequence gaps, when the instance id changes, or when the unattributed counter increases. Recovery is later beacons with no new drops. Lost authentications are not reconstructed. A connect that was persisted is still `recorded`.
+Partial coverage is broker-wide. It is set when a delivered beacon shows new drops, when the beacon sequence gaps, when the instance id changes, or when the unattributed counter increases. An excluded connect does not set it. Recovery is a later beacon with no new drops and no new unattributed connects. Excluded connects may continue to increase on that beacon. Lost authentications are not reconstructed. A connect that was persisted is still `recorded`.
 
 `not_observed` means a confirmed absence while broker coverage and the collector were continuously available. During partial coverage a missing usage row does not prove the credential was unused. An event timestamp more than two minutes ahead of the Hub is rejected and counted. An older timestamp still uses the snapshotted reference. `last_success` moves only forward.
 
-Unattributed connects increment one deployment counter and write no `Use` for either id.
+Four connection results stay separate. An attributed connect has a `stable` `username/issued_at` reference that matches a credential: it writes one `Use` and does not change the broker counters. An excluded connect is an identity the owning application published as `excluded`: it increments `broker_excluded_connects`, writes no `Use`, and leaves coverage unchanged. An unattributed connect is an attribution failure, including a missing slot, a torn or `rotating` slot, a reference the credential inventory rejects, and an `excluded` claim for an identity the Hub did not publish: it increments `broker_unattributed_connects`, writes no `Use`, and marks coverage partial. A dropped connect is a datagram the plugin could not send: it increments `broker_dropped_connects` and marks coverage partial until a later beacon shows the same drop total. None of these counters is stored. Attributed usage remains one row per credential.
 
 ## 9. API and Web
 
 The shared read API and `sp-security-web` gain fields. Local and Regional render the same module. A deployment without a broker omits the fields.
 
-Overview `coverage()` adds, when the host has a broker collector: `broker_tracking` (`available`, `unavailable`, or `partial`), `broker_instance_id`, `broker_last_beacon_at`, `broker_dropped_connects`, `broker_unattributed_connects`, and `broker_cache` (`current`, `stale`, `incomplete`, or `unknown`). The existing `collection_status` remains the collector status.
+Overview `coverage()` adds, when the host has a broker collector: `broker_tracking` (`available`, `unavailable`, or `partial`), `broker_instance_id`, `broker_last_beacon_at`, `broker_dropped_connects`, `broker_unattributed_connects`, `broker_excluded_connects`, and `broker_cache` (`current`, `stale`, `incomplete`, or `unknown`). The existing `collection_status` remains the collector status. Attributed usage stays on the credential, not in those counters.
 
 Credential detail keeps the implemented `usage_state`, `source_attribution`, and `recent_source_ips`. For a credential whose adapter sets `coverage_channel` to `broker`, the detail also returns:
 

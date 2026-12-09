@@ -38,9 +38,10 @@ REFERENCE_LEN = 192
 STATE_EMPTY = 0
 STATE_STABLE = 1
 STATE_ROTATING = 2
+STATE_EXCLUDED = 3
 HEADER = struct.Struct("<4sII4x")
 SLOT = struct.Struct("<QB7x128s192s")
-PAYLOAD = struct.Struct("<BB16sQQB128sB45sHB192sBQQQQQQQ")
+PAYLOAD = struct.Struct("<BB16sQQB128sB45sHB192sBQQQQQQQQ")
 KIND_CONNECT = 1
 KIND_DENIAL = 2
 KIND_BEACON = 3
@@ -48,9 +49,11 @@ KIND_SESSION = 4
 MAX_CLIENTS = 4096
 MAX_LIST_BYTES = 1_048_576
 OPEN_ROTATIONS = 32
+EXCLUDED_LIMIT = 32
 REPLAY_LIMIT = 64
 BEACON_GAP = timedelta(seconds=30)
 UNATTRIBUTED = "unattributed"
+EXCLUDED = "excluded"
 
 ListClients = Callable[[], Any]
 Command = Callable[[dict[str, Any]], dict[str, Any]]
@@ -73,6 +76,8 @@ def reference_for(username: str, reference: str) -> str | None:
     """Return a usable reference, or None when it does not name that username."""
     if reference == UNATTRIBUTED:
         return UNATTRIBUTED
+    if reference == EXCLUDED:
+        return EXCLUDED
     prefix = username + "/"
     if username and reference.startswith(prefix) and reference != prefix:
         return reference
@@ -188,7 +193,7 @@ def encode_datagram(
     address: str,
     port: int,
     reference: str,
-    counters: tuple[int, int, int, int, int, int, int] = (0, 0, 0, 0, 0, 0, 0),
+    counters: tuple[int, int, int, int, int, int, int, int] = (0, 0, 0, 0, 0, 0, 0, 0),
 ) -> bytes:
     user = username.encode()
     peer = address.encode()
@@ -314,6 +319,8 @@ class BrokerTelemetry:
         self.rejected = 0
         self.unattributed = 0
         self.plugin_unattributed = 0
+        self.excluded = 0
+        self.plugin_excluded = 0
         self.instance_id = ""
         self.last_beacon: datetime | None = None
         self.beacon_drops = 0
@@ -380,6 +387,26 @@ class BrokerTelemetry:
     def publish(self, username: str, reference: str, state: int) -> None:
         if self.snapshot is None or not self.snapshot.publish(username, reference, state):
             self.full_table += 1
+
+    def exclude(self, usernames: tuple[str, ...]) -> None:
+        """Publish an explicit, bounded set of identities that are not credentials.
+
+        A username that already has a stable or rotating slot is left unchanged.
+        An identity that is not in this set stays unattributed.
+        """
+        if len(usernames) > EXCLUDED_LIMIT:
+            raise RuntimeError("too many excluded MQTT identities")
+        if self.snapshot is None:
+            return
+        seen: set[str] = set()
+        for username in usernames:
+            if not username or username in seen or len(username.encode()) > USERNAME_LEN:
+                continue
+            seen.add(username)
+            state, _reference = self.snapshot.read(username)
+            if state in {STATE_STABLE, STATE_ROTATING}:
+                continue
+            self.publish(username, "", STATE_EXCLUDED)
 
     def install_client(
         self,
@@ -464,6 +491,7 @@ class BrokerTelemetry:
             "broker_last_beacon_at": self.last_beacon.isoformat() if self.last_beacon else None,
             "broker_dropped_connects": self.beacon_drops,
             "broker_unattributed_connects": max(self.unattributed, self.plugin_unattributed),
+            "broker_excluded_connects": max(self.excluded, self.plugin_excluded),
             "broker_cache": self.cache_state,
         }
 
@@ -556,7 +584,7 @@ class BrokerTelemetry:
         (
             version, kind, instance, sequence, occurred_ms, user_len, username, addr_len, address,
             _port, ref_len, reference, _flags, seen, sent, dropped, unattributed, beacons_sent,
-            _beacons_dropped, _invalid,
+            _beacons_dropped, _invalid, excluded,
         ) = fields
         del seen, sent, beacons_sent
         if version != 1 or kind not in {KIND_CONNECT, KIND_DENIAL, KIND_BEACON, KIND_SESSION}:
@@ -576,6 +604,7 @@ class BrokerTelemetry:
             self.instance_id = instance.hex()
             self.beacon_drops = dropped
             self.plugin_unattributed = unattributed
+            self.plugin_excluded = excluded
             self.beacon_sequence = sequence
             self.last_beacon = datetime.now(UTC)
             self.partial = changed or grew or sequence_state == "gap"
@@ -597,6 +626,14 @@ class BrokerTelemetry:
             ))
             return
         self._note_session(name, True)
+        if checked == EXCLUDED:
+            state, _slot_reference = self.snapshot.read(name) if self.snapshot is not None else (STATE_EMPTY, "")
+            if state != STATE_EXCLUDED:
+                self.unattributed += 1
+                self.partial = True
+                return
+            self.excluded += 1
+            return
         if checked == UNATTRIBUTED:
             self.unattributed += 1
             self.partial = True

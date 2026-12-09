@@ -11,12 +11,15 @@ from sensor_platform.security.audit import AuditStore
 from sensor_platform.security.contracts import Credential, Inventory
 from sensor_platform.security.mqtt_telemetry import (
     CAPACITY,
+    EXCLUDED,
+    EXCLUDED_LIMIT,
     KIND_BEACON,
     KIND_CONNECT,
     KIND_DENIAL,
     MAX_LIST_BYTES,
     OPEN_ROTATIONS,
     STATE_EMPTY,
+    STATE_EXCLUDED,
     STATE_ROTATING,
     STATE_STABLE,
     UNATTRIBUTED,
@@ -51,13 +54,16 @@ def _telemetry(tmp_path, collector, engine):
     return channel
 
 
-def _packet(channel, kind, username, reference, sequence=1, address="203.0.113.10"):
+def _packet(
+    channel, kind, username, reference, sequence=1, address="203.0.113.10",
+    counters=(1, 1, 0, 0, 1, 0, 0, 0),
+):
     occurred = datetime.now(UTC) - timedelta(seconds=1)
     payload = encode_datagram(
         kind=kind, instance=b"0123456789abcdef", sequence=sequence,
         occurred_ms=int(occurred.timestamp() * 1000),
         username=username, address=address, port=8883, reference=reference,
-        counters=(1, 1, 0, 0, 1, 0, 0),
+        counters=counters,
     )
     return seal(channel.key, payload), occurred
 
@@ -78,6 +84,9 @@ def test_stable_connect_records_one_use_and_denial_has_no_credential(tmp_path):
         expected = datetime.fromtimestamp(int(occurred.timestamp() * 1000) / 1000, UTC)
         assert usage["last_success"] == expected.isoformat()
         assert usage["recent_source_ips"][0]["address"] == "203.0.113.10"
+        assert channel.unattributed == 0
+        assert channel.excluded == 0
+        assert channel.partial is False
         denials = collector.audit.recent(10)
         assert len(denials) == 2
         assert {row.credential_id for row in denials} == {None}
@@ -100,6 +109,114 @@ def test_rotation_and_bad_reference_create_no_use(tmp_path):
         assert collector.store.get("mqtt-1")["last_success"] is None
         assert channel.unattributed == 1
         assert channel.rejected == 1
+        assert channel.partial is True
+    finally:
+        channel.stop()
+
+
+def test_excluded_management_traffic_does_not_degrade_coverage(tmp_path):
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+    try:
+        channel.exclude(("monitor", "listener"))
+        assert channel.snapshot.read("monitor") == (STATE_EXCLUDED, "")
+        connect, _when = _packet(channel, KIND_CONNECT, "monitor", EXCLUDED)
+        beacon, _when = _packet(
+            channel, KIND_BEACON, "", "", 2, counters=(2, 2, 0, 0, 1, 0, 0, 1),
+        )
+        channel.receive_packet(connect, os.getuid())
+        channel.receive_packet(beacon, os.getuid())
+        collector.flush_ready()
+        assert collector.store.get("mqtt-1")["last_success"] is None
+        assert channel.excluded == 1
+        assert channel.unattributed == 0
+        assert channel.partial is False
+        assert channel.broker_tracking() == "available"
+        overview = channel.overview()
+        assert overview["broker_excluded_connects"] == 1
+        assert overview["broker_unattributed_connects"] == 0
+        assert overview["broker_dropped_connects"] == 0
+    finally:
+        channel.stop()
+
+
+def test_unknown_identity_is_not_treated_as_excluded(tmp_path):
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+    try:
+        missing, _when = _packet(channel, KIND_CONNECT, "stranger", UNATTRIBUTED)
+        claimed, _when = _packet(channel, KIND_CONNECT, "stranger", EXCLUDED, 2)
+        channel.receive_packet(missing, os.getuid())
+        channel.receive_packet(claimed, os.getuid())
+        collector.flush_ready()
+        assert collector.store.get("mqtt-1")["last_success"] is None
+        assert channel.unattributed == 2
+        assert channel.excluded == 0
+        assert channel.partial is True
+    finally:
+        channel.stop()
+
+
+def test_inconsistent_reference_remains_an_attribution_failure(tmp_path):
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+    try:
+        channel.snapshot.publish("ear-1", "ear-1/issued", STATE_STABLE)
+        packet, _when = _packet(channel, KIND_CONNECT, "ear-1", "ear-1/other")
+        channel.receive_packet(packet, os.getuid())
+        collector.flush_ready()
+        assert collector.store.get("mqtt-1")["last_success"] is None
+        assert channel.unattributed == 1
+        assert channel.excluded == 0
+        assert channel.partial is True
+    finally:
+        channel.stop()
+
+
+def test_exclusion_does_not_replace_a_credential_slot(tmp_path):
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+    try:
+        channel.snapshot.publish("ear-1", "ear-1/issued", STATE_STABLE)
+        channel.snapshot.publish("ear-2", "", STATE_ROTATING)
+        channel.exclude(("ear-1", "ear-2", "monitor"))
+        assert channel.snapshot.read("ear-1") == (STATE_STABLE, "ear-1/issued")
+        assert channel.snapshot.read("ear-2") == (STATE_ROTATING, "")
+        assert channel.snapshot.read("monitor") == (STATE_EXCLUDED, "")
+        with pytest.raises(RuntimeError, match="too many excluded MQTT identities"):
+            channel.exclude(tuple(f"user-{index}" for index in range(EXCLUDED_LIMIT + 1)))
+    finally:
+        channel.stop()
+
+
+def test_drops_and_unattributed_recover_on_a_quiet_beacon(tmp_path):
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+    try:
+        first, _when = _packet(channel, KIND_BEACON, "", "", 1, counters=(0, 0, 0, 0, 1, 0, 0, 0))
+        dropped, _when = _packet(channel, KIND_BEACON, "", "", 2, counters=(1, 0, 2, 0, 2, 0, 0, 0))
+        quiet_drop, _when = _packet(channel, KIND_BEACON, "", "", 3, counters=(1, 0, 2, 0, 3, 0, 0, 4))
+        channel.receive_packet(first, os.getuid())
+        assert channel.partial is False
+        channel.receive_packet(dropped, os.getuid())
+        assert channel.partial is True
+        assert channel.broker_tracking() == "partial"
+        assert channel.overview()["broker_dropped_connects"] == 2
+        channel.receive_packet(quiet_drop, os.getuid())
+        assert channel.partial is False
+        assert channel.broker_tracking() == "available"
+        assert channel.overview()["broker_excluded_connects"] == 4
+        missed, _when = _packet(channel, KIND_CONNECT, "stranger", UNATTRIBUTED, 4)
+        channel.receive_packet(missed, os.getuid())
+        assert channel.partial is True
+        grown, _when = _packet(channel, KIND_BEACON, "", "", 5, counters=(2, 1, 2, 1, 4, 0, 0, 4))
+        recovered, _when = _packet(channel, KIND_BEACON, "", "", 6, counters=(2, 1, 2, 1, 5, 0, 0, 4))
+        channel.receive_packet(grown, os.getuid())
+        assert channel.partial is True
+        channel.receive_packet(recovered, os.getuid())
+        assert channel.partial is False
+        assert channel.overview()["broker_unattributed_connects"] == 1
+        assert channel.broker_tracking() == "available"
     finally:
         channel.stop()
 
