@@ -19,7 +19,8 @@ allow if {
 	input.resource.type == "security"
 }
 
-# Local viewers can read shared status, device details, and the internal user directory.
+# Local viewers can read shared product data and read-only diagnostics.
+# Ordinary Observations reads are included. Writes and Security administration are not.
 allow if {
 	input.subject.authenticated == true
 	input.subject.role == "viewer"
@@ -34,6 +35,11 @@ allow if {
 		"operations.details.read",
 		"operations.logs.read",
 		"observations.read",
+		"observations.database.read",
+		"observations.reports.read",
+		"observations.candidates.read",
+		"observations.events.read",
+		"observations.tracks.read",
 		"users.read",
 		"groups.read",
 		"firmware.catalog.read",

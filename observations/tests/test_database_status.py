@@ -22,5 +22,7 @@ def test_database_status_is_owned_by_observations_and_restricted() -> None:
     assert body["engine"] == "sqlite"
     assert body["path_owned"] == "observations.db"
     assert isinstance(body["tables"], list)
-    assert viewer.status_code == 403
+    assert viewer.status_code == 200
+    assert viewer.json()["status"] == "online"
+    assert viewer.json()["path_owned"] == "observations.db"
     assert anonymous.status_code == 401

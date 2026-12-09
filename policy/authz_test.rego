@@ -39,9 +39,40 @@ test_viewer_can_read_hub_status if {
 	}
 }
 
-test_viewer_cannot_read_observations_database_directly if {
+test_viewer_and_admin_can_read_observations_diagnostics_directly if {
+	actions := {
+		"observations.read",
+		"observations.database.read",
+		"observations.reports.read",
+		"observations.candidates.read",
+		"observations.events.read",
+		"observations.tracks.read",
+		"analysis.scratch.read",
+	}
+	every action in actions {
+		authz.allow with input as {
+			"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
+			"action": action,
+			"resource": {"type": "observations"},
+			"context": {},
+		}
+		authz.allow with input as {
+			"subject": {"id": "local-admin", "role": "admin", "authenticated": true},
+			"action": action,
+			"resource": {"type": "observations"},
+			"context": {},
+		}
+	}
+	every action in {"observations.database.write", "observations.reports.write", "analysis.scratch.write", "analysis.scratch.delete"} {
+		not authz.allow with input as {
+			"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
+			"action": action,
+			"resource": {"type": "observations"},
+			"context": {},
+		}
+	}
 	not authz.allow with input as {
-		"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
+		"subject": {"id": "anonymous", "role": "viewer", "authenticated": false},
 		"action": "observations.database.read",
 		"resource": {"type": "observations"},
 		"context": {},

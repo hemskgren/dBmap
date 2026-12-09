@@ -14,7 +14,11 @@ The Hub API authenticates the current local admin/viewer bearer tokens, then ask
 | `operations.details.read` | `operations` | Allow | Allow |
 | `operations.logs.read` | `operations` | Allow | Allow |
 | `observations.read` | `observations` | Allow | Allow |
-| `observations.database.read` | `observations` | Allow | Deny |
+| `observations.database.read` | `observations` | Allow | Allow |
+| `observations.reports.read` | `observations` | Allow | Allow |
+| `observations.candidates.read` | `observations` | Allow | Allow |
+| `observations.events.read` | `observations` | Allow | Allow |
+| `observations.tracks.read` | `observations` | Allow | Allow |
 | `nodes.create` | `nodes` | Allow | Deny |
 | `nodes.list` | `nodes` | Allow | Deny |
 | `nodes.read_detail` | `nodes/{node_id}` | Allow | Allow |
@@ -53,7 +57,7 @@ The observations service and the optional Operations service (`COMPOSE_PROFILES=
 
 The enrolled Regional service principal may also call `nodes.update_lifecycle` and `nodes.update_installation`. Those calls use the existing Regional service credential and still go through OPA. Viewers and ordinary users remain denied. A Regional request may send `X-Dbmap-Actor` with the Regional user id; the Local Hub records that actor on the lifecycle monitoring event.
 
-The admin rule grants every action to an authenticated admin. A viewer can read the session, Hub overview and Hub-owned diagnostic details, Operations status, events, service details and logs, device summaries, device details (including Desired and Reported state), observations, internal user directory, group directory, all firmware catalog entries, including unregistered candidates, and Analysis scratch objects, but cannot change Hub state, user records, groups, firmware catalog records, or Analysis scratch data. Hub infrastructure logs and monitoring history are not exposed by Hub; when enabled, Operations owns those endpoints. Firmware uploads, promotion, deletion, and device-specific firmware selection are admin-only. Authentication still happens in the API; OPA never receives the bearer token.
+The admin rule grants every action to an authenticated admin. A viewer can read the session, Hub overview and Hub-owned diagnostic details, Operations status, events, service details and logs, device summaries, device details (including Desired and Reported state), observations, the Observations database diagnostic, internal user directory, group directory, all firmware catalog entries, including unregistered candidates, and Analysis scratch objects. The viewer calls those Observations reads directly. Operations is not an authorization intermediary for them. The same viewer allow covers the reserved read actions `observations.reports.read`, `observations.candidates.read`, `observations.events.read`, and `observations.tracks.read`; those routes are not implemented yet. Viewer writes, Security administration, credentials, secrets, and private keys stay denied. A viewer cannot change Hub state, user records, groups, firmware catalog records, or Analysis scratch data. Hub infrastructure logs and monitoring history are not exposed by Hub; when enabled, Operations owns those endpoints. Firmware uploads, promotion, deletion, and device-specific firmware selection are admin-only. Authentication still happens in the API; OPA never receives the bearer token.
 
 Admin and viewer calls use OPA because those tokens are roles: the same credential can be allowed or denied per action, and the API fails closed if OPA is down. `GET /api/v1/device/desired-firmware` and `GET /api/v1/device/ota-image` do not. The device presents its own API token. The Hub hashes it, finds exactly one `node_credentials` row, and scopes the response to that node's Desired firmware only (id/version/app digest for Desired; `esp-output.bin` for OTA). There is no role to decide and no path firmware id to trust. Keeping this check in the Hub also means a device can read Desired and pull its OTA image while OPA is restarting. Human catalog and Desired-edit permissions stay on the admin routes.
 
