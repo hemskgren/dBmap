@@ -77,6 +77,40 @@ def test_rename_merges_a_row_that_already_uses_the_current_identity(tmp_path):
     assert rows == [("hub", 5)]
 
 
+def test_rename_rolls_back_when_an_aggregate_key_does_not_match(tmp_path):
+    moment = datetime(2026, 12, 9, 9, 0, tzinfo=UTC)
+    engine, store = _store(tmp_path)
+    UsageStore(engine).migrate()
+    store.append([
+        _event("regional", moment),
+        _event("regional", moment.replace(hour=10)),
+        _event(None, moment),
+    ], moment)
+    with engine.begin() as db:
+        db.execute(text(
+            "UPDATE sp_security_audit SET aggregate_key = 'foreign' || char(31) || 'tail' "
+            "WHERE id = (SELECT max(id) FROM sp_security_audit WHERE service_id = 'regional')"
+        ))
+        db.execute(text(
+            "INSERT INTO sp_security_usage (credential_id, last_success) "
+            "VALUES ('regional.bootstrap.admin', :at)"
+        ), {"at": "2026-12-09T09:00:00Z"})
+    with pytest.raises(ValueError, match="aggregate key"):
+        store.rename_service_id("regional", "hub")
+    with engine.connect() as db:
+        services = dict(db.execute(text(
+            "SELECT coalesce(service_id, '<null>'), count(*) FROM sp_security_audit GROUP BY service_id"
+        )).fetchall())
+        heads = [row[0] for row in db.execute(text(
+            "SELECT substr(aggregate_key, 1, instr(aggregate_key, char(31)) - 1) "
+            "FROM sp_security_audit WHERE service_id = 'regional' ORDER BY id"
+        ))]
+        credential = db.scalar(text("SELECT credential_id FROM sp_security_usage"))
+    assert services == {"regional": 2, "<null>": 1}
+    assert heads == ["regional", "foreign"]
+    assert credential == "regional.bootstrap.admin"
+
+
 def test_content_revision_is_stable_and_ignores_generated_metadata(tmp_path):
     root = _source_root()
     if root is None:

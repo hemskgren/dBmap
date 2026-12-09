@@ -1,7 +1,9 @@
 import os
+import re
 import shutil
 import subprocess
 from functools import partial
+from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -299,52 +301,77 @@ async function choose(name, value) {{
     assert 'data-sp-security-browser="passed"' in rendered
 
 
-def test_services_tab_keeps_partial_participants(tmp_path):
-    chrome = shutil.which("google-chrome") or shutil.which("chromium")
-    if chrome is None:
-        pytest.skip("Chrome or Chromium is required")
+class _PanelText(HTMLParser):
+    """Visible text and selected tab inside #tab-security, ignoring nested scripts."""
+
+    def __init__(self):
+        super().__init__()
+        self.capture = 0
+        self.ignore = 0
+        self.parts: list[str] = []
+        self.selected = None
+        self._button = False
+        self._button_text: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "div" and attributes.get("id") == "tab-security" and self.capture == 0:
+            self.capture = 1
+        elif self.capture:
+            self.capture += 1
+        if self.capture and tag in {"script", "style"}:
+            self.ignore += 1
+        if (
+            self.capture and not self.ignore and tag == "button"
+            and attributes.get("role") == "tab" and attributes.get("aria-selected") == "true"
+        ):
+            self._button = True
+            self._button_text = []
+
+    def handle_endtag(self, tag):
+        if self._button and tag == "button":
+            self.selected = "".join(self._button_text).strip()
+            self._button = False
+        if self.capture and tag in {"script", "style"} and self.ignore:
+            self.ignore -= 1
+        if self.capture:
+            self.capture -= 1
+
+    def handle_data(self, data):
+        if self._button:
+            self._button_text.append(data)
+        if self.capture and not self.ignore:
+            self.parts.append(data)
+
+
+def _panel(html: str) -> tuple[str, str | None]:
+    parser = _PanelText()
+    parser.feed(html)
+    return "".join(parser.parts), parser.selected
+
+
+def _security_module(tmp_path, web_revision: str | None = None) -> None:
     source = os.getenv("SP_SECURITY_WEB_ARTIFACT") or str(
         ROOT / "packages/sp-security-web/src/security.js"
     )
-    shutil.copyfile(source, tmp_path / "sp-security.js")
-    (tmp_path / "index.html").write_text("""
-<!doctype html>
-<div id="tab-security"></div>
-<script type="module">
-import {createSecurityView} from './sp-security.js';
-const calls = [];
-const request = async (path) => {
-  calls.push(path);
-  if (path.endsWith('/overview') && calls.filter((item) => item.endsWith('/overview')).length === 1) {
-    return {
-      collection_status: 'collecting', contract_version: 1, configuration_status: 'ready',
-      participants: [
-        {service: 'hub', base_path: '/api/v1/security'},
-        {service: 'reference', base_path: '/api/v1/reference/security'},
-      ],
-    };
-  }
-  if (path === '/api/v1/security/overview') {
-    return {collection_status: 'collecting', contract_version: 1, configuration_status: 'ready', last_flush: null, policy_unavailable_since_start: 0};
-  }
-  if (path === '/api/v1/reference/security/overview') {
-    const error = new Error('denied');
-    error.status = 403;
-    throw error;
-  }
-  if (path === '/api/v1/security/telemetry?page=1&page_size=20') {
-    return {items: [{credential_id: 'local.admin', generation: 1, epoch: 'epoch-1', binding_state: 'initialized', correlation: 'unverified', last_success: null}], pagination: {total_pages: 1}};
-  }
-  return {items: [], pagination: {total_pages: 0}};
-};
-const view = createSecurityView({root: document.getElementById('tab-security'), request});
-await view.open();
-if (!document.body.textContent.includes('reference')) throw Error('missing participant');
-if (!document.body.textContent.includes('unauthorized')) throw Error('missing denial');
-if (!document.body.textContent.includes('Secret alignment is unverified')) throw Error('missing correlation limit');
-document.body.dataset.spSecurityBrowser = 'passed';
-</script>
-""")
+    text = Path(source).read_text(encoding="utf-8")
+    if web_revision is not None:
+        text, count = re.subn(
+            r'export const SP_SECURITY_WEB_REVISION = "[0-9a-f]*";',
+            f'export const SP_SECURITY_WEB_REVISION = "{web_revision}";',
+            text,
+            count=1,
+        )
+        if count != 1:
+            raise AssertionError("security.js did not declare a Web revision")
+    (tmp_path / "sp-security.js").write_text(text, encoding="utf-8")
+
+
+def _dump_browser(tmp_path, html: str) -> str:
+    chrome = shutil.which("google-chrome") or shutil.which("chromium")
+    if chrome is None:
+        pytest.skip("Chrome or Chromium is required")
+    (tmp_path / "index.html").write_text(html, encoding="utf-8")
     handler = partial(SimpleHTTPRequestHandler, directory=tmp_path)
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         server_thread = Thread(target=server.serve_forever, daemon=True)
@@ -353,7 +380,7 @@ document.body.dataset.spSecurityBrowser = 'passed';
             completed = subprocess.run(
                 [
                     chrome, "--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
-                    f"--user-data-dir={tmp_path / 'chrome'}", "--virtual-time-budget=6000", "--dump-dom",
+                    f"--user-data-dir={tmp_path / 'chrome'}", "--virtual-time-budget=8000", "--dump-dom",
                     f"http://127.0.0.1:{server.server_port}/",
                 ],
                 capture_output=True, text=True, check=True, timeout=30,
@@ -361,4 +388,185 @@ document.body.dataset.spSecurityBrowser = 'passed';
         finally:
             server.shutdown()
             server_thread.join()
-    assert 'data-sp-security-browser="passed"' in completed.stdout
+    return completed.stdout
+
+
+def test_single_participant_overview_is_the_initial_panel(tmp_path):
+    _security_module(tmp_path)
+    rendered = _dump_browser(tmp_path, """
+<!doctype html>
+<div id="tab-security"></div>
+<script type="module">
+import {createSecurityView} from './sp-security.js';
+const calls = [];
+const request = async (path) => {
+  calls.push(path);
+  if (path === '/api/v1/security/overview') {
+    if (calls.filter((item) => item === path).length > 1) throw Error('duplicate overview');
+    return {
+      domain: 'fixture-domain', service_id: 'solo', contract_version: 1,
+      configuration_status: 'ready', collection_status: 'collecting',
+      last_flush: '2026-05-06T07:08:09Z', principal_count: 1, credential_count: 1,
+      sp_security_version: '0.4.2',
+      sp_security_revision: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+      application_revision: 'dddddddddddddddddddddddddddddddddddddddd',
+      participants: [{service: 'solo', base_path: '/api/v1/security'}],
+    };
+  }
+  return {items: [], pagination: {total_pages: 0}};
+};
+const view = createSecurityView({root: document.getElementById('tab-security'), request});
+await view.open();
+const panel = document.getElementById('tab-security');
+async function untilHeading(label) {
+  for (let n = 0; n < 50; n++) {
+    if (panel.querySelector('h3')?.textContent === label) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw Error(label);
+}
+const selected = panel.querySelector('button[role="tab"][aria-selected="true"]');
+if (selected?.textContent !== 'Overview') throw Error('initial tab');
+if ([...panel.querySelectorAll('button')].some((node) => node.textContent === 'Services')) throw Error('extra services tab');
+const section = panel.querySelector('[data-sp-participant="solo"]');
+if (section?.querySelector('h4')?.textContent !== 'solo') throw Error('service');
+const version = [...section.querySelectorAll('dt')].find((node) => node.textContent === 'SP Security version');
+if (version?.nextElementSibling?.textContent !== '0.4.2') throw Error('version');
+[...panel.querySelectorAll('button')].find((node) => node.textContent === 'Credentials').click();
+await untilHeading('Credentials');
+const credentials = panel.querySelector('button[role="tab"][aria-selected="true"]');
+if (credentials?.textContent !== 'Credentials') throw Error('credentials tab');
+[...panel.querySelectorAll('button')].find((node) => node.textContent === 'Overview').click();
+await untilHeading('Overview');
+if (calls.filter((item) => item === '/api/v1/security/overview').length !== 1) throw Error('overview requests');
+document.body.dataset.spSecurityBrowser = 'passed';
+</script>
+""")
+    assert 'data-sp-security-browser="passed"' in rendered
+    visible, selected = _panel(rendered)
+    assert selected == "Overview"
+    assert "0.4.2" in visible
+    assert "solo" in visible
+
+
+def test_overview_shows_each_participant_from_its_own_response(tmp_path):
+    web_revision = "c" * 64
+    _security_module(tmp_path, web_revision)
+    alpha = "a" * 64
+    beta = "b" * 64
+    rendered = _dump_browser(tmp_path, f"""
+<!doctype html>
+<div id="tab-security"></div>
+<script type="module">
+import {{createSecurityView}} from './sp-security.js';
+const calls = [];
+const fail = (status) => {{
+  const error = new Error('participant');
+  error.status = status;
+  throw error;
+}};
+const request = async (path) => {{
+  calls.push(path);
+  if (path === '/api/v1/security/overview') {{
+    if (calls.filter((item) => item === path).length > 1) throw Error('duplicate discovery');
+    return {{
+      domain: 'fixture-domain', service_id: 'alpha', contract_version: 1,
+      configuration_status: 'ready', collection_status: 'collecting',
+      last_flush: '2026-03-01T01:02:03Z', principal_count: 2, credential_count: 3,
+      sp_security_version: '1.2.3', sp_security_revision: '{alpha}',
+      application_revision: '{"a" * 40}', broker_tracking: 'measuring',
+      broker_instance_id: 'alpha-broker',
+      participants: [
+        {{service: 'alpha', base_path: '/api/v1/security'}},
+        {{service: 'beta', base_path: '/api/v1/beta/security'}},
+        {{service: 'gamma', base_path: '/api/v1/gamma/security'}},
+        {{service: 'delta', base_path: '/api/v1/delta/security'}},
+        {{service: 'epsilon', base_path: '/api/v1/epsilon/security'}},
+        {{service: 'zeta', base_path: '/api/v1/zeta/security'}},
+      ],
+    }};
+  }}
+  if (path === '/api/v1/beta/security/overview') return {{
+    domain: 'other-domain', service_id: 'beta', contract_version: 1,
+    configuration_status: 'ready', collection_status: 'degraded',
+    last_flush: '2026-04-05T06:07:08Z', principal_count: 4, credential_count: 5,
+    sp_security_version: '9.8.7', sp_security_revision: '{beta}',
+    application_revision: '{"b" * 40}',
+  }};
+  if (path === '/api/v1/gamma/security/overview') return {{
+    service_id: 'gamma', contract_version: 1, configuration_status: 'ready',
+    collection_status: 'collecting', last_flush: null, principal_count: 0, credential_count: 0,
+    sp_security_version: null, sp_security_revision: null, application_revision: null,
+  }};
+  if (path === '/api/v1/delta/security/overview') throw new Error('down');
+  if (path === '/api/v1/epsilon/security/overview') fail(403);
+  if (path === '/api/v1/zeta/security/overview') fail(501);
+  if (path === '/api/v1/security/telemetry?page=1&page_size=20') {{
+    return {{items: [{{credential_id: 'alpha.usage', generation: 1, epoch: 'epoch-a', binding_state: 'established', correlation: 'unverified', last_success: null}}]}};
+  }}
+  if (path.endsWith('/telemetry?page=1&page_size=20')) return {{items: []}};
+  return {{items: [], pagination: {{total_pages: 0}}}};
+}};
+const view = createSecurityView({{root: document.getElementById('tab-security'), request}});
+await view.open();
+const panel = document.getElementById('tab-security');
+const selected = () => panel.querySelector('button[role="tab"][aria-selected="true"]')?.textContent;
+const section = (name) => panel.querySelector(`[data-sp-participant="${{name}}"]`);
+const field = (name, label) => {{
+  const term = [...section(name).querySelectorAll('dt')].find((node) => node.textContent === label);
+  return term?.nextElementSibling?.textContent;
+}};
+if (selected() !== 'Overview') throw Error('initial tab');
+if (panel.querySelector('h3')?.textContent !== 'Overview') throw Error('initial panel');
+const header = panel.querySelector(':scope > .sp-security-panel > .sp-security-meta, .sp-security-panel > .sp-security-meta');
+const webTerm = [...header.querySelectorAll('dt')].find((node) => node.textContent === 'SP Security Web revision');
+if (webTerm?.nextElementSibling?.textContent?.length !== 64) throw Error('web revision');
+if (panel.querySelectorAll('.sp-security-participant dt').length
+    && [...panel.querySelectorAll('.sp-security-participant dt')].some((node) => node.textContent === 'SP Security Web revision')) {{
+  throw Error('web revision repeated on a participant');
+}}
+if (field('alpha', 'SP Security version') !== '1.2.3') throw Error('alpha version');
+if (field('beta', 'SP Security version') !== '9.8.7') throw Error('beta version');
+if (field('alpha', 'SP Security revision') === field('beta', 'SP Security revision')) throw Error('shared revision');
+if (field('alpha', 'Application revision') === field('beta', 'Application revision')) throw Error('shared application');
+if (field('gamma', 'SP Security version') !== 'Unavailable') throw Error('missing metadata');
+if (field('gamma', 'Application revision') !== 'Unavailable') throw Error('missing application');
+if (!section('alpha').textContent.includes('collecting') || !section('alpha').textContent.includes('2026-03-01')) throw Error('alpha status');
+if (!section('beta').textContent.includes('degraded') || !section('beta').textContent.includes('2026-04-05')) throw Error('beta status');
+if (section('alpha').textContent.includes('measuring') && section('beta').textContent.includes('Broker tracking')) throw Error('broker copied');
+if (!section('alpha').textContent.includes('Broker tracking')) throw Error('alpha broker');
+if (section('beta').textContent.includes('Broker tracking')) throw Error('beta broker');
+if (section('delta').dataset.spState !== 'unavailable') throw Error('delta');
+if (section('epsilon').dataset.spState !== 'unauthorized') throw Error('epsilon');
+if (section('zeta').dataset.spState !== 'unsupported') throw Error('zeta');
+if (field('alpha', 'SP Security version') !== '1.2.3') throw Error('alpha hidden by failures');
+const services = [...panel.querySelectorAll('button')].find((node) => node.textContent === 'Services');
+services.click();
+await new Promise((resolve) => setTimeout(resolve, 50));
+if (selected() !== 'Services') throw Error('services tab');
+if (panel.querySelector('h3')?.textContent !== 'Services') throw Error('services panel');
+if (!section('alpha').textContent.includes('alpha.usage')) throw Error('alpha usage');
+if (section('beta').textContent.includes('alpha.usage')) throw Error('usage copied');
+const audit = [...panel.querySelectorAll('button')].find((node) => node.textContent === 'Audit');
+audit.click();
+await new Promise((resolve) => setTimeout(resolve, 50));
+if (selected() !== 'Audit') throw Error('audit tab');
+if (panel.querySelector('h3')?.textContent !== 'Audit') throw Error('audit panel');
+[...panel.querySelectorAll('button')].find((node) => node.textContent === 'Overview').click();
+await new Promise((resolve) => setTimeout(resolve, 50));
+if (selected() !== 'Overview') throw Error('overview return');
+if (calls.filter((item) => item === '/api/v1/security/overview').length !== 1) throw Error('discovery requests');
+if (calls.filter((item) => item === '/api/v1/beta/security/overview').length !== 1) throw Error('beta requests');
+document.body.dataset.spSecurityBrowser = 'passed';
+</script>
+""")
+    assert 'data-sp-security-browser="passed"' in rendered
+    visible, selected = _panel(rendered)
+    assert selected == "Overview"
+    assert visible.count(web_revision) == 1
+    assert "fixture-domain" in visible
+    assert "other-domain" not in visible
+    assert "1.2.3" in visible and "9.8.7" in visible
+    assert alpha in visible and beta in visible
+    assert "unavailable" in visible and "unauthorized" in visible and "unsupported" in visible
+    assert "alpha-broker" in visible

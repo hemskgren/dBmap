@@ -271,8 +271,8 @@ class AuditStore:
                 WHERE service_id = :previous
                 ORDER BY id
             """), {"previous": previous}).fetchall()
-            for row in rows:
-                key = _replaced_aggregate_key(row.aggregate_key, previous, current)
+            planned = [(row, _replaced_aggregate_key(row.aggregate_key, previous, current)) for row in rows]
+            for row, key in planned:
                 conflict = None
                 if key is not None:
                     conflict = db.execute(text("""
