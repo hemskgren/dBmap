@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 TEST_DATA = TemporaryDirectory(prefix="regional-hub-tests-")
+os.environ.pop("SP_SECURITY_DOMAIN", None)
 os.environ.update(
     {
         "REGIONAL_DATABASE_URL": f"sqlite:///{Path(TEST_DATA.name) / 'regional-test.db'}",

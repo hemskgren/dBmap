@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "dBmap analysis: optional scratch store and future analysis APIs"
 requires-python = ">=3.11"
 dependencies = [
+    "sp-security>=0.1,<0.2",
     "fastapi==0.143.0",
     "uvicorn[standard]==0.32.1",
     "sqlalchemy==2.0.54",
@@ -21,6 +22,9 @@ dev = [
 [build-system]
 requires = ["setuptools>=75.0"]
 build-backend = "setuptools.build_meta"
+
+[tool.uv.sources]
+sp-security = { path = "../packages/sp-security", editable = true }
 
 [tool.setuptools.packages.find]
 where = ["."]

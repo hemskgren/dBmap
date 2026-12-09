@@ -60,6 +60,7 @@ def wait_owner(host):
 
 
 def activate(monkeypatch, path, service, secret):
+    monkeypatch.delenv("SP_SECURITY_DOMAIN", raising=False)
     monkeypatch.setenv("SP_SECURITY_CONFIG", str(path))
     monkeypatch.setenv("SP_SECURITY_SERVICE_ID", service)
     monkeypatch.setenv("DBMAP_ADMIN_TOKEN", secret)

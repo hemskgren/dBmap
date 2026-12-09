@@ -38,9 +38,9 @@ flowchart TB
   products --> Enterprise
 ```
 
-**Implemented today (verified):** local Hub service (MQTT, HTTPS API, web UI, OPA), Ear/Output firmware sharing `node_common`, Observation protocol v1 ingest and persistence, admin/viewer bearer auth, and optional Compose-profile services for Operations, Analysis, and firmware builds.
+**Implemented today (verified in source):** local Hub service (MQTT, HTTPS API, web UI, OPA), Ear/Output firmware sharing `node_common`, Observation protocol v1 ingest and persistence on Hub, admin/viewer bearer auth, a default Observations service for scratch storage and its own Security host, and optional Compose-profile services for Operations and firmware builds.
 
-**Not implemented:** N.O.S.E., MON/Modbus, Community sharing services, Enterprise tenancy, ordinary-user OIDC login, Hub-persisted Event/Track entities, or standalone Observation and Devices containers.
+**Not implemented:** N.O.S.E., MON/Modbus, Community sharing services, Enterprise tenancy, ordinary-user OIDC login, Hub-persisted Event/Track entities, or a standalone Devices container. Observations does not yet receive device reports. The target service boundary is [Observations service](./architecture/observations-service.md).
 
 ---
 
@@ -174,7 +174,7 @@ Identity direction (future): stable internal user UUID; multiple external IdPs; 
 | Making Observation measurements schema-pluggable (non-L0 Ears) | Compatibility work; current Ears use L0 |
 | Rename `DBMAP_*` / topic roots / UI brand | Costly; wait for second product pressure |
 | Tenant model: one Hub per tenant vs multi-Hub orgs | Needs Enterprise customer shape |
-| Extract Observation service from Hub process | Avoid premature split |
+| Observation storage ownership | Decided target: Local Observations receives reports on its own MQTT connection and becomes the observation store. Hub keeps the device registry. Sequence and current boundary: [Observations service](./architecture/observations-service.md). O3 has not started. |
 | OIDC providers and session design details | After multi-user enablement is scheduled |
 | MON Modbus driver shape | No concrete hardware spike yet |
 
@@ -224,6 +224,7 @@ Optional parallel docs polish only if needed: cross-links from product contracts
 | [ESP-IDF 6.1 migration assessment](./firmware-esp-idf-6.1-migration-assessment.md) | Phase 2 toolchain evaluation (no migration yet) |
 | [Protocol](./protocol.md) | Wire contract (Observation v1) |
 | [Identity and operating modes](./identity-and-operating-modes.md) | Current identity behaviour |
+| [Observations service](./architecture/observations-service.md) | Current Observations boundary and the independent-consumer target |
 | [Connectivity](./connectivity.md) | MQTT/HTTPS topology |
 | [Local deployment](./local-deployment.md) | How to run the Hub today |
 | [Platform readiness review](./platform-readiness-review.md) | Historical Hub/Output readiness checklist |

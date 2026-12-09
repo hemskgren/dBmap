@@ -188,6 +188,15 @@ def probe_web() -> tuple[str, str | None]:
     )
 
 
+def probe_observations() -> tuple[str, str | None]:
+    return https_status(
+        settings.observations_probe_host,
+        settings.observations_probe_port,
+        "/health",
+        settings.observations_probe_name,
+    )
+
+
 def probe_opa() -> tuple[str, str | None]:
     state, reason = https_status(
         settings.opa_host,

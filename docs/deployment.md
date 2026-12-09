@@ -72,7 +72,7 @@ Local:
 
 1. Copy `.env.example` to `.env`. Set `COMPOSE_PROJECT_NAME=dbmap-local-01` and `DBMAP_HUB_ID` before the first start. Keep the file private.
 2. Generate certificates in a subshell, as [Local deployment](./local-deployment.md) shows. Do not leave `COMPOSE_*` or `DBMAP_*` exported in the shell.
-3. Set `deploy/local/sp-security.json` `domain` to this installation's Hub ID. That file is installation-specific. Do not commit a live domain change.
+3. Set `SP_SECURITY_DOMAIN` in `.env` to this installation's domain. Hub and Observations use that same value. Leave both tracked Local Security files at domain `local-01`. Do not commit `.env`.
 4. `./scripts/dbmap-compose.sh local-01 check`
 5. `./scripts/dbmap-compose.sh local-01 up -d --build`
 
@@ -156,6 +156,8 @@ Hub-to-Hub integration is separate. Regional stores `<HUB_ID>_API_URL` and `<HUB
 ## Multiple Local Hubs
 
 Supported today: a catalog entry, a separate ignored environment file, a distinct `COMPOSE_PROJECT_NAME`, Hub ID, and published ports. `local-02` is an example, not a built-in limit. Application code does not need a change.
+
+Preferred direction, not yet laid out on disk: one shared application tree, one Local Compose file, and one Local Security JSON configuration. Each installation then has its own directory, such as `local-01/` and `local-02/`, holding only that installation's `.env`, certificates, and runtime files. `deploy/compose-targets.json` and `scripts/dbmap-compose.sh` select the directory's environment file and the shared Compose file. Project names, `SP_SECURITY_DOMAIN`, credentials, published ports, volumes, and networks stay independent. Application images are shared where the tag is not project-prefixed. `dbmap-web:local` is already shared and must not be replaced by a second project while another installation is using it. Existing project names, including `dbmap-local-01`, stay unchanged so the current volume names stay valid. Moving the Local Compose file into an installation directory would also move the wrapper's project directory and break the current relative build contexts. That move needs a wrapper change and is not part of the current layout.
 
 Current limitations: the shared `dbmap-web:local` tag, one working tree's `compose.yaml` for every Local target, and no automatic certificate or security-domain setup for the additional Hub. A second checkout with its own `.env` and catalog remains valid. Direct `docker compose` is not isolated. The wrapper is the supported interface.
 

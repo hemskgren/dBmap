@@ -665,6 +665,9 @@
                 <tbody id="operations-public-monitoring" hidden>
                   <tr><th scope="rowgroup" colspan="4">Public endpoint reachability</th></tr>
                 </tbody>
+                <tbody id="operations-observations-monitoring" hidden>
+                  <tr><th scope="row">Observations</th><td id="operations-observations-24h">—</td><td id="operations-observations-7d">—</td><td id="operations-observations-30d">—</td></tr>
+                </tbody>
               </table>
             </div>
           </section>
@@ -2492,6 +2495,17 @@
         }
       }
 
+      function renderOperationsObservationsMonitoring(components) {
+        const body = document.getElementById('operations-observations-monitoring');
+        const windows = components && components.observations && components.observations.windows;
+        if (!windows) {
+          body.hidden = true;
+          return;
+        }
+        body.hidden = false;
+        renderOperationsAvailabilityWindow('operations-observations', windows);
+      }
+
       function renderOperationsPublicMonitoring(publicComponents) {
         const body = document.getElementById('operations-public-monitoring');
         body.replaceChildren();
@@ -2538,6 +2552,8 @@
             }
           }
           renderOperationsPublicMonitoring();
+          const observationsRow = document.getElementById('operations-observations-monitoring');
+          observationsRow.hidden = true;
           statusLine.textContent = message;
           statusLine.hidden = false;
           statusLine.className = 'notice error';
@@ -2589,6 +2605,7 @@
             );
           }
           renderOperationsPublicMonitoring(monitoring.public_components);
+          renderOperationsObservationsMonitoring(availability.components);
 
           const meta = document.getElementById('operations-monitor-meta');
           meta.replaceChildren();

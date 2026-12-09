@@ -1,3 +1,4 @@
+import os
 from tempfile import TemporaryDirectory
 
 import paho.mqtt.client as mqtt
@@ -8,6 +9,7 @@ from app.config import settings
 
 def pytest_configure(config: pytest.Config) -> None:
     # Apply before test modules can import app.main and initialize transports.
+    os.environ.pop("SP_SECURITY_DOMAIN", None)
     patch = pytest.MonkeyPatch()
     directory = TemporaryDirectory(prefix="dbmap-hub-unit-")
     config.add_cleanup(directory.cleanup)

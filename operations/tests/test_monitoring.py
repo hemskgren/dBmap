@@ -38,6 +38,11 @@ def test_assess_states_distinguishes_reachability_and_mqtt() -> None:
         "unhealthy",
         "unavailable",
     )
+    with_observations = dict(unavailable, observations="offline")
+    assert core_monitor.assess_states(with_observations) == (
+        "degraded",
+        "unavailable",
+    )
 
 
 def test_availability_excludes_unobserved_time() -> None:
@@ -102,6 +107,29 @@ def test_core_probe_uses_independent_probe_results(monkeypatch) -> None:
     assert states["nginx_local"] == "ok"
     assert states["web"] == "ok"
     assert states["mqtt"] == "ok"
+    assert "observations" not in states
+
+
+def test_observations_probe_is_separate_from_core_health(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "observations_probe_enabled", True)
+    for name in (
+        "probe_api",
+        "probe_database",
+        "probe_nginx",
+        "probe_nginx_local",
+        "probe_web",
+        "probe_mqtt_broker",
+        "probe_opa",
+    ):
+        monkeypatch.setattr(core_monitor.probes, name, lambda: ("ok", None))
+    monkeypatch.setattr(
+        core_monitor.probes,
+        "probe_observations",
+        lambda: ("offline", "connection refused"),
+    )
+    probe = core_monitor._probe_components()
+    assert probe["components"]["observations"] == "offline"
+    assert core_monitor.assess_states(probe["components"]) == ("healthy", "available")
 
 
 def test_hub_restart_keeps_nginx_local_state_and_availability(monkeypatch) -> None:

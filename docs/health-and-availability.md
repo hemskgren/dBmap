@@ -148,8 +148,9 @@ Independent windows are computed from per-sample component states in the same Hu
 | **MQTT availability** | `mqtt` probe |
 | **API availability** | `api` probe |
 | **Web availability** | `web` probe |
+| **Observations availability** | `observations` probe, only when `DBMAP_OBSERVATIONS_PROBE_ENABLED` is true |
 
-Unknown or missing component states are **unobserved** for that component and are not counted as available or unavailable. MQTT and API can therefore disagree with Web for the same wall-clock interval.
+Unknown or missing component states are **unobserved** for that component and are not counted as available or unavailable. MQTT and API can therefore disagree with Web for the same wall-clock interval. Observations uses the same window calculation and does not change Core Hub health. The Operations page omits the Observations row when the probe is disabled, including a Regional deployment that has not activated the service. The probe is HTTPS `GET /health` on the Observations container.
 
 ### Gaps after restart
 

@@ -17,15 +17,17 @@ Products depend on SP. SP does not import a Hub application, a product credentia
 
 ## Service ownership
 
+`SP_SECURITY_DOMAIN`, when set to a valid identifier, is the runtime domain for every SecurityHost operation that reads the loaded configuration: inventory binding, usage, audit context, participant reporting, and runtime status. An empty or invalid value makes that load invalid. The JSON `domain` is not used as a fallback. When the variable is absent, the JSON `domain` remains in effect, which is how Regional keeps `regional`.
+
 `service_id` is the application service that owns that Security database, collector, retention, and API. The participant field `service` is the same owner and selects that process's `base_path`. The deployment role names the composition, `local` or `regional`. The security domain names that composition's security boundary. The service identity names the application inside the domain. Both Hub services use `hub`. Later participants use the same rule, including `observations` and `operations`, in either composition. Audit rows store that owner. Filtering `service_id` searches one database. It does not name a protocol, a broker, or a deployment role.
 
 A Regional database that stored `service_id` `regional` rewrites those audit rows to `hub` when the Regional Hub starts. Every affected aggregate key is checked before a row changes. A key that does not start with the stored service identity aborts that transaction, so an earlier row is not left rewritten. Rows that already share the resulting key keep one row and the combined count. Rows with no service identity stay unchanged. Usage rows, credential ids, and the domain are not rewritten. The running service accepts `hub` only.
 
-The Web module reads every configured participant through its same-origin `base_path`. Overview shows the domain, the participant count, and the presenting Web bundle revision once, then each participant's own identity, package version, content revision, application revision, contract, configuration, collection, and last flush. Broker fields appear only when that participant's overview includes them. One failed participant stays marked unavailable, unauthorized, or unsupported, and the others remain. Usage from those services is not added together. `correlation` stays `unverified`. The checked-in Local and Regional files each list only themselves. Services adds usage detail when more than one participant is configured.
+The Web module reads every configured participant through its same-origin `base_path`. Overview shows the domain, the participant count, and the presenting Web bundle revision once, then each participant's own identity, package version, content revision, application revision, contract, configuration, collection, and last flush. Broker fields appear only when that participant's overview includes them. One failed participant stays marked unavailable, unauthorized, or unsupported, and the others remain. Usage from those services is not added together. `correlation` stays `unverified`. The Local Hub file lists `hub` and `observations` so discovery can reach both. The Observations file lists only `observations`. The Regional file lists only `hub`. Services adds usage detail when more than one participant is configured.
 
-Each participating application service hosts its own `SecurityHost`. Observations and Operations do not host one yet. The Hub does not collect their telemetry.
+Each participating application service hosts its own `SecurityHost`. Observations hosts one on `observations.db`. Operations does not host one yet. The Hub does not collect Observations telemetry.
 
-Mosquitto is an integration exception inside the Local Hub credential authority. It is not a participant and it does not host a collector. The broker process is the event origin. The Local Hub remains the credential authority, the collector, and the storage owner for device MQTT credentials. Those rows keep `service_id` `hub` and `protocol` `mqtt`. The distinction is recorded in [MQTT credential visibility](./security-mqtt.md). Regional omits broker fields. This exception is not the pattern for Observations, Operations, or any other independent service.
+Mosquitto is an integration exception inside the Local Hub credential authority. It is not a participant and it does not host a collector. The broker process is the event origin. The Local Hub remains the credential authority, the collector, and the storage owner for device MQTT credentials. Those rows keep `service_id` `hub` and `protocol` `mqtt`. The distinction is recorded in [MQTT credential visibility](./security-mqtt.md). Regional omits broker fields. This exception is not the pattern for Observations, Operations, or any other independent service. A later Local Observations MQTT client uses its own SecurityHost. Making that MQTT support optional in `sp-security` is a separate package change and is not part of the current Observations deployment.
 
 ## Identity
 
@@ -63,7 +65,7 @@ Trusted source attribution accepts an address only from configured ingress that 
 
 These remain specified or deferred. They are not part of the running package:
 
-- Observations and Operations each hosting a SecurityHost, collector, and API on their own database. The participant mechanism already exists. Those integrations are separate work.
+- Operations hosting a SecurityHost, collector, and API on its own database. The participant mechanism already exists. That integration is separate work.
 - Credential administration: authorized creation, overlapping rotation, expiration, revocation, and renewal through the existing generation model.
 - Principal and policy administration, allowlist enforcement, and alerts.
 - Federated human identity. Regional username and password authentication stays the current account behavior.

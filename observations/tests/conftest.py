@@ -1,12 +1,59 @@
+import json
+import os
 from pathlib import Path
 
 import pytest
 from app import policy
 from app.config import settings
 
-settings.database_url = "sqlite:///" + str(Path("/tmp/dbmap-analysis-test.db"))
+settings.database_url = "sqlite:///" + str(Path("/tmp/dbmap-observations-test.db"))
 settings.admin_token = "test-admin-token-analysis-0001"
 settings.viewer_token = "test-viewer-token-analysis-0001"
+os.environ["DBMAP_ADMIN_TOKEN"] = settings.admin_token
+os.environ["DBMAP_VIEWER_TOKEN"] = settings.viewer_token
+os.environ["SP_SECURITY_SERVICE_ID"] = "observations"
+os.environ.pop("SP_SECURITY_DOMAIN", None)
+
+_SECURITY_CONFIG = Path("/tmp/dbmap-observations-security.json")
+_SECURITY_CONFIG.write_text(
+    json.dumps(
+        {
+            "schema_version": 1,
+            "domain": "test-observations",
+            "participants": [
+                {
+                    "service": "observations",
+                    "base_path": "/api/v1/security/observations",
+                }
+            ],
+            "credentials": [
+                {
+                    "id": "observations.admin",
+                    "principal_id": "local-admin",
+                    "generation": 1,
+                    "epoch": "observations-admin-1",
+                    "secret_env": "DBMAP_ADMIN_TOKEN",
+                    "purpose": "administration",
+                    "method": "bearer",
+                    "direction": "inbound",
+                },
+                {
+                    "id": "observations.viewer",
+                    "principal_id": "local-viewer",
+                    "generation": 1,
+                    "epoch": "observations-viewer-1",
+                    "secret_env": "DBMAP_VIEWER_TOKEN",
+                    "purpose": "read-only",
+                    "method": "bearer",
+                    "direction": "inbound",
+                },
+            ],
+            "bootstrap_principals": [],
+        }
+    ),
+    encoding="utf-8",
+)
+os.environ["SP_SECURITY_CONFIG"] = str(_SECURITY_CONFIG)
 
 
 def _test_policy(input_data: dict) -> bool:

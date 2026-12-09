@@ -183,6 +183,14 @@ def _probe_components() -> dict[str, Any]:
     elif opa_reason:
         reasons["opa"] = opa_reason
 
+    if settings.observations_probe_enabled:
+        observations_state, observations_reason = probes.probe_observations()
+        states["observations"] = observations_state
+        if observations_state == "ok":
+            last_success["observations"] = observed_at.isoformat()
+        elif observations_reason:
+            reasons["observations"] = observations_reason
+
     return {
         "components": states,
         "last_success": last_success,
@@ -384,7 +392,10 @@ def build_status(db: Session) -> dict[str, Any]:
             all_gaps = [gap | {"window": "30d"} for gap in gaps][:10]
 
     component_windows: dict[str, Any] = {}
-    for component_id in COMPONENT_WINDOW_IDS:
+    window_ids = list(COMPONENT_WINDOW_IDS)
+    if settings.observations_probe_enabled:
+        window_ids.append("observations")
+    for component_id in window_ids:
         points = monitoring_cycle.observations(
             history,
             payloads,
@@ -432,6 +443,16 @@ def build_status(db: Session) -> dict[str, Any]:
         }
         for component_id in COMPONENT_IDS
     ]
+    if settings.observations_probe_enabled:
+        components.append(
+            {
+                "id": "observations",
+                "name": "Observations",
+                "state": states.get("observations", "unknown"),
+                "last_success_at": last_success.get("observations"),
+                "reason": reasons.get("observations"),
+            }
+        )
 
     events = [
         monitoring_cycle.event_view(event)
@@ -478,6 +499,16 @@ def build_status(db: Session) -> dict[str, Any]:
                     "label": "Web availability",
                     "windows": component_windows["web"],
                 },
+                **(
+                    {
+                        "observations": {
+                            "label": "Observations availability",
+                            "windows": component_windows["observations"],
+                        }
+                    }
+                    if settings.observations_probe_enabled
+                    else {}
+                ),
             },
             "gaps": all_gaps,
             "retention_days": settings.retention_days,
