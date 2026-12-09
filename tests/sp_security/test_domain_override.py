@@ -1,4 +1,8 @@
-"""SP_SECURITY_DOMAIN overrides the JSON domain without a product-specific loader."""
+"""SP_SECURITY_DOMAIN overrides the JSON domain without a product-specific loader.
+
+These tests use temporary files so they still pass after CI copies this module
+into a directory that is not the product checkout.
+"""
 
 import json
 from pathlib import Path
@@ -6,8 +10,6 @@ from pathlib import Path
 from sensor_platform.security.config import load_security_config
 from sensor_platform.security.host import SecurityHost
 from sqlalchemy import create_engine
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 def write_config(path: Path, domain: str = "local-01") -> None:
@@ -112,45 +114,3 @@ def test_two_installations_share_one_file_and_resolve_different_domains(tmp_path
             domains[service] = host.public_identity()["domain"]
             assert host.binding_states["local.admin"] == "initialized"
     assert domains == {"hub": "se-sth-01", "observations": "se-sth-02"}
-
-
-def test_local_tracked_files_resolve_one_domain_and_regional_keeps_its_json(monkeypatch):
-    observations = ROOT / "deploy/local/observations-security.json"
-    regional = ROOT / "deploy/regional/sp-security.json"
-    monkeypatch.delenv("SP_SECURITY_DOMAIN", raising=False)
-    monkeypatch.setenv("SP_SECURITY_CONFIG", str(regional))
-    monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "hub")
-    regional_loaded = load_security_config()
-    assert regional_loaded.status == "ready"
-    assert regional_loaded.config.domain == "regional"
-    assert [row.service for row in regional_loaded.config.participants] == ["hub"]
-
-    monkeypatch.setenv("SP_SECURITY_DOMAIN", "se-sth-01")
-    monkeypatch.setenv("SP_SECURITY_CONFIG", str(observations))
-    monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "observations")
-    observations_loaded = load_security_config()
-    assert observations_loaded.config.domain == "se-sth-01"
-    assert json.loads(observations.read_text())["domain"] == "local-01"
-
-
-def test_tracked_local_security_files_are_installation_neutral():
-    hub = json.loads((ROOT / "deploy/local/sp-security.json").read_text(encoding="utf-8"))
-    observations = json.loads((ROOT / "deploy/local/observations-security.json").read_text(encoding="utf-8"))
-    assert hub["domain"] == "local-01"
-    assert observations["domain"] == "local-01"
-    assert {row["service"] for row in hub["participants"]} == {"hub", "observations"}
-    assert {row["service"] for row in observations["participants"]} == {"observations"}
-    for body in (hub, observations):
-        for credential in body["credentials"]:
-            assert set(credential) >= {"id", "secret_env"}
-            assert "secret" not in credential
-
-
-def test_local_compose_requires_the_domain_variable():
-    compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
-    required = "SP_SECURITY_DOMAIN: ${SP_SECURITY_DOMAIN:?Set SP_SECURITY_DOMAIN in .env}"
-    assert compose.count(required) == 2
-    example = (ROOT / ".env.example").read_text(encoding="utf-8")
-    assert "SP_SECURITY_DOMAIN=" in example
-    regional = (ROOT / "regional/compose.yaml").read_text(encoding="utf-8")
-    assert "SP_SECURITY_DOMAIN" not in regional

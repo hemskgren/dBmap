@@ -107,8 +107,13 @@ jobs:
           cp tests/sp_security/*.py "$RUNNER_TEMP/sp-consumer/"
           # The copied suite cannot see the source tree. Check the fingerprint
           # and Web stamp from the checkout before running the installed wheel.
+          # Product Security files are read by tests/deployment, which stays in
+          # the checkout. A fixed parent walk from the copied directory is not
+          # the repository root.
           "$RUNNER_TEMP/sp-consumer/bin/python" -m pytest -q tests/sp_security/test_revision.py \
             -k "content_revision or web_stamp"
+          "$RUNNER_TEMP/sp-consumer/bin/python" -m pytest -q \
+            tests/deployment/test_security_domain_files.py
           cd "$RUNNER_TEMP/sp-consumer"
           bin/python -c 'import runpy, uvloop; uvloop.install(); runpy.run_path("clean_consumer.py", run_name="__main__")'
           # Discover every installed-wheel test. The browser module needs the
