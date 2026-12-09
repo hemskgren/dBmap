@@ -13,6 +13,7 @@ from sensor_platform.security.revision import build_fields
 from sensor_platform.security.usage import UsageStore
 from sqlalchemy import create_engine, text
 
+
 def _source_root():
     for parent in Path(__file__).resolve().parents:
         if (parent / "packages/sp-security/fingerprint.py").is_file():
