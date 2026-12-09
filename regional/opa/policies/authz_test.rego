@@ -6,11 +6,6 @@ import data.regional.authz
 test_authenticated_reader_can_read_observations_but_not_change_them if {
 	actions := {
 		"observations.read",
-		"observations.database.read",
-		"observations.reports.read",
-		"observations.candidates.read",
-		"observations.events.read",
-		"observations.tracks.read",
 		"analysis.scratch.read",
 	}
 	every action in actions {
@@ -27,7 +22,18 @@ test_authenticated_reader_can_read_observations_but_not_change_them if {
 			"context": {},
 		}
 	}
-	every action in {"observations.database.write", "observations.reports.write", "analysis.scratch.write", "analysis.scratch.delete", "security.read"} {
+	every action in {
+		"observations.database.read",
+		"observations.reports.read",
+		"observations.candidates.read",
+		"observations.events.read",
+		"observations.tracks.read",
+		"events.read",
+		"tracks.read",
+		"analysis.scratch.write",
+		"analysis.scratch.delete",
+		"security.read",
+	} {
 		not authz.allow with input as {
 			"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
 			"action": action,
@@ -37,7 +43,7 @@ test_authenticated_reader_can_read_observations_but_not_change_them if {
 	}
 	not authz.allow with input as {
 		"subject": {"id": "anonymous", "role": "member", "authenticated": false, "groups": [], "editable_groups": []},
-		"action": "observations.database.read",
+		"action": "observations.read",
 		"resource": {"type": "observations"},
 		"context": {},
 	}

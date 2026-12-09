@@ -32,11 +32,6 @@ allow if {
 		"firmware.catalog.read",
 		"firmware.deploy.flash.read",
 		"observations.read",
-		"observations.database.read",
-		"observations.reports.read",
-		"observations.candidates.read",
-		"observations.events.read",
-		"observations.tracks.read",
 		"analysis.scratch.read",
 	}
 }

@@ -276,6 +276,8 @@ the broker log.
 | Observations database (under Observations API) | Observations-owned SQLite diagnostic | Observations | Not supported |
 | Operations database (under Operations) | Operations-owned SQLite diagnostic | Operations | Not supported |
 
+Operations reads the Observations database with the admin token at `GET /api/v1/observations/components/database/details` on the Observations container. The action is the existing `observations.read`. Nginx does not route that path. Viewers and admins open the same Details, DB, and Logs controls through `/api/v1/operations/services/observations/details` and `/logs`.
+
 A later Sensor Platform extraction could lift the service inventory, probe
 registry, availability windows, and service-card contract out of the dBmap
 Operations application. This change does not start that package. Installation

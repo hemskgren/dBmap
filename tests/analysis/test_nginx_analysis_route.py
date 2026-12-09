@@ -19,3 +19,5 @@ def test_analysis_route_is_specific_and_has_unavailable_fallback() -> None:
     security_route = TEMPLATE.index("/api/v1/security/observations")
     assert security_route < hub_catch_all
     assert security_route < TEMPLATE.index("proxy_pass https://$hub_upstream$api_uri")
+    assert "/api/v1/observations/components/" not in TEMPLATE
+    assert "/api/v1/observations/database" not in TEMPLATE

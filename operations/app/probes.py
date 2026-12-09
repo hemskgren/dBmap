@@ -218,7 +218,7 @@ def observations_database_details() -> tuple[dict | None, str | None]:
     return _authorized_https_json(
         settings.observations_probe_host,
         settings.observations_probe_port,
-        "/api/v1/observations/database",
+        "/api/v1/observations/components/database/details",
         subject="Observations database diagnostic",
     )
 

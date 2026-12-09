@@ -111,11 +111,16 @@ def require_policy(action: str, resource_type: str = "analysis_scratch"):
 
 
 @router.get(
-    "/api/v1/observations/database",
-    dependencies=[Depends(require_policy("observations.database.read", "observations"))],
+    "/api/v1/observations/components/database/details",
+    dependencies=[Depends(require_policy("observations.read", "observations"))],
 )
 def observations_database(db: Session = Depends(get_db)) -> dict:
-    """Database health owned by Observations. Not a Hub database view."""
+    """Internal database diagnostic for Operations.
+
+    Same component-details shape Hub exposes for bootstrap.db. Operations calls
+    this on the Observations container with the admin token. Nginx does not
+    publish the route. There is no separate database permission.
+    """
     return database_status(db)
 
 

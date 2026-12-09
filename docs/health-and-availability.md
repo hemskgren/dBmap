@@ -166,7 +166,7 @@ Every probe below runs inside the Operations container. None of them is an exter
 | MQTT | `DBMAP_MQTT_HOST:DBMAP_MQTT_PORT` | Direct MQTT TLS CONNECT | Internal broker reachability |
 | OPA | `DBMAP_OPA_HOST` | Direct HTTPS `GET /health?plugins=true` | Policy engine health |
 | Observations API | `DBMAP_OBSERVATIONS_PROBE_HOST` (`observations:8443`) | Direct HTTPS `GET /health` | Internal Observations API health. Omitted when the probe is disabled |
-| Observations database | Same Observations API | Authenticated `GET /api/v1/observations/database` | Observations-owned `observations.db` health. Operations does not mount that database |
+| Observations database | Observations container, not through Nginx | Authenticated `GET /api/v1/observations/components/database/details` with `observations.read` | Observations-owned `observations.db` health. Operations calls this directly and does not mount the database |
 | Public API | `DBMAP_PUBLIC_HUB_URL` | HTTPS `GET /health` from Operations | Configured endpoint reachability, often hairpinning through Nginx. Separate worker. Disabled unless explicitly enabled |
 | Public MQTT | `DBMAP_PUBLIC_MQTT_HOST` | MQTT TLS from Operations | Configured endpoint reachability from Operations, not an outside client |
 
