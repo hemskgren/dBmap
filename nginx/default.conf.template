@@ -160,10 +160,11 @@ server {
     }
 
     # Observations Security API. Must stay more specific than Hub /api/v1/security.
-    location ~ ^(?<observations_security_request_base>/[^/]+(?:/[^/]+)*)?(?<observations_security_uri>/api/v1/security/observations(?:/.*)?)$ {
-        if ($observations_security_request_base != $dbmap_public_base_path) { return 404; }
+    # Capture names stay within PCRE2's 32-character limit.
+    location ~ ^(?<obs_sec_base>/[^/]+(?:/[^/]+)*)?(?<obs_sec_uri>/api/v1/security/observations(?:/.*)?)$ {
+        if ($obs_sec_base != $dbmap_public_base_path) { return 404; }
         error_page 502 503 504 = @analysis_unavailable;
-        proxy_pass https://$observations_upstream$observations_security_uri$is_args$args;
+        proxy_pass https://$observations_upstream$obs_sec_uri$is_args$args;
         proxy_ssl_server_name on;
         proxy_ssl_name observations;
         proxy_ssl_verify on;
