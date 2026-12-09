@@ -6,13 +6,18 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from sensor_platform.security.audit import AuditEvent, AuditStore
 from sensor_platform.security.host import SecurityHost
 from sensor_platform.security.revision import build_fields
 from sensor_platform.security.usage import UsageStore
 from sqlalchemy import create_engine, text
 
-ROOT = Path(__file__).resolve().parents[2]
+def _source_root():
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "packages/sp-security/fingerprint.py").is_file():
+            return parent
+    return None
 
 
 def _store(tmp_path):
@@ -72,10 +77,13 @@ def test_rename_merges_a_row_that_already_uses_the_current_identity(tmp_path):
 
 
 def test_content_revision_is_stable_and_ignores_generated_metadata(tmp_path):
-    sys.path.insert(0, str(ROOT / "packages" / "sp-security"))
+    root = _source_root()
+    if root is None:
+        pytest.skip("content fingerprint is checked from the source checkout")
+    sys.path.insert(0, str(root / "packages" / "sp-security"))
     from fingerprint import content_revision
 
-    package = ROOT / "packages/sp-security/src/sensor_platform/security"
+    package = root / "packages/sp-security/src/sensor_platform/security"
     first = content_revision(package)
     second = content_revision(package)
     assert first == second
@@ -99,8 +107,11 @@ def test_missing_build_metadata_stays_absent(tmp_path):
 
 
 def test_web_stamp_is_reproducible():
-    source = (ROOT / "packages/sp-security-web/src/security.js").read_text(encoding="utf-8")
-    sys.path.insert(0, str(ROOT / "packages" / "sp-security-web"))
+    root = _source_root()
+    if root is None:
+        pytest.skip("Web stamp is checked from the source checkout")
+    source = (root / "packages/sp-security-web/src/security.js").read_text(encoding="utf-8")
+    sys.path.insert(0, str(root / "packages" / "sp-security-web"))
     from stamp import stamp
 
     stamped = stamp(source)
@@ -111,7 +122,7 @@ def test_web_stamp_is_reproducible():
         'export const SP_SECURITY_WEB_REVISION = "";',
     )
     assert declared == hashlib.sha256(normalized.encode()).hexdigest()
-    script = ROOT / "packages/sp-security-web/build.sh"
+    script = root / "packages/sp-security-web/build.sh"
     first_dir = Path(subprocess.check_output(["mktemp", "-d"], text=True).strip())
     second_dir = Path(subprocess.check_output(["mktemp", "-d"], text=True).strip())
     subprocess.run(["sh", str(script), str(first_dir)], check=True)
