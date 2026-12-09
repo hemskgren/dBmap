@@ -147,6 +147,7 @@ jobs:
           cp "$RUNNER_TEMP"/sp-monitor-artifacts/*.whl "$artifact_context/sp-device-monitor/wheels/"
           cp "$RUNNER_TEMP"/sp-management-artifacts/*.whl "$artifact_context/sp-device-management/wheels/"
           cp "$RUNNER_TEMP/sp-artifacts/security.js" "$artifact_context/sp-security-web/src/"
+          cp packages/sp-security-web/stamp.py "$artifact_context/sp-security-web/stamp.py"
           revision=$(git rev-parse HEAD)
           for profile in hub regional/hub web regional/web; do
             tag="sp-security-check:${profile//\//-}"
