@@ -17,9 +17,11 @@ Products depend on SP. SP does not import a Hub application, a product credentia
 
 ## Service ownership
 
-`service_id` is the application service that owns that Security database, collector, retention, and API. The participant field `service` is the same owner and selects that process's `base_path`. Local is `hub`. Regional is `regional`. Audit and telemetry rows store that owner. Filtering `service_id` searches one database. It does not name a protocol, a broker, or another service.
+`service_id` is the application service that owns that Security database, collector, retention, and API. The participant field `service` is the same owner and selects that process's `base_path`. The deployment role names the composition, `local` or `regional`. The security domain names that composition's security boundary. The service identity names the application inside the domain. Both Hub services use `hub`. Later participants use the same rule, including `observations` and `operations`, in either composition. Audit rows store that owner. Filtering `service_id` searches one database. It does not name a protocol, a broker, or a deployment role.
 
-The Web module reads every configured participant through its same-origin `base_path` when the local overview lists more than one. Usage from those services is not added together. `correlation` stays `unverified`. The checked-in Local and Regional files each list only themselves.
+A Regional database that stored `service_id` `regional` rewrites those audit rows to `hub` when the Regional Hub starts. Every affected aggregate key is checked before a row changes. A key that does not start with the stored service identity aborts that transaction, so an earlier row is not left rewritten. Rows that already share the resulting key keep one row and the combined count. Rows with no service identity stay unchanged. Usage rows, credential ids, and the domain are not rewritten. The running service accepts `hub` only.
+
+The Web module reads every configured participant through its same-origin `base_path`. Overview shows the domain, the participant count, and the presenting Web bundle revision once, then each participant's own identity, package version, content revision, application revision, contract, configuration, collection, and last flush. Broker fields appear only when that participant's overview includes them. One failed participant stays marked unavailable, unauthorized, or unsupported, and the others remain. Usage from those services is not added together. `correlation` stays `unverified`. The checked-in Local and Regional files each list only themselves. Services adds usage detail when more than one participant is configured.
 
 Each participating application service hosts its own `SecurityHost`. Observations and Operations do not host one yet. The Hub does not collect their telemetry.
 
@@ -50,6 +52,8 @@ Audit rows keep the event time, service, protocol, kind, outcome, mechanism, ope
 ## Read API
 
 Administrator-only GET routes live under `/api/v1/security` unless a participant `base_path` says otherwise. They expose inventory, principals, credentials, roles, policies, bindings, conditions, and audit. Responses are `no-store` and use the Hub pagination and snapshot contract. The inventory projection does not grant access. OPA `security.read` is an explicit administrator action. Viewers and members remain denied. Each service enforces its own reads.
+
+Overview reports `contract_version` separately from the installed artifact. `sp_security_version` and `sp_security_revision` come from the installed `sp-security` distribution. The revision is written when the wheel is built, from the package sources, and is not hashed again at request time. `application_revision` is the application image's git commit when that build supplied a 40-character revision. `sp_security_web_revision` is absent from the API process. The running Web module fills it from the revision written into that module when `sp-security-web` is built. A missing value stays absent. Identical SP sources report the same content revision in every composition.
 
 Effective permissions are described with predicates and provenance, including rules that are enforced, defined but unreachable, or unsupported. Access conditions can describe current scope predicates. Address and CIDR allowlists are representable and are not enforced.
 

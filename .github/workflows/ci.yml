@@ -105,6 +105,10 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/sp-consumer/bin/python" \
             "$RUNNER_TEMP"/sp-artifacts/*.whl httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
           cp tests/sp_security/*.py "$RUNNER_TEMP/sp-consumer/"
+          # The copied suite cannot see the source tree. Check the fingerprint
+          # and Web stamp from the checkout before running the installed wheel.
+          "$RUNNER_TEMP/sp-consumer/bin/python" -m pytest -q tests/sp_security/test_revision.py \
+            -k "content_revision or web_stamp"
           cd "$RUNNER_TEMP/sp-consumer"
           bin/python -c 'import runpy, uvloop; uvloop.install(); runpy.run_path("clean_consumer.py", run_name="__main__")'
           # Discover every installed-wheel test. The browser module needs the
@@ -143,15 +147,26 @@ jobs:
           cp "$RUNNER_TEMP"/sp-monitor-artifacts/*.whl "$artifact_context/sp-device-monitor/wheels/"
           cp "$RUNNER_TEMP"/sp-management-artifacts/*.whl "$artifact_context/sp-device-management/wheels/"
           cp "$RUNNER_TEMP/sp-artifacts/security.js" "$artifact_context/sp-security-web/src/"
+          cp packages/sp-security-web/stamp.py "$artifact_context/sp-security-web/stamp.py"
+          revision=$(git rev-parse HEAD)
           for profile in hub regional/hub web regional/web; do
             tag="sp-security-check:${profile//\//-}"
             contexts=(--build-context "sp_packages=$artifact_context")
+            build_args=()
             if [ "$profile" = hub ]; then
               contexts+=(--build-context "firmware_map=./docs/firmware-map")
             fi
-            docker buildx build --load --tag "$tag" "${contexts[@]}" "$profile"
+            if [ "$profile" = hub ] || [ "$profile" = regional/hub ]; then
+              build_args+=(--build-arg "SP_APPLICATION_REVISION=$revision")
+            fi
+            docker buildx build --load --tag "$tag" "${contexts[@]}" "${build_args[@]}" "$profile"
           done
           docker run --rm --entrypoint cat sp-security-check:hub /app/firmware-map.json | cmp docs/firmware-map/targets.json
+          for profile in hub regional-hub; do
+            docker run --rm --entrypoint python "sp-security-check:$profile" -c \
+              'import os, sys; raise SystemExit(os.environ.get("SP_APPLICATION_REVISION") != sys.argv[1])' \
+              "$revision"
+          done
           for profile in web regional-web; do
             root=/web
             if [ "$profile" = web ]; then root=/app; fi

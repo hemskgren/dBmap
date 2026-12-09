@@ -146,6 +146,15 @@ class AuditEvent(BaseModel):
         })
 
 
+def _replaced_aggregate_key(key: str | None, previous: str, current: str) -> str | None:
+    if key is None:
+        return None
+    head, separator, tail = key.partition("\x1f")
+    if head != previous:
+        raise ValueError("stored service identity does not match its aggregate key")
+    return current + separator + tail if separator else current
+
+
 def aggregate_key(event: AuditEvent) -> str | None:
     if event.context != "recorded":
         return None
@@ -249,6 +258,49 @@ class AuditStore:
                     id TEXT PRIMARY KEY, recorded_at TEXT NOT NULL
                 )
             """))
+
+    def rename_service_id(self, previous: str, current: str) -> int:
+        """Rewrite one stored service identity. Credential and usage rows stay."""
+        if previous == current or not _IDENTITY.fullmatch(previous) or not _IDENTITY.fullmatch(current):
+            raise ValueError("service identity")
+        changed = 0
+        with self.engine.begin() as db:
+            rows = db.execute(text("""
+                SELECT id, aggregate_key, count, first_seen, occurred_at
+                FROM sp_security_audit
+                WHERE service_id = :previous
+                ORDER BY id
+            """), {"previous": previous}).fetchall()
+            planned = [(row, _replaced_aggregate_key(row.aggregate_key, previous, current)) for row in rows]
+            for row, key in planned:
+                conflict = None
+                if key is not None:
+                    conflict = db.execute(text("""
+                        SELECT id, count, first_seen, occurred_at
+                        FROM sp_security_audit WHERE aggregate_key = :key
+                    """), {"key": key}).one_or_none()
+                if conflict is not None and conflict.id != row.id:
+                    db.execute(text("""
+                        UPDATE sp_security_audit
+                        SET count = count + :count,
+                            first_seen = min(first_seen, :first_seen),
+                            occurred_at = max(occurred_at, :occurred_at)
+                        WHERE id = :id
+                    """), {
+                        "id": conflict.id, "count": row.count,
+                        "first_seen": row.first_seen, "occurred_at": row.occurred_at,
+                    })
+                    db.execute(text("DELETE FROM sp_security_audit WHERE id = :id"), {"id": row.id})
+                else:
+                    db.execute(text("""
+                        UPDATE sp_security_audit
+                        SET service_id = :current, aggregate_key = :key
+                        WHERE id = :id AND service_id = :previous
+                    """), {
+                        "id": row.id, "current": current, "key": key, "previous": previous,
+                    })
+                changed += 1
+        return changed
 
     def append(
         self, events: tuple[AuditEvent, ...] | list[AuditEvent], now: datetime,

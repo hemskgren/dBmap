@@ -28,6 +28,7 @@ async def lifespan(_app: FastAPI):
     finally:
         db.close()
     with security.run():
+        security.audit.rename_service_id("regional", "hub")
         yield
 
 

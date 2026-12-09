@@ -20,7 +20,7 @@ from app.config import settings
 from app.db import SessionLocal, engine
 from app.models import LocalHub, LoginSession, User
 
-security = SecurityHost(engine)
+security = SecurityHost(engine, application_revision=os.getenv("SP_APPLICATION_REVISION"))
 
 
 def track(source: str, reference: str) -> None:

@@ -1,4 +1,5 @@
 // Sensor Platform Security view integration.
+export const SP_SECURITY_WEB_REVISION = "";
 const TIME_FIELDS = new Set([
   'last_flush', 'created_at', 'rotated_at', 'expires_at', 'rotation_due_at',
   'last_success', 'first_seen', 'last_seen', 'last_used', 'occurred_at', 'established_at',
@@ -22,6 +23,10 @@ const LABELS = {
   service_id: 'Service',
   domain: 'Security domain',
   contract_version: 'Contract',
+  sp_security_version: 'SP Security version',
+  sp_security_revision: 'SP Security revision',
+  sp_security_web_revision: 'SP Security Web revision',
+  application_revision: 'Application revision',
   policy_unavailable_since_start: 'Policy unavailable',
   credential_count: 'Credentials',
   principal_count: 'Principals',
@@ -54,6 +59,7 @@ const LABELS = {
   last_used: 'Last used',
   request_count: 'Request count',
   participant_state: 'Participant',
+  participant_count: 'Participants',
   occurred_at: 'Occurred',
   broker_status: 'Broker status',
   session_state: 'Session',
@@ -79,6 +85,7 @@ const STYLE = `
 .sp-security button:focus-visible { outline: 2px solid #2457a7; outline-offset: 2px; }
 .sp-security-panel h3 { margin: 0 0 0.45rem; }
 .sp-security-panel h4 { margin: 0.85rem 0 0.35rem; }
+.sp-security-participant + .sp-security-participant { margin-top: 0.9rem; padding-top: 0.7rem; border-top: 1px solid #e3e9f1; }
 .sp-security-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.55rem; margin: 0; }
 .sp-security-card { min-width: 0; padding: 0.55rem 0.7rem; border: 1px solid #d8e0eb; border-radius: 10px; background: #fff; }
 .sp-security-card span { display: block; color: #526078; font-size: 0.82rem; }
@@ -137,6 +144,9 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
 
   function clear() {
     generation += 1;
+    discovered = null;
+    participantViews = null;
+    participants = [];
     root.replaceChildren();
     root.classList?.remove('sp-security');
   }
@@ -219,6 +229,10 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
       if (record.source_attribution === 'unavailable') return 'Unavailable';
       if (record.source_attribution === 'not_observed') return 'None recorded';
     }
+    if (missing && (
+      field === 'sp_security_version' || field === 'sp_security_revision'
+      || field === 'sp_security_web_revision' || field === 'application_revision'
+    )) return 'Unavailable';
     return presentValue(field, value);
   }
 
@@ -467,10 +481,11 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
   function showSection(content, section, page = 1, snapshot = null) {
     if (section[1] === 'audit') return renderAudit(content, section, page, snapshot);
     const [label, path, fields] = section;
-    if (path === 'services') {
+    if (path === 'overview' || path === 'services') {
       const current = ++generation;
       content.replaceChildren();
-      return renderServices(content).then(() => {
+      const loading = path === 'overview' ? renderOverview(content) : renderServices(content);
+      return loading.then(() => {
         if (current === generation) noteRefresh();
       }).catch(() => {
         if (current === generation) add(content, 'p', 'Security information is unavailable.');
@@ -482,29 +497,7 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
     return render(content, endpoint, (data) => {
       add(content, 'h3', label);
       if (!Array.isArray(data.items)) {
-        if (path === 'overview') {
-          renderSummary(content, data, fields);
-          if (data.configuration_status === 'ready') {
-            renderMeta(content, data, ['domain', 'service_id', 'contract_version', 'configuration_status', 'correlation']);
-          } else if (data.configuration_status === 'invalid' || data.configuration_status === 'unsupported') {
-            renderMeta(content, data, ['configuration_status']);
-          }
-          if (data.policy_unavailable_since_start > 0) {
-            add(content, 'p', `Policy evaluation unavailable: ${data.policy_unavailable_since_start}`, 'sp-security-warn');
-          }
-          if (data.denial_dropped_since_start > 0 || data.protected_dropped_since_start > 0) {
-            add(content, 'p', `Audit loss: ${data.denial_dropped_since_start || 0} denials, ${data.protected_dropped_since_start || 0} protected events`, 'sp-security-warn');
-          }
-          if (data.future_rejected_since_start > 0) {
-            add(content, 'p', `Future authentication times rejected: ${data.future_rejected_since_start}`, 'sp-security-warn');
-          }
-          if (Object.prototype.hasOwnProperty.call(data, 'broker_tracking')) {
-            renderMeta(content, data, [
-              'broker_tracking', 'broker_instance_id', 'broker_last_beacon_at',
-              'broker_dropped_connects', 'broker_unattributed_connects', 'broker_excluded_connects', 'broker_cache',
-            ]);
-          }
-        } else renderMeta(content, data, fields);
+        renderMeta(content, data, fields);
         return;
       }
       if (data.items.length === 0) {
@@ -549,50 +542,155 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
     return `${base}/${suffix}`;
   }
 
-  async function renderServices(content) {
-    add(content, 'h3', 'Services');
-    add(content, 'p', 'Secret alignment is unverified. Matching credential ids, generations and epochs are not proof that the secrets are the same.', 'sp-security-empty');
+  const DISCOVERY_OVERVIEW = '/api/v1/security/overview';
+  let discovered = null;
+  let participants = [];
+  let participantViews = null;
+
+  function configuredParticipants(data) {
+    if (Array.isArray(data?.participants) && data.participants.length) return data.participants;
+    return [{service: data?.service_id || 'Service', base_path: '/api/v1/security'}];
+  }
+
+  function classifyParticipant(participant, data) {
+    const unsupported = data?.contract_version !== 1 || data?.configuration_status === 'unsupported';
+    return {participant, state: unsupported ? 'unsupported' : 'ready', data};
+  }
+
+  async function ensureParticipants() {
+    if (participantViews) return participantViews;
+    const views = [];
     for (const participant of participants) {
-      const title = participant.service || 'Service';
-      add(content, 'h4', title);
-      const overviewPath = servicePath(participant, 'overview');
-      if (!overviewPath) {
-        add(content, 'p', 'Unsupported participant path.', 'sp-security-bad');
+      const path = servicePath(participant, 'overview');
+      if (!path) {
+        views.push({participant, state: 'unsupported', data: null});
         continue;
       }
-      let overview;
+      if (path === DISCOVERY_OVERVIEW) {
+        views.push(classifyParticipant(participant, discovered));
+        continue;
+      }
       try {
-        overview = await request(overviewPath);
+        views.push(classifyParticipant(participant, await request(path)));
       } catch (error) {
-        const state = participantState(error);
-        add(content, 'p', state, state === 'unauthorized' || state === 'unsupported' ? 'sp-security-bad' : 'sp-security-warn');
-        continue;
+        views.push({participant, state: participantState(error), data: null});
       }
-      if (overview.contract_version !== 1 || overview.configuration_status === 'unsupported' || overview.configuration_status === 'invalid') {
-        add(content, 'p', 'unsupported', 'sp-security-bad');
-        continue;
-      }
-      const stale = overview.collection_status === 'collector relay unavailable';
-      renderSummary(content, {
-        ...overview,
-        participant_state: stale ? 'stale' : 'ready',
-      }, ['participant_state', 'collection_status', 'last_flush', 'policy_unavailable_since_start']);
-      const telemetryPath = servicePath(participant, 'telemetry?page=1&page_size=20');
-      try {
-        const telemetry = await request(telemetryPath);
-        const items = Array.isArray(telemetry.items) ? telemetry.items : [];
-        if (!items.length) add(content, 'p', 'No usage recorded for this service.', 'sp-security-empty');
-        else renderTable(content, items, [
-          'credential_id', 'generation', 'epoch', 'binding_state', 'correlation',
-          'last_success', 'source_attribution', 'last_observed_source_ip',
-        ]);
-      } catch (error) {
-        add(content, 'p', `Usage ${participantState(error)}.`, 'sp-security-warn');
-      }
+    }
+    participantViews = views;
+    return views;
+  }
+
+  function participantSection(parent, view) {
+    const section = add(parent, 'section', undefined, 'sp-security-participant');
+    section.dataset.spParticipant = view.participant.service || 'service';
+    section.dataset.spState = view.state;
+    return section;
+  }
+
+  function participantTitle(view) {
+    return view.data?.service_id || view.participant.service || 'Service';
+  }
+
+  function stateClass(state) {
+    return state === 'unauthorized' || state === 'unsupported' ? 'sp-security-bad' : 'sp-security-warn';
+  }
+
+  function renderParticipantStatus(section, view) {
+    const data = {
+      ...view.data,
+      sp_security_version: view.data?.sp_security_version ?? null,
+      sp_security_revision: view.data?.sp_security_revision ?? null,
+      application_revision: view.data?.application_revision ?? null,
+    };
+    renderSummary(section, data, ['collection_status', 'last_flush', 'principal_count', 'credential_count']);
+    const fields = [
+      'service_id', 'contract_version', 'configuration_status',
+      'sp_security_version', 'sp_security_revision', 'application_revision',
+    ];
+    if (Object.prototype.hasOwnProperty.call(view.data, 'correlation')) fields.push('correlation');
+    renderMeta(section, data, fields);
+    if (data.policy_unavailable_since_start > 0) {
+      add(section, 'p', `Policy evaluation unavailable: ${data.policy_unavailable_since_start}`, 'sp-security-warn');
+    }
+    if (data.denial_dropped_since_start > 0 || data.protected_dropped_since_start > 0) {
+      add(section, 'p', `Audit loss: ${data.denial_dropped_since_start || 0} denials, ${data.protected_dropped_since_start || 0} protected events`, 'sp-security-warn');
+    }
+    if (data.future_rejected_since_start > 0) {
+      add(section, 'p', `Future authentication times rejected: ${data.future_rejected_since_start}`, 'sp-security-warn');
+    }
+    if (Object.prototype.hasOwnProperty.call(view.data, 'broker_tracking')) {
+      renderMeta(section, data, [
+        'broker_tracking', 'broker_instance_id', 'broker_last_beacon_at',
+        'broker_dropped_connects', 'broker_unattributed_connects', 'broker_excluded_connects', 'broker_cache',
+      ]);
     }
   }
 
-  let participants = [];
+  async function renderOverview(content) {
+    add(content, 'h3', 'Overview');
+    const views = await ensureParticipants();
+    renderMeta(content, {
+      domain: discovered?.domain ?? null,
+      participant_count: views.length,
+      sp_security_web_revision: SP_SECURITY_WEB_REVISION || null,
+    }, ['domain', 'participant_count', 'sp_security_web_revision']);
+    for (const view of views) {
+      const section = participantSection(content, view);
+      add(section, 'h4', participantTitle(view));
+      if (!view.data) {
+        add(section, 'p', view.state, stateClass(view.state));
+        continue;
+      }
+      if (view.state !== 'ready') add(section, 'p', view.state, stateClass(view.state));
+      renderParticipantStatus(section, view);
+    }
+  }
+
+  async function usageFor(view) {
+    if (view.usage) return view.usage;
+    const path = servicePath(view.participant, 'telemetry?page=1&page_size=20');
+    if (!path) {
+      view.usage = {state: 'unsupported', items: []};
+      return view.usage;
+    }
+    try {
+      const telemetry = await request(path);
+      view.usage = {state: 'ready', items: Array.isArray(telemetry.items) ? telemetry.items : []};
+    } catch (error) {
+      view.usage = {state: participantState(error), items: []};
+    }
+    return view.usage;
+  }
+
+  async function renderServices(content) {
+    add(content, 'h3', 'Services');
+    add(content, 'p', 'Secret alignment is unverified. Matching credential ids, generations and epochs are not proof that the secrets are the same.', 'sp-security-empty');
+    for (const view of await ensureParticipants()) {
+      const section = participantSection(content, view);
+      add(section, 'h4', participantTitle(view));
+      if (view.state !== 'ready' || !view.data) {
+        add(section, 'p', view.state, stateClass(view.state));
+        continue;
+      }
+      const stale = view.data.collection_status === 'collector relay unavailable';
+      renderSummary(section, {
+        participant_state: stale ? 'stale' : 'ready',
+        collection_status: view.data.collection_status,
+        last_flush: view.data.last_flush,
+        policy_unavailable_since_start: view.data.policy_unavailable_since_start,
+      }, ['participant_state', 'collection_status', 'last_flush', 'policy_unavailable_since_start']);
+      const usage = await usageFor(view);
+      if (usage.state !== 'ready') {
+        add(section, 'p', `Usage ${usage.state}.`, 'sp-security-warn');
+        continue;
+      }
+      if (!usage.items.length) add(section, 'p', 'No usage recorded for this service.', 'sp-security-empty');
+      else renderTable(section, usage.items, [
+        'credential_id', 'generation', 'epoch', 'binding_state', 'correlation',
+        'last_success', 'source_attribution', 'last_observed_source_ip',
+      ]);
+    }
+  }
 
   async function open() {
     clear();
@@ -602,17 +700,16 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
     add(heading, 'h2', 'Security & Access');
     updated = add(heading, 'time');
     updated.hidden = true;
-    let discovered = null;
     try {
-      discovered = await request('/api/v1/security/overview');
+      discovered = await request(DISCOVERY_OVERVIEW);
     } catch {
-      discovered = null;
+      root.replaceChildren();
+      add(root, 'p', 'Security information is unavailable.');
+      return;
     }
-    participants = Array.isArray(discovered?.participants) && discovered.participants.length > 1
-      ? discovered.participants
-      : [];
-    const visibleSections = participants.length
-      ? [['Services', 'services', []], ...sections]
+    participants = configuredParticipants(discovered);
+    const visibleSections = participants.length > 1
+      ? [sections[0], ['Services', 'services', []], ...sections.slice(1)]
       : sections;
     const nav = add(root, 'nav', undefined, 'sp-security-tabs');
     nav.setAttribute('role', 'tablist');
@@ -650,7 +747,7 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
       return showSection(content, section);
     }
     tabs[0].tabIndex = 0;
-    await selectTab(tabs[0], sections[0]);
+    await selectTab(tabs[0], visibleSections[0]);
   }
 
   return {clear, open};

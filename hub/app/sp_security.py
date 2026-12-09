@@ -22,7 +22,7 @@ from app.config import settings
 from app.db import SessionLocal, engine
 from app.models import BootstrapToken, Node, NodeCredential
 
-security = SecurityHost(engine)
+security = SecurityHost(engine, application_revision=os.getenv("SP_APPLICATION_REVISION"))
 outbound_available = False
 
 
