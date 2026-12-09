@@ -61,6 +61,15 @@ async def main() -> None:
             assert view.json()["created_at"] is None
             assert view.json()["last_success"] is None
             assert (await client.get("/reference/denied")).status_code == 401
+            overview = await client.get(
+                "/api/v1/security/overview", headers={"x-reference-role": "operator"},
+            )
+            identity = overview.json()
+            assert identity["contract_version"] == 1
+            assert identity["sp_security_version"] == "0.1.0"
+            assert len(identity["sp_security_revision"]) == 64
+            assert identity["sp_security_web_revision"] is None
+            assert identity["application_revision"] is None
         collector.flush_ready()
         assert store.get(credential.id)["last_success"] is not None
         assert type(audit).__module__ == "sensor_platform.security.audit"

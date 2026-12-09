@@ -41,7 +41,7 @@ def test_regional_outbound_callback_updates_the_configured_credential(monkeypatc
     path.write_text(json.dumps({
         "schema_version": 1,
         "domain": "regional",
-        "participants": [{"service": "regional", "base_path": "/api/v1/security"}],
+        "participants": [{"service": "hub", "base_path": "/api/v1/security"}],
         "credentials": [{
             "id": "regional.outbound.se-sth-01",
             "principal_id": "se-sth-01",
@@ -56,7 +56,7 @@ def test_regional_outbound_callback_updates_the_configured_credential(monkeypatc
         "bootstrap_principals": [],
     }))
     monkeypatch.setenv("SP_SECURITY_CONFIG", str(path))
-    monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "regional")
+    monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "hub")
     monkeypatch.delenv("SE_STH_01_API_TOKEN", raising=False)
     with security.run():
         absent = security.configured_view(security.configured_credentials()[0])

@@ -10,7 +10,7 @@
 
 | Field | Meaning |
 | --- | --- |
-| `service_id` | The service that owns this database, when `SP_SECURITY_SERVICE_ID` is configured. Protocol `mqtt` does not replace it. A broker denial stored by the Local Hub stays `hub`. |
+| `service_id` | The application service that owns this database. Both Hub compositions use `hub`. Protocol `mqtt` does not replace it. A stored `regional` value is rewritten to `hub` with its aggregate key. Rows with no service identity stay unchanged. |
 | `protocol` | `https` for Hub and Regional paths. `mqtt` is used for broker authentication denials observed by the telemetry plugin. |
 | `kind` | `authentication`, `authorization`, `policy`, or `credential`. |
 | `outcome` | `denied`, `unavailable`, or `success`. Success here is a lifecycle record, not ordinary use. |

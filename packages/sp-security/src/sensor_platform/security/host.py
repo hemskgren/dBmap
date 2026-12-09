@@ -18,6 +18,7 @@ from .config import CONTRACT_VERSION, load_security_config
 from .contracts import Credential
 from .domain import DomainCollector
 from .instrumentation import TrackUsage, authorize_current
+from .revision import build_fields
 from .source import canonical_address
 from .usage import PolicyGap, UsageCollector, UsageStore, Use, source_summary
 
@@ -25,8 +26,9 @@ logger = logging.getLogger(__name__)
 
 
 class SecurityHost:
-    def __init__(self, engine):
+    def __init__(self, engine, application_revision: str | None = None):
         self.engine = engine
+        self.application_revision = application_revision
         self.audit = AuditStore(engine)
         store = UsageStore(engine)
         if engine.url.get_backend_name() == "sqlite" and engine.url.database not in (None, ":memory:", ""):
@@ -205,6 +207,7 @@ class SecurityHost:
                 for row in (config.participants if config is not None else ())
             ],
             "correlation": "unverified",
+            **build_fields(self.application_revision),
         }
 
     def telemetry_rows(self):

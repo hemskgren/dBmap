@@ -3,4 +3,4 @@ set -eu
 
 package_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 mkdir -p "$1"
-cp "$package_dir/src/security.js" "$1/security.js"
+python3 "$package_dir/stamp.py" "$package_dir/src/security.js" "$1/security.js"

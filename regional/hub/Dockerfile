@@ -1,5 +1,8 @@
 FROM python:3.14-slim
 
+ARG SP_APPLICATION_REVISION=
+ENV SP_APPLICATION_REVISION=${SP_APPLICATION_REVISION}
+
 WORKDIR /app
 COPY pyproject.toml /app/pyproject.toml
 COPY app /app/app

@@ -1,4 +1,5 @@
 // Sensor Platform Security view integration.
+export const SP_SECURITY_WEB_REVISION = "";
 const TIME_FIELDS = new Set([
   'last_flush', 'created_at', 'rotated_at', 'expires_at', 'rotation_due_at',
   'last_success', 'first_seen', 'last_seen', 'last_used', 'occurred_at', 'established_at',
@@ -22,6 +23,10 @@ const LABELS = {
   service_id: 'Service',
   domain: 'Security domain',
   contract_version: 'Contract',
+  sp_security_version: 'SP Security version',
+  sp_security_revision: 'SP Security revision',
+  sp_security_web_revision: 'SP Security Web revision',
+  application_revision: 'Application revision',
   policy_unavailable_since_start: 'Policy unavailable',
   credential_count: 'Credentials',
   principal_count: 'Principals',
@@ -219,6 +224,10 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
       if (record.source_attribution === 'unavailable') return 'Unavailable';
       if (record.source_attribution === 'not_observed') return 'None recorded';
     }
+    if (missing && (
+      field === 'sp_security_version' || field === 'sp_security_revision'
+      || field === 'sp_security_web_revision' || field === 'application_revision'
+    )) return 'Unavailable';
     return presentValue(field, value);
   }
 
@@ -484,11 +493,15 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
       if (!Array.isArray(data.items)) {
         if (path === 'overview') {
           renderSummary(content, data, fields);
+          if (SP_SECURITY_WEB_REVISION) data.sp_security_web_revision = SP_SECURITY_WEB_REVISION;
           if (data.configuration_status === 'ready') {
             renderMeta(content, data, ['domain', 'service_id', 'contract_version', 'configuration_status', 'correlation']);
           } else if (data.configuration_status === 'invalid' || data.configuration_status === 'unsupported') {
             renderMeta(content, data, ['configuration_status']);
           }
+          renderMeta(content, data, [
+            'sp_security_version', 'sp_security_revision', 'sp_security_web_revision', 'application_revision',
+          ].filter((field) => Object.prototype.hasOwnProperty.call(data, field)));
           if (data.policy_unavailable_since_start > 0) {
             add(content, 'p', `Policy evaluation unavailable: ${data.policy_unavailable_since_start}`, 'sp-security-warn');
           }

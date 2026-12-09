@@ -2,7 +2,7 @@
   "schema_version": 1,
   "domain": "regional",
   "participants": [
-    {"service": "regional", "base_path": "/api/v1/security"}
+    {"service": "hub", "base_path": "/api/v1/security"}
   ],
   "credentials": [
     {

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from .audit import AuditStore
 from .contracts import Inventory
 from .pagination import Snapshots
+from .revision import build_fields
 from .usage import UsageCollector, source_summary
 
 
@@ -32,6 +33,7 @@ def security_router(
                 "contract_version": 1, "configuration_status": "legacy",
                 "domain": None, "service_id": None, "participants": [],
                 "correlation": "unverified",
+                **build_fields(),
             }
         return identity()
 

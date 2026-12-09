@@ -6,6 +6,8 @@ services:
       context: ./hub
       additional_contexts:
         sp_packages: ../packages
+      args:
+        SP_APPLICATION_REVISION: ${SP_APPLICATION_REVISION:-}
     restart: unless-stopped
     command:
       - uvicorn
@@ -32,7 +34,7 @@ services:
       REGIONAL_OPA_CA_FILE: /certs/ca.crt
       REGIONAL_FIRMWARE_CATALOG_DIR: /firmware
       SP_SECURITY_CONFIG: /sp-security.json
-      SP_SECURITY_SERVICE_ID: regional
+      SP_SECURITY_SERVICE_ID: hub
       REGIONAL_BOOTSTRAP_ADMIN_USERNAME: ${REGIONAL_BOOTSTRAP_ADMIN_USERNAME:?set admin username}
       REGIONAL_BOOTSTRAP_ADMIN_PASSWORD: ${REGIONAL_BOOTSTRAP_ADMIN_PASSWORD:?set admin password}
       REGIONAL_BOOTSTRAP_ADMIN_DISPLAY_NAME: ${REGIONAL_BOOTSTRAP_ADMIN_DISPLAY_NAME:-Community Admin}

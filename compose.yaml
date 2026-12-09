@@ -124,6 +124,8 @@ services:
       additional_contexts:
         sp_packages: ./packages
         firmware_map: ./docs/firmware-map
+      args:
+        SP_APPLICATION_REVISION: ${SP_APPLICATION_REVISION:-}
     platform: linux/amd64
     restart: unless-stopped
     logging: *default-logging

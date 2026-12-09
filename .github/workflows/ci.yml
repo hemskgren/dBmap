@@ -143,15 +143,25 @@ jobs:
           cp "$RUNNER_TEMP"/sp-monitor-artifacts/*.whl "$artifact_context/sp-device-monitor/wheels/"
           cp "$RUNNER_TEMP"/sp-management-artifacts/*.whl "$artifact_context/sp-device-management/wheels/"
           cp "$RUNNER_TEMP/sp-artifacts/security.js" "$artifact_context/sp-security-web/src/"
+          revision=$(git rev-parse HEAD)
           for profile in hub regional/hub web regional/web; do
             tag="sp-security-check:${profile//\//-}"
             contexts=(--build-context "sp_packages=$artifact_context")
+            build_args=()
             if [ "$profile" = hub ]; then
               contexts+=(--build-context "firmware_map=./docs/firmware-map")
             fi
-            docker buildx build --load --tag "$tag" "${contexts[@]}" "$profile"
+            if [ "$profile" = hub ] || [ "$profile" = regional/hub ]; then
+              build_args+=(--build-arg "SP_APPLICATION_REVISION=$revision")
+            fi
+            docker buildx build --load --tag "$tag" "${contexts[@]}" "${build_args[@]}" "$profile"
           done
           docker run --rm --entrypoint cat sp-security-check:hub /app/firmware-map.json | cmp docs/firmware-map/targets.json
+          for profile in hub regional-hub; do
+            docker run --rm --entrypoint python "sp-security-check:$profile" -c \
+              'import os, sys; raise SystemExit(os.environ.get("SP_APPLICATION_REVISION") != sys.argv[1])' \
+              "$revision"
+          done
           for profile in web regional-web; do
             root=/web
             if [ "$profile" = web ]; then root=/app; fi

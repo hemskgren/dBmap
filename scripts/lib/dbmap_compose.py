@@ -168,9 +168,28 @@ def load_target(root: Path, name: str) -> Target:
     )
 
 
+def application_source_revision(start: Path) -> str:
+    """Git commit of the application being built. Empty when git cannot answer."""
+    supplied = os.environ.get("SP_APPLICATION_REVISION", "")
+    if re.fullmatch(r"[0-9a-f]{40}", supplied):
+        return supplied
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(start), "rev-parse", "HEAD"],
+            check=False, capture_output=True, text=True,
+        )
+    except OSError:
+        return ""
+    revision = result.stdout.strip()
+    if result.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", revision):
+        return revision
+    return ""
+
+
 def isolated_environment(target: Target) -> dict[str, str]:
     """Environment for Docker. Parent deployment variables are not copied."""
     environment = {key: os.environ[key] for key in PASSTHROUGH if os.environ.get(key)}
+    environment["SP_APPLICATION_REVISION"] = application_source_revision(target.compose_file.parent)
     environment["DBMAP_DEPLOYMENT_ROLE"] = target.role
     environment["DBMAP_DEPLOYMENT_INSTANCE"] = target.name
     environment["DBMAP_DEPLOYMENT_PROJECT"] = target.project
