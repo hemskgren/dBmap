@@ -146,11 +146,31 @@ Independent windows are computed from per-sample component states in the same Hu
 | Label | Source state |
 | --- | --- |
 | **MQTT availability** | `mqtt` probe |
-| **API availability** | `api` probe |
+| **Hub API availability** | `api` probe. Direct Operations → Hub `/health` on the Compose network |
 | **Web availability** | `web` probe |
-| **Observations availability** | `observations` probe, only when `DBMAP_OBSERVATIONS_PROBE_ENABLED` is true |
+| **Observations API availability** | `observations` probe, only when `DBMAP_OBSERVATIONS_PROBE_ENABLED` is true. Direct Operations → Observations `/health` |
 
-Unknown or missing component states are **unobserved** for that component and are not counted as available or unavailable. MQTT and API can therefore disagree with Web for the same wall-clock interval. Observations uses the same window calculation and does not change Core Hub health. The Operations page omits the Observations row when the probe is disabled, including a Regional deployment that has not activated the service. The probe is HTTPS `GET /health` on the Observations container.
+Unknown or missing component states are **unobserved** for that component and are not counted as available or unavailable. MQTT and Hub API can therefore disagree with Web for the same wall-clock interval. Observations API uses the same window calculation and does not change Core Hub health. The Operations page omits the Observations API row and service card when the probe is disabled, including a Regional deployment that has not activated the service.
+
+### What each probe measures
+
+Every probe below runs inside the Operations container. None of them is an external monitoring vantage, and a successful result is not proof that a client outside the installation can connect.
+
+| Probe | Destination | Path | What it measures |
+| --- | --- | --- | --- |
+| Hub API (`api`) | `DBMAP_HUB_API_HOST` (`hub:8443` in Local Compose) | Direct HTTPS `GET /health` | Internal Hub API health |
+| Hub database | Same Hub API | Authenticated `GET /api/v1/hub/components/database/details` | Hub-owned database health |
+| Hub API via Nginx (`hub_api_via_nginx`) | `DBMAP_NGINX_PROBE_HOST` (`nginx`) | HTTPS `GET {base}/health`, SNI `DBMAP_NGINX_PROBE_NAME` | Hub `/health` through Nginx from inside the installation. This still affects Core Hub availability |
+| Nginx local (`nginx_local`) | Same Nginx address | HTTPS `GET {base}/api/v1/nginx/health` | Nginx's own health |
+| Web | `DBMAP_WEB_PROBE_HOST` | Direct HTTPS `GET /health` | Internal Web health |
+| MQTT | `DBMAP_MQTT_HOST:DBMAP_MQTT_PORT` | Direct MQTT TLS CONNECT | Internal broker reachability |
+| OPA | `DBMAP_OPA_HOST` | Direct HTTPS `GET /health?plugins=true` | Policy engine health |
+| Observations API | `DBMAP_OBSERVATIONS_PROBE_HOST` (`observations:8443`) | Direct HTTPS `GET /health` | Internal Observations API health. Omitted when the probe is disabled |
+| Observations database | Same Observations API | Authenticated `GET /api/v1/observations/database` | Observations-owned `observations.db` health. Operations does not mount that database |
+| Public API | `DBMAP_PUBLIC_HUB_URL` | HTTPS `GET /health` from Operations | Configured endpoint reachability, often hairpinning through Nginx. Separate worker. Disabled unless explicitly enabled |
+| Public MQTT | `DBMAP_PUBLIC_MQTT_HOST` | MQTT TLS from Operations | Configured endpoint reachability from Operations, not an outside client |
+
+The availability table lists Hub API, MQTT, Web, and, when enabled, Observations API as internal service health. Public API and Public MQTT stay in the separate "Endpoint reachability from Operations" section.
 
 ### Gaps after restart
 

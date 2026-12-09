@@ -14,6 +14,7 @@ The Hub API authenticates the current local admin/viewer bearer tokens, then ask
 | `operations.details.read` | `operations` | Allow | Allow |
 | `operations.logs.read` | `operations` | Allow | Allow |
 | `observations.read` | `observations` | Allow | Allow |
+| `observations.database.read` | `observations` | Allow | Deny |
 | `nodes.create` | `nodes` | Allow | Deny |
 | `nodes.list` | `nodes` | Allow | Deny |
 | `nodes.read_detail` | `nodes/{node_id}` | Allow | Allow |

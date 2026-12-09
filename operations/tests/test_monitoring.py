@@ -65,6 +65,7 @@ def test_availability_excludes_unobserved_time() -> None:
 
 def test_core_probe_uses_independent_probe_results(monkeypatch) -> None:
     monkeypatch.setattr(settings, "admin_token", "admin-token")
+    monkeypatch.setattr(settings, "observations_probe_enabled", False)
     monkeypatch.setattr(
         core_monitor.probes,
         "probe_api",
@@ -127,8 +128,14 @@ def test_observations_probe_is_separate_from_core_health(monkeypatch) -> None:
         "probe_observations",
         lambda: ("offline", "connection refused"),
     )
+    monkeypatch.setattr(
+        core_monitor.probes,
+        "probe_observations_database",
+        lambda: ("offline", "Observations database diagnostic reports unavailable"),
+    )
     probe = core_monitor._probe_components()
     assert probe["components"]["observations"] == "offline"
+    assert probe["components"]["observations_database"] == "offline"
     assert core_monitor.assess_states(probe["components"]) == ("healthy", "available")
 
 

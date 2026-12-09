@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app import policy, service
 from app.config import settings
+from app.database_status import database_status
 from app.db import get_db
 from app.policy import PolicyUnavailable
 from app.schemas import (
@@ -107,6 +108,15 @@ def require_policy(action: str, resource_type: str = "analysis_scratch"):
         return principal
 
     return dependency
+
+
+@router.get(
+    "/api/v1/observations/database",
+    dependencies=[Depends(require_policy("observations.database.read", "observations"))],
+)
+def observations_database(db: Session = Depends(get_db)) -> dict:
+    """Database health owned by Observations. Not a Hub database view."""
+    return database_status(db)
 
 
 def _optional_namespace(namespace: str | None) -> str | None:

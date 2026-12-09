@@ -39,6 +39,15 @@ test_viewer_can_read_hub_status if {
 	}
 }
 
+test_viewer_cannot_read_observations_database_directly if {
+	not authz.allow with input as {
+		"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
+		"action": "observations.database.read",
+		"resource": {"type": "observations"},
+		"context": {},
+	}
+}
+
 test_viewer_can_read_operations_status_events_details_and_logs if {
 	authz.allow with input as {
 		"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},

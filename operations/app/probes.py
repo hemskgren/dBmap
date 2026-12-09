@@ -73,19 +73,22 @@ def probe_database() -> tuple[str, str | None]:
     return "unknown", f"Hub database diagnostic reports {status or 'unknown'}"
 
 
-def hub_api_json(
+def _authorized_https_json(
+    host: str,
+    port: int,
     path: str,
     *,
+    subject: str,
     response_limit: int = 262_144,
 ) -> tuple[dict | None, str | None]:
     if not settings.admin_token:
-        return None, "Hub diagnostics credentials are not configured"
+        return None, f"{subject} credentials are not configured"
     if not path.startswith("/api/v1/") or response_limit < 1:
-        raise ValueError("Hub diagnostic path or response limit is invalid")
+        raise ValueError(f"{subject} path or response limit is invalid")
     try:
         context = ssl.create_default_context(cafile=settings.opa_ca_file)
         request = Request(
-            f"https://{settings.hub_api_host}:{settings.hub_api_port}{path}",
+            f"https://{host}:{port}{path}",
             headers={"Authorization": f"Bearer {settings.admin_token}"},
             method="GET",
         )
@@ -96,19 +99,33 @@ def hub_api_json(
         ) as response:
             payload = response.read(response_limit + 1)
             if len(payload) > response_limit:
-                return None, "Hub diagnostic exceeded its response limit"
+                return None, f"{subject} exceeded its response limit"
             parsed = json.loads(payload)
         if not isinstance(parsed, dict):
-            return None, "Hub diagnostic returned an invalid response"
+            return None, f"{subject} returned an invalid response"
         return parsed, None
     except HTTPError as exc:
         if exc.code in (401, 403):
-            return None, "Hub diagnostic was not authorized"
-        return None, f"Hub diagnostic returned HTTP {exc.code}"
+            return None, f"{subject} was not authorized"
+        return None, f"{subject} returned HTTP {exc.code}"
     except (URLError, OSError, TimeoutError, ssl.SSLError) as exc:
-        return None, f"Hub diagnostic is unavailable: {type(exc).__name__}"
+        return None, f"{subject} is unavailable: {type(exc).__name__}"
     except (UnicodeDecodeError, json.JSONDecodeError):
-        return None, "Hub diagnostic returned invalid JSON"
+        return None, f"{subject} returned invalid JSON"
+
+
+def hub_api_json(
+    path: str,
+    *,
+    response_limit: int = 262_144,
+) -> tuple[dict | None, str | None]:
+    return _authorized_https_json(
+        settings.hub_api_host,
+        settings.hub_api_port,
+        path,
+        subject="Hub diagnostic",
+        response_limit=response_limit,
+    )
 
 
 _HUB_COMPONENTS = {
@@ -130,7 +147,7 @@ def hub_component_details(component: str) -> tuple[dict | None, str | None]:
 
 
 def probe_runtime(service: str) -> tuple[dict | None, str | None]:
-    if service not in container_runtime.RUNTIME_SERVICES:
+    if service not in container_runtime.diagnostic_services():
         raise ValueError("Operations service is not allowlisted for runtime diagnostics")
     try:
         return container_runtime.inspect_runtime(service), None
@@ -146,7 +163,7 @@ def inspect_monitored_runtimes() -> dict[str, dict]:
 
 
 def fetch_service_logs(service: str) -> tuple[dict | None, str | None]:
-    if service not in container_runtime.RUNTIME_SERVICES:
+    if service not in container_runtime.diagnostic_services():
         raise ValueError("Operations service is not allowlisted for log retrieval")
     try:
         return container_runtime.read_tail(service), None
@@ -195,6 +212,27 @@ def probe_observations() -> tuple[str, str | None]:
         "/health",
         settings.observations_probe_name,
     )
+
+
+def observations_database_details() -> tuple[dict | None, str | None]:
+    return _authorized_https_json(
+        settings.observations_probe_host,
+        settings.observations_probe_port,
+        "/api/v1/observations/database",
+        subject="Observations database diagnostic",
+    )
+
+
+def probe_observations_database() -> tuple[str, str | None]:
+    details, error = observations_database_details()
+    if details is None:
+        return "unknown", error or "Observations database diagnostic is unavailable"
+    if details.get("status") == "online":
+        return "ok", None
+    status = details.get("status")
+    if status in {"unavailable", "offline"}:
+        return "offline", f"Observations database diagnostic reports {status}"
+    return "unknown", f"Observations database diagnostic reports {status or 'unknown'}"
 
 
 def probe_opa() -> tuple[str, str | None]:
