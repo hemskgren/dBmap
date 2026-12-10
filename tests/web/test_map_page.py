@@ -3,8 +3,8 @@ from pathlib import Path
 MAP_INDEX = Path(__file__).resolve().parents[2] / "web" / "map" / "index.html"
 LEAFLET_JS = (
     Path(__file__).resolve().parents[2]
-    / "web"
-    / "map"
+    / "packages"
+    / "sp-map-web"
     / "vendor"
     / "leaflet"
     / "leaflet.js"
@@ -29,6 +29,10 @@ def test_map_page_uses_vendored_leaflet_and_devices_api() -> None:
     assert "markerLayer = L.layerGroup().addTo(map)" in html
     assert "analysisLayer = L.layerGroup().addTo(map)" in html
     assert LEAFLET_JS.is_file()
+    assert "SP_MAP_ENABLED" in html
+    assert "Map is disabled" in html
+    assert "The Map capability is not enabled for this installation." in html
+    assert "mapWasDisabled" in html
 
 
 def test_map_page_optionally_loads_analysis_scratch_datasets() -> None:

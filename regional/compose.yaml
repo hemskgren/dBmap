@@ -110,6 +110,8 @@ services:
       - ${REGIONAL_CA_CERT_PATH:-./shared/trust/ca.crt}:/certs/ca.crt:ro
       - ${REGIONAL_WEB_CERT_PATH:-./shared/web/certs/web.crt}:/certs/web.crt:ro
       - ${REGIONAL_WEB_KEY_PATH:-./shared/web/certs/web.key}:/certs/web.key:ro
+    environment:
+      SP_MAP_ENABLED: ${SP_MAP_ENABLED:-false}
     networks:
       - services
     healthcheck:

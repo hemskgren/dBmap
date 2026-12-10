@@ -43,6 +43,7 @@ services:
     logging: *default-logging
     environment:
       DBMAP_DISPLAY_TIMEZONE: ${DBMAP_DISPLAY_TIMEZONE:-Europe/Stockholm}
+      SP_MAP_ENABLED: ${SP_MAP_ENABLED:-false}
     expose:
       - "443"
     volumes:

@@ -255,6 +255,7 @@
       <button data-tab="groups">Groups</button>
       <button data-tab="firmware">Firmware</button>
       <button id="security-tab-button" data-tab="security" hidden>Security &amp; Access</button>
+      <button id="open-map" type="button" hidden>Map</button>
       <button id="logout" type="button">Sign out</button>
     </nav>
   </header>
@@ -591,6 +592,9 @@
     </section>
   </main>
   <script>
+    document.write('<script src="/display-config.js"><\/script>');
+  </script>
+  <script>
     const state = { token: sessionStorage.getItem('regional-token') || '', user: null, hubs: [], firmware: [] };
     const directory = {
       pageSize: 50,
@@ -599,6 +603,16 @@
       groupMembers: new Map(),
       openGroups: new Set(),
     };
+    const mapButton = document.getElementById('open-map');
+    if (window.SP_MAP_ENABLED === true) mapButton.hidden = false;
+    mapButton.addEventListener('click', () => {
+      const opened = window.open(
+        '/map/',
+        'dbmap-map',
+        'popup,location=no,width=1100,height=820,resizable=yes,scrollbars=yes',
+      );
+      if (opened) opened.focus();
+    });
     const $ = (selector) => document.querySelector(selector);
     const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     async function api(path, options = {}) {

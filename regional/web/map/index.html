@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Map</title>
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body { font: 15px/1.45 system-ui, sans-serif; color: #172033; }
+      h1 { font-size: 1.4rem; margin: 1rem; }
+      p { margin: 0 1rem; }
+      #map-root { height: 100%; }
+    </style>
+  </head>
+  <body>
+    <div id="map-root"></div>
+    <script>
+      document.write('<script src="/display-config.js"><\/script>');
+    </script>
+    <script>
+      function showMapDisabled() {
+        document.body.replaceChildren();
+        const heading = document.createElement('h1');
+        heading.textContent = 'Map is disabled';
+        const text = document.createElement('p');
+        text.textContent = 'The Map capability is not enabled for this installation.';
+        document.body.append(heading, text);
+      }
+
+      if (window.SP_MAP_ENABLED !== true) {
+        showMapDisabled();
+      } else {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = '/map/vendor/leaflet/leaflet.css';
+        document.head.append(css);
+        const leaflet = document.createElement('script');
+        leaflet.src = '/map/vendor/leaflet/leaflet.js';
+        leaflet.onload = () => {
+          import('/sp-map.js').then(({ createMapView }) => {
+            const root = document.getElementById('map-root');
+            if (!root) return;
+            createMapView({
+              root,
+              // Device retrieval stays with the host. This installation does not
+              // fetch a Hub device list until the common Device API is connected.
+              loadDevices: async () => [],
+              confirmEnabled: async () => {
+                try {
+                  const response = await fetch('/display-config.js', { cache: 'no-store' });
+                  if (!response.ok) return true;
+                  const text = await response.text();
+                  return /window\.SP_MAP_ENABLED\s*=\s*true\s*;/.test(text);
+                } catch (_error) {
+                  return true;
+                }
+              },
+              onDisabled: showMapDisabled,
+            });
+          });
+        };
+        document.head.append(leaflet);
+      }
+    </script>
+  </body>
+</html>
