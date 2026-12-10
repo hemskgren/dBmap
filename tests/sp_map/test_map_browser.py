@@ -124,6 +124,12 @@ def test_stamped_module_renders_in_the_browser(tmp_path) -> None:
           <script src="/leaflet.js"></script>
           <script type="module">
             import { createMapView } from '/map.js';
+            const label = 'West gate & service yard';
+            const markup = '<b>Gate</b><script>window.layerScriptRan = true</' + 'script>'
+              + '<img src="/layer-handler-probe.png" onerror="window.layerHandlerRan = true">';
+            let currentLabel = label;
+            let map;
+            L.Map.addInitHook(function () { map = this; });
             const view = createMapView({
               root: document.getElementById('root'),
               tileUrl: null,
@@ -135,7 +141,19 @@ def test_stamped_module_renders_in_the_browser(tmp_path) -> None:
                 device_id: 'pump-b', latitude: 1, longitude: 2,
                 status: 'offline', lifecycle_state: 'active',
               }],
-              decorate: () => ({ badge: '3 (37)', color: '#2457a7', glyph: 'plus' }),
+              decorate: () => ({
+                badge: '3 (37)', color: '#2457a7', glyph: 'plus',
+                details: { 'pump-a': 'Check <inlet> & valve' },
+              }),
+              layers: [{
+                id: 'yard',
+                load: async () => [
+                  { id: 'marker', kind: 'marker', latitude: 1, longitude: 2 },
+                  { id: 'circle', kind: 'circle', latitude: 1, longitude: 2, radius: 25 },
+                  { id: 'line', kind: 'polyline', positions: [[1, 2], [1.01, 2.01]] },
+                ].map(object => ({ ...object, label: currentLabel })),
+              }],
+              views: [{ id: 'yard', title: 'Yard', layerIds: ['yard'] }],
             });
             await view.ready;
             document.body.dataset.spMap = document.getElementById('sp-map-status').textContent;
@@ -147,6 +165,46 @@ def test_stamped_module_renders_in_the_browser(tmp_path) -> None:
             // Exercise the layout with a wider count without mounting millions of devices.
             count.textContent = '1000000';
             document.body.dataset.separateWideCount = String(separated());
+            const device = Object.values(map._layers).find(layer =>
+              layer instanceof L.Marker && layer.options.icon.options.html.includes('map-pin'));
+            device.openPopup();
+            const deviceText = device.getPopup().getElement().textContent;
+            document.body.dataset.devicePopup = String(
+              ['pump-a', 'pump-b', '3 (37)', 'Check <inlet> & valve']
+                .every(value => deviceText.includes(value)));
+            device.closePopup();
+
+            const select = document.getElementById('sp-map-view');
+            select.value = 'yard';
+            select.dispatchEvent(new Event('change'));
+            await view.refresh();
+            const objects = Object.values(map._layers).filter(layer =>
+              layer !== device && layer.getPopup?.());
+            const showsText = (object, expected) => {
+              const content = object.getPopup().getElement()
+                .querySelector('.leaflet-popup-content');
+              return content.textContent === expected && !content.querySelector('b, script, img');
+            };
+            const kinds = [L.Marker, L.Circle, L.Polyline];
+            const hasAllKinds = objects.length === kinds.length
+              && kinds.every(kind => objects.some(object => object instanceof kind));
+            document.body.dataset.ordinaryLayerLabels = String(hasAllKinds
+              && objects.every(object => {
+                object.openPopup();
+                return showsText(object, label);
+              }));
+            currentLabel = markup;
+            await view.refresh();
+            document.body.dataset.openLayerUpdated = String(
+              objects.at(-1)?.getPopup().isOpen() && showsText(objects.at(-1), markup));
+            document.body.dataset.literalLayerLabels = String(hasAllKinds
+              && objects.every(object => {
+                object.openPopup();
+                return showsText(object, markup);
+              }));
+            await new Promise(resolve => setTimeout(resolve, 50));
+            document.body.dataset.layerCodeInert = String(
+              !window.layerScriptRan && !window.layerHandlerRan);
             view.destroy();
           </script>
         </body></html>
@@ -161,4 +219,10 @@ def test_stamped_module_renders_in_the_browser(tmp_path) -> None:
     assert 'data-sp-map="2 devices · 1 site"' in rendered
     assert 'data-separate-badges="true"' in rendered
     assert 'data-separate-wide-count="true"' in rendered
+    assert 'data-device-popup="true"' in rendered
+    assert 'data-ordinary-layer-labels="true"' in rendered
+    assert 'data-open-layer-updated="true"' in rendered
+    assert 'data-literal-layer-labels="true"' in rendered
+    assert 'data-layer-code-inert="true"' in rendered
+    assert "/layer-handler-probe.png" not in requests
     assert not any("tile.openstreetmap.org" in path for path in requests)

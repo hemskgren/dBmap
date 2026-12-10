@@ -65,9 +65,10 @@ per-device `decorate(device)` callback because a grouped marker has no
 single device.
 
 `layers[].load()` returns geographic objects `{ id, kind, label, ... }`.
-`kind` is `marker`, `circle`, or `polyline`. A view lists extra layer ids
-to show with Devices. Devices stays visible in every view and is the
-default. The host chooses the view data. SP Map does not store layers.
+`kind` is `marker`, `circle`, or `polyline`. Popup labels render as plain
+text. A view lists extra layer ids to show with Devices. Devices stays visible
+in every view and is the default. The host chooses the view data. SP Map does
+not store layers.
 
 Automatic refresh starts checked, at 60 seconds. Manual Refresh works while
 it is off. Refresh keeps the center, zoom, selected view, and an open

@@ -286,6 +286,7 @@ const records = [
 ];
 
 let fenceLoads = 0;
+const literalLabel = '<b>Yard fence</b>';
 const seenGroups = [];
 const host = root();
 const view = mapModule.createMapView({
@@ -315,7 +316,7 @@ const view = mapModule.createMapView({
       return [{
         id: "yard",
         kind: "polyline",
-        label: "Yard fence",
+        label: fenceLoads === 1 ? "Yard fence" : literalLabel,
         positions: [[59.3, 18.1], [59.31, 18.2]],
       }, {
         id: "pad",
@@ -388,7 +389,11 @@ const fence = map._groups.find((group) => group._layers.some((item) => item.kind
 check("fence and pad", fence._layers.some((item) => item.kind === "polyline") && fence._layers.some((item) => item.kind === "circle" && item.radius === 25));
 check("invalid pad excluded", fence._layers.length === 2);
 const line = fence._layers.find((item) => item.kind === "polyline");
+check("layer label is a text element", line.getPopup().html instanceof Element
+  && line.getPopup().html.textContent === "Yard fence");
 await view.refresh();
+check("refreshed layer label is literal text", line.getPopup().html instanceof Element
+  && line.getPopup().html.textContent === literalLabel);
 check("layer object reused", fence._layers.includes(line) && fenceLoads === 2);
 check("devices remain with layer", deviceLayer(map)._layers.length === 4);
 check("view change did not refit", map.zoom === 9);

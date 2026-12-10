@@ -512,9 +512,11 @@ export function createMapView(options) {
   }
 
   function rememberItem(entry, id, layer, label) {
+    const content = document.createElement("span");
+    content.textContent = label;
     const popup = layer.getPopup && layer.getPopup();
-    if (popup && popup.setContent) popup.setContent(label);
-    else if (layer.bindPopup) layer.bindPopup(label);
+    if (popup && popup.setContent) popup.setContent(content);
+    else if (layer.bindPopup) layer.bindPopup(content);
     entry.items.set(id, layer);
     return layer;
   }
