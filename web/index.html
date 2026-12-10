@@ -2999,13 +2999,12 @@
         }
         if (sources.length) addDetailField(meta, 'Diagnostic sources', [...new Set(sources)].join('; '));
         if (details.database) {
-          const databaseLabel = serviceId === 'operations' ? 'Database' : 'Hub database';
           addOperationsDetailField(
             meta,
-            `${databaseLabel} status`,
+            'Database status',
             operationsStatusLabel('database', details.database.status),
           );
-          addOperationsDetailField(meta, `${databaseLabel} source`, details.database_source);
+          addOperationsDetailField(meta, 'Database source', details.database_source);
         }
         if (details.worker_errors?.length) {
           addOperationsDetailField(meta, 'Worker errors', details.worker_errors.join('; '));
