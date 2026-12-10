@@ -1174,13 +1174,15 @@
           windowRef.focus();
         }
       });
-      document.getElementById('open-map').addEventListener('click', () => {
+      const mapButton = document.getElementById('open-map');
+      if (window.SP_MAP_ENABLED !== true) mapButton.hidden = true;
+      mapButton.addEventListener('click', () => {
         const mapHref = `${publicBasePath}/map/`.replace(/\/{2,}/g, '/');
         // Keep opener so /map/ can reuse the Hub bearer token (unlike ESPConnect).
         const mapWindow = window.open(
           mapHref,
           'dbmap-map',
-          'popup,width=1100,height=820,resizable=yes,scrollbars=yes',
+          'popup,location=no,width=1100,height=820,resizable=yes,scrollbars=yes',
         );
         if (mapWindow) mapWindow.focus();
       });

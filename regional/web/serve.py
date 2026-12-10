@@ -3,6 +3,18 @@ import re
 import ssl
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+
+def map_capability_enabled(raw: str | None = None) -> bool:
+    """True only for the exact value ``true``. Unset and anything else are off."""
+    value = os.environ.get("SP_MAP_ENABLED", "") if raw is None else raw
+    return isinstance(value, str) and value.strip() == "true"
+
+
+def build_display_config_js() -> bytes:
+    enabled = "true" if map_capability_enabled() else "false"
+    return f"window.SP_MAP_ENABLED = {enabled};\n".encode()
+
+
 # Chromium often refuses to show tab icons when Cache-Control is no-store.
 _ICON_CACHEABLE = re.compile(r"^/(?:favicon\.ico|favicon-\d+x\d+\.png)$")
 
@@ -19,10 +31,19 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
-        if self.path == "/health":
+        path = self.path.split("?", 1)[0]
+        if path == "/health":
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"ok\n")
+            return
+        if path == "/display-config.js":
+            body = build_display_config_js()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         super().do_GET()
 

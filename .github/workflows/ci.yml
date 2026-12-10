@@ -98,9 +98,20 @@ jobs:
           uv build --wheel --out-dir "$RUNNER_TEMP/sp-monitor-artifacts" packages/sp-device-monitor
           uv build --wheel --out-dir "$RUNNER_TEMP/sp-management-artifacts" packages/sp-device-management
           sh packages/sp-security-web/build.sh "$RUNNER_TEMP/sp-artifacts"
+          sh packages/sp-map-web/build.sh "$RUNNER_TEMP/sp-map-artifacts"
 
       - name: Verify the artifacts from a neutral directory
         run: |
+          python3 packages/sp-map-web/stamp.py --check-vendor \
+            "$RUNNER_TEMP/sp-map-artifacts/leaflet" "$RUNNER_TEMP/sp-map-artifacts/map.js"
+          mkdir -p "$RUNNER_TEMP/sp-map-consumer"
+          cp tests/sp_map/map_harness.mjs "$RUNNER_TEMP/sp-map-consumer/"
+          (
+            cd "$RUNNER_TEMP/sp-map-consumer"
+            node map_harness.mjs \
+              "$RUNNER_TEMP/sp-map-artifacts/map.js" \
+              "$RUNNER_TEMP/sp-map-artifacts/leaflet"
+          )
           uv venv --python 3.14 "$RUNNER_TEMP/sp-consumer"
           uv pip install --python "$RUNNER_TEMP/sp-consumer/bin/python" \
             "$RUNNER_TEMP"/sp-artifacts/*.whl httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
@@ -113,7 +124,7 @@ jobs:
           "$RUNNER_TEMP/sp-consumer/bin/python" -m pytest -q tests/sp_security/test_revision.py \
             -k "content_revision or web_stamp"
           "$RUNNER_TEMP/sp-consumer/bin/python" -m pytest -q \
-            tests/deployment/test_security_domain_files.py
+            tests/deployment/test_security_domain_files.py tests/sp_map/test_stamp.py
           cd "$RUNNER_TEMP/sp-consumer"
           bin/python -c 'import runpy, uvloop; uvloop.install(); runpy.run_path("clean_consumer.py", run_name="__main__")'
           # Discover every installed-wheel test. The browser module needs the
@@ -147,12 +158,16 @@ jobs:
           artifact_context="$RUNNER_TEMP/sp-image-context"
           mkdir -p "$artifact_context/sp-security/wheels" "$artifact_context/sp-security-web/src" \
             "$artifact_context/sp-device-monitor/wheels" \
-            "$artifact_context/sp-device-management/wheels"
+            "$artifact_context/sp-device-management/wheels" \
+            "$artifact_context/sp-map-web/src" "$artifact_context/sp-map-web/vendor"
           cp "$RUNNER_TEMP"/sp-artifacts/*.whl "$artifact_context/sp-security/wheels/"
           cp "$RUNNER_TEMP"/sp-monitor-artifacts/*.whl "$artifact_context/sp-device-monitor/wheels/"
           cp "$RUNNER_TEMP"/sp-management-artifacts/*.whl "$artifact_context/sp-device-management/wheels/"
           cp "$RUNNER_TEMP/sp-artifacts/security.js" "$artifact_context/sp-security-web/src/"
           cp packages/sp-security-web/stamp.py "$artifact_context/sp-security-web/stamp.py"
+          cp packages/sp-map-web/src/map.js "$artifact_context/sp-map-web/src/map.js"
+          cp packages/sp-map-web/stamp.py "$artifact_context/sp-map-web/stamp.py"
+          cp -a packages/sp-map-web/vendor/leaflet "$artifact_context/sp-map-web/vendor/leaflet"
           revision=$(git rev-parse HEAD)
           for profile in hub regional/hub web regional/web; do
             tag="sp-security-check:${profile//\//-}"
@@ -176,9 +191,18 @@ jobs:
             root=/web
             if [ "$profile" = web ]; then root=/app; fi
             docker run --rm "sp-security-check:$profile" cat "$root/sp-security.js" | cmp "$RUNNER_TEMP/sp-artifacts/security.js"
+            docker run --rm "sp-security-check:$profile" cat "$root/sp-map.js" | cmp "$RUNNER_TEMP/sp-map-artifacts/map.js"
+            extracted_vendor=$(mktemp -d "$RUNNER_TEMP/sp-map-vendor.XXXXXX")
+            docker run --rm --entrypoint tar "sp-security-check:$profile" \
+              -C "$root/map/vendor/leaflet" -cf - . | tar -xf - -C "$extracted_vendor"
+            python3 packages/sp-map-web/stamp.py --check-vendor \
+              "$extracted_vendor" "$RUNNER_TEMP/sp-map-artifacts/map.js"
           done
 
       - name: Exercise the packaged Web module in both browser shells
         run: |
           SP_SECURITY_WEB_ARTIFACT="$RUNNER_TEMP/sp-artifacts/security.js" \
             "$RUNNER_TEMP/sp-consumer/bin/python" -m pytest -q tests/sp_security/test_web_browser.py
+          SP_MAP_WEB_ARTIFACT="$RUNNER_TEMP/sp-map-artifacts/map.js" \
+            SP_MAP_VENDOR_DIR="$RUNNER_TEMP/sp-map-artifacts/leaflet" \
+            "$RUNNER_TEMP/sp-consumer/bin/python" -m pytest -q tests/sp_map/test_map_browser.py

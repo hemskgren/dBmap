@@ -45,6 +45,12 @@ def _logged_client_ip(headers, fallback: str) -> str:
     return fallback
 
 
+def map_capability_enabled(raw: str | None = None) -> bool:
+    """True only for the exact value ``true``. Unset and anything else are off."""
+    value = os.environ.get("SP_MAP_ENABLED", "") if raw is None else raw
+    return isinstance(value, str) and value.strip() == "true"
+
+
 def resolve_display_timezone_env() -> str:
     raw = os.environ.get("DBMAP_DISPLAY_TIMEZONE", DEFAULT_DISPLAY_TIMEZONE)
     if not isinstance(raw, str) or not raw.strip():
@@ -59,10 +65,12 @@ def build_display_config_js(timezone_name: str | None = None) -> bytes:
     tz = timezone_name if timezone_name is not None else resolve_display_timezone_env()
     if not _SAFE_TZ.fullmatch(tz):
         tz = DEFAULT_DISPLAY_TIMEZONE
+    enabled = "true" if map_capability_enabled() else "false"
     return (
         "window.DBMAP_DISPLAY_TIMEZONE = "
         + json.dumps(tz)
         + ";\n"
+        + f"window.SP_MAP_ENABLED = {enabled};\n"
     ).encode("utf-8")
 
 

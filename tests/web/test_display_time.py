@@ -26,8 +26,10 @@ def _load_serve():
 def test_display_config_js_default_stockholm(monkeypatch) -> None:
     serve = _load_serve()
     monkeypatch.delenv("DBMAP_DISPLAY_TIMEZONE", raising=False)
+    monkeypatch.delenv("SP_MAP_ENABLED", raising=False)
     body = serve.build_display_config_js().decode("utf-8")
     assert 'window.DBMAP_DISPLAY_TIMEZONE = "Europe/Stockholm";' in body
+    assert "window.SP_MAP_ENABLED = false;" in body
 
 
 def test_display_config_js_uses_env_and_rejects_unsafe(monkeypatch) -> None:
@@ -60,10 +62,12 @@ def test_display_time_js_is_shared_contract() -> None:
 
 
 def test_compose_passes_display_timezone_without_rebuild_requirement() -> None:
-    compose = (
-        Path(__file__).resolve().parents[2] / "compose.yaml"
-    ).read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parents[2]
+    compose = (root / "compose.yaml").read_text(encoding="utf-8")
+    regional = (root / "regional" / "compose.yaml").read_text(encoding="utf-8")
     assert "DBMAP_DISPLAY_TIMEZONE: ${DBMAP_DISPLAY_TIMEZONE:-Europe/Stockholm}" in compose
+    assert "SP_MAP_ENABLED: ${SP_MAP_ENABLED:-false}" in compose
+    assert "SP_MAP_ENABLED: ${SP_MAP_ENABLED:-false}" in regional
 
 
 def test_nginx_allows_display_time_js_when_base_path_empty() -> None:

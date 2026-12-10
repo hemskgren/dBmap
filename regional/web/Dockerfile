@@ -10,5 +10,12 @@ COPY --from=sp_packages sp-security-web/src/security.js /tmp/security.js
 RUN python /tmp/sp-security-stamp.py /tmp/security.js /web/sp-security.js \
     && rm /tmp/sp-security-stamp.py /tmp/security.js
 
+COPY map /web/map
+COPY --from=sp_packages sp-map-web/stamp.py /tmp/sp-map-stamp.py
+COPY --from=sp_packages sp-map-web/src/map.js /tmp/map.js
+COPY --from=sp_packages sp-map-web/vendor/leaflet /web/map/vendor/leaflet
+RUN python /tmp/sp-map-stamp.py /tmp/map.js /web/sp-map.js /web/map/vendor/leaflet \
+    && rm /tmp/sp-map-stamp.py /tmp/map.js
+
 EXPOSE 8443
 CMD ["python", "serve.py"]
