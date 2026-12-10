@@ -2,7 +2,14 @@
   "schema_version": 1,
   "domain": "local-01",
   "participants": [
-    {"service": "hub", "base_path": "/api/v1/security"}
+    {
+      "service": "hub",
+      "base_path": "/api/v1/security"
+    },
+    {
+      "service": "observations",
+      "base_path": "/api/v1/security/observations"
+    }
   ],
   "credentials": [
     {

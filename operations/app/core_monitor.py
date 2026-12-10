@@ -183,6 +183,20 @@ def _probe_components() -> dict[str, Any]:
     elif opa_reason:
         reasons["opa"] = opa_reason
 
+    if settings.observations_probe_enabled:
+        observations_state, observations_reason = probes.probe_observations()
+        states["observations"] = observations_state
+        if observations_state == "ok":
+            last_success["observations"] = observed_at.isoformat()
+        elif observations_reason:
+            reasons["observations"] = observations_reason
+        database_state, database_reason = probes.probe_observations_database()
+        states["observations_database"] = database_state
+        if database_state == "ok":
+            last_success["observations_database"] = observed_at.isoformat()
+        elif database_reason:
+            reasons["observations_database"] = database_reason
+
     return {
         "components": states,
         "last_success": last_success,
@@ -384,7 +398,10 @@ def build_status(db: Session) -> dict[str, Any]:
             all_gaps = [gap | {"window": "30d"} for gap in gaps][:10]
 
     component_windows: dict[str, Any] = {}
-    for component_id in COMPONENT_WINDOW_IDS:
+    window_ids = list(COMPONENT_WINDOW_IDS)
+    if settings.observations_probe_enabled:
+        window_ids.append("observations")
+    for component_id in window_ids:
         points = monitoring_cycle.observations(
             history,
             payloads,
@@ -432,6 +449,31 @@ def build_status(db: Session) -> dict[str, Any]:
         }
         for component_id in COMPONENT_IDS
     ]
+    if settings.observations_probe_enabled:
+        components.append(
+            {
+                "id": "observations",
+                "name": "Observations API",
+                "state": states.get("observations", "unknown"),
+                "last_success_at": last_success.get("observations"),
+                "reason": reasons.get("observations"),
+                "measurement": "internal_service_health",
+                "via_nginx": False,
+                "external_vantage": False,
+            }
+        )
+        components.append(
+            {
+                "id": "observations_database",
+                "name": "Observations database",
+                "state": states.get("observations_database", "unknown"),
+                "last_success_at": last_success.get("observations_database"),
+                "reason": reasons.get("observations_database"),
+                "measurement": "database_health",
+                "via_nginx": False,
+                "external_vantage": False,
+            }
+        )
 
     events = [
         monitoring_cycle.event_view(event)
@@ -467,8 +509,11 @@ def build_status(db: Session) -> dict[str, Any]:
             "windows": windows,
             "components": {
                 "api": {
-                    "label": "API availability",
+                    "label": "Hub API availability",
                     "windows": component_windows["api"],
+                    "measurement": "internal_service_health",
+                    "via_nginx": False,
+                    "external_vantage": False,
                 },
                 "mqtt": {
                     "label": "MQTT availability",
@@ -478,6 +523,19 @@ def build_status(db: Session) -> dict[str, Any]:
                     "label": "Web availability",
                     "windows": component_windows["web"],
                 },
+                **(
+                    {
+                        "observations": {
+                            "label": "Observations API availability",
+                            "windows": component_windows["observations"],
+                            "measurement": "internal_service_health",
+                            "via_nginx": False,
+                            "external_vantage": False,
+                        }
+                    }
+                    if settings.observations_probe_enabled
+                    else {}
+                ),
             },
             "gaps": all_gaps,
             "retention_days": settings.retention_days,

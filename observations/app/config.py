@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DBMAP_", extra="ignore")
 
-    database_url: str = "sqlite:////data/analysis.db"
+    database_url: str = "sqlite:////data/observations.db"
     admin_token: str = ""
     viewer_token: str = ""
     opa_decision_url: str = "https://opa:8181/v1/data/dbmap/authz/allow"

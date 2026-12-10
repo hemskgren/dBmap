@@ -131,7 +131,7 @@ limitation authorizes a DB workaround.
 
 ### 4. Direct database access — last resort only (approval required)
 
-SQLite lives inside containers (`bootstrap.db` / `analysis.db`). There is no DB port.
+SQLite lives inside containers (`bootstrap.db` / `observations.db`). There is no DB port.
 Direct DB access means raw SQL, `sqlite3`, ad-hoc `docker compose exec ...`, **or**
 running any in-repo wrapper that opens the database file, including:
 

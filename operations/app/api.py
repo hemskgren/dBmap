@@ -209,6 +209,20 @@ def _service_inventory(db: Session) -> list[dict]:
         {"id": "mqtt", "name": "MQTT broker", "kind": "service"},
         {"id": "opa", "name": "Policy engine", "kind": "dependency"},
     ]
+    if settings.observations_probe_enabled:
+        services.append(
+            {
+                "id": "observations",
+                "name": "Observations API",
+                "kind": "service",
+                "database": {
+                    "name": "Observations database",
+                    "state": states.get("observations_database", {}).get(
+                        "state", "unknown"
+                    ),
+                },
+            }
+        )
     return [
         {
             **service,
@@ -220,6 +234,7 @@ def _service_inventory(db: Session) -> list[dict]:
                     {},
                 ).get("state", "unknown")
             ),
+            "logs": True,
         }
         for service in services
     ]
@@ -314,11 +329,14 @@ def service_details(service: str) -> dict:
             result["hub_diagnostics_error"] = error
         return result
 
+    if service == "observations" and not settings.observations_probe_enabled:
+        raise HTTPException(status_code=404, detail="unknown monitored service")
     probes_by_service = {
         "hub-api": probe_api,
         "nginx": probes.probe_nginx_local,
         "web": probe_web,
         "opa": probe_opa,
+        "observations": probes.probe_observations,
         "public-api": probe_public_api,
         "public-mqtt": probe_public_mqtt,
     }
@@ -328,6 +346,7 @@ def service_details(service: str) -> dict:
         "web": "Web",
         "mqtt": "MQTT broker",
         "opa": "Policy engine",
+        "observations": "Observations API",
         "public-api": "Public API endpoint",
         "public-mqtt": "Public MQTT endpoint",
     }
@@ -357,6 +376,10 @@ def service_details(service: str) -> dict:
         "opa": (
             f"GET https://{settings.opa_host}:{settings.opa_port}"
             "/health?plugins=true"
+        ),
+        "observations": (
+            f"GET https://{settings.observations_probe_host}:"
+            f"{settings.observations_probe_port}/health"
         ),
     }
     if service in health_checks:
@@ -401,7 +424,20 @@ def service_details(service: str) -> dict:
         }
         if error:
             result["database_error"] = error
-    if service in {"hub-api", "database", "nginx", "web", "mqtt", "opa"}:
+    if service == "observations":
+        diagnostics, error = probes.observations_database_details()
+        result["measurement"] = "internal_service_health"
+        result["via_nginx"] = False
+        result["external_vantage"] = False
+        result["database_source"] = "observations"
+        result["database"] = diagnostics or {
+            "service": "Observations database",
+            "status": "unavailable",
+            "path_owned": "observations.db",
+        }
+        if error:
+            result["database_error"] = error
+    if service in {"hub-api", "database", "nginx", "web", "mqtt", "opa", "observations"}:
         runtime, runtime_error = probes.probe_runtime(service)
         result["runtime"] = runtime
         result["runtime_source"] = "Operations Docker runtime"
@@ -457,6 +493,8 @@ class SessionLocalForDetails:
     dependencies=[Depends(require_policy("operations.logs.read", "operations"))],
 )
 def service_logs(service: str) -> dict:
+    if service == "observations" and not settings.observations_probe_enabled:
+        raise HTTPException(status_code=404, detail="service logs are not supported")
     try:
         result, error = probes.fetch_service_logs(service)
     except ValueError:

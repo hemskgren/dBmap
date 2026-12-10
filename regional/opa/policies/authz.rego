@@ -17,6 +17,8 @@ allow if {
 	input.resource.type == "security"
 }
 
+# Authenticated readers can read ordinary product data, including Observations
+# reads. Writes, Security administration, credentials, and private keys stay denied.
 allow if {
 	input.subject.authenticated == true
 	input.action in {
@@ -29,6 +31,8 @@ allow if {
 		"registration_requests.read",
 		"firmware.catalog.read",
 		"firmware.deploy.flash.read",
+		"observations.read",
+		"analysis.scratch.read",
 	}
 }
 

@@ -5,10 +5,12 @@ import re
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from sensor_platform.security.instrumentation import note_audit, note_principal
 from sqlalchemy.orm import Session
 
 from app import policy, service
 from app.config import settings
+from app.database_status import database_status
 from app.db import get_db
 from app.policy import PolicyUnavailable
 from app.schemas import (
@@ -19,6 +21,7 @@ from app.schemas import (
     ScratchObjectView,
     ScratchUpdateBody,
 )
+from app.sp_security import security, track_configured
 
 router = APIRouter()
 
@@ -48,6 +51,23 @@ def _authenticate(authorization: str | None) -> Principal:
                 return Principal(subject_id="local-admin", role="admin")
             if settings.viewer_token and timing_safe_eq(token, settings.viewer_token):
                 return Principal(subject_id="local-viewer", role="viewer")
+            note_audit(
+                operation="observations.api",
+                reason="credential_unrecognized",
+                mechanism="bearer",
+            )
+            raise HTTPException(status_code=401, detail="valid local access token required")
+        note_audit(
+            operation="observations.api",
+            reason="credential_missing",
+            mechanism="bearer",
+        )
+    else:
+        note_audit(
+            operation="observations.api",
+            reason="credential_missing",
+            mechanism="bearer",
+        )
     raise HTTPException(status_code=401, detail="valid local access token required")
 
 
@@ -57,6 +77,8 @@ def require_policy(action: str, resource_type: str = "analysis_scratch"):
         authorization: str | None = Header(default=None),
     ) -> Principal:
         principal = _authenticate(authorization)
+        note_principal(principal.subject_id)
+        track_configured(principal.subject_id)
         resource: dict[str, str] = {"type": resource_type}
         resource_id = request.path_params.get("object_id")
         if resource_id is not None:
@@ -74,12 +96,32 @@ def require_policy(action: str, resource_type: str = "analysis_scratch"):
         try:
             allowed = policy.evaluate(decision_input)
         except PolicyUnavailable as exc:
+            security.note_policy_unavailable()
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         if not allowed:
+            note_audit(
+                operation="observations.api",
+                reason="not_authorized",
+                mechanism="bearer",
+            )
             raise HTTPException(status_code=403, detail="access denied by policy")
         return principal
 
     return dependency
+
+
+@router.get(
+    "/api/v1/observations/components/database/details",
+    dependencies=[Depends(require_policy("observations.read", "observations"))],
+)
+def observations_database(db: Session = Depends(get_db)) -> dict:
+    """Internal database diagnostic for Operations.
+
+    Same component-details shape Hub exposes for bootstrap.db. Operations calls
+    this on the Observations container with the admin token. Nginx does not
+    publish the route. There is no separate database permission.
+    """
+    return database_status(db)
 
 
 def _optional_namespace(namespace: str | None) -> str | None:

@@ -45,6 +45,10 @@ def test_operations_details_preserve_hub_fields_and_panel_controls() -> None:
         "function syncOperationsServiceButtons()", 1
     )[1].split("async function toggleOperationsServicePanel(", 1)[0]
 
+    assert "'Database status'" in operations_renderer
+    assert "'Database source'" in operations_renderer
+    assert "Hub database" not in operations_renderer
+    assert "databaseLabel" not in operations_renderer
     assert "Browser route', diagnostic.browser_route" in operations_renderer
     assert "Profile', diagnostic.profile" in operations_renderer
     assert "'Hub diagnostic message'" in operations_renderer

@@ -140,10 +140,12 @@ Authenticated routes are:
 - `GET /api/v1/operations/events`
 
 Runtime inspection and log retrieval run directly in Operations and allow only
-`operations`, `hub-api`, `nginx`, `web`, `mqtt`, and `opa`. Runtime responses
-contain a sanitized container identity, running/health state, start time, and
-restart count. Logs are an on-demand tail of at most 30 lines. Hub-owned
-Details and database diagnostic interfaces remain owned by Hub.
+`operations`, `hub-api`, `nginx`, `web`, `mqtt`, and `opa`, plus `observations`
+when `DBMAP_OBSERVATIONS_PROBE_ENABLED` is true. Runtime responses contain a
+sanitized container identity, running/health state, start time, and restart
+count. Logs are an on-demand tail of at most 30 lines. Hub-owned Details and
+database diagnostic interfaces remain owned by Hub. Observations database
+details remain owned by Observations.
 
 `/status` separates Operations process health from Hub monitoring health and
 availability. `/services` returns the logical Monitored Services inventory.
@@ -152,10 +154,16 @@ services, and are shown in the public endpoint availability section of `/status`
 instead.
 
 The service inventory contains Operations, Hub API, Nginx, Web, MQTT broker,
-and OPA. The Operations database is grouped under Operations; the Hub database
-is grouped under Hub API. The Nginx service state comes from the direct Nginx
+and OPA. Local Compose also enables Observations API through
+`DBMAP_OBSERVATIONS_PROBE_ENABLED`. Regional does not set that variable, so
+the default remains disabled and Operations does not invent an unavailable
+Observations card. The Operations database is grouped under Operations; the
+Hub database is grouped under Hub API; `observations.db` is grouped under
+Observations API and is read through the Observations diagnostic, not a
+mounted database file. The Nginx service state comes from the direct Nginx
 health check. Hub API reachability and Hub API-through-Nginx reachability are
-separate signals.
+separate signals. Public API and Public MQTT remain endpoint probes from
+Operations and are not inventory services.
 
 Example status shape:
 
@@ -218,8 +226,10 @@ Example service details result:
 reachability and diagnostic data. Hub-owned diagnostic details are included
 with an explicit `hub` source. Runtime details are returned only for
 allowlisted services: `operations`, `hub-api`, `nginx`, `web`, `mqtt`, and
-`opa`. Hub database diagnostics appear within the Hub API details; Operations
-database diagnostics appear within Operations details.
+`opa`, plus `observations` when that probe is enabled. Hub database diagnostics
+appear within the Hub API details; Observations database diagnostics appear
+within Observations API details; Operations database diagnostics appear within
+Operations details.
 
 `GET /api/v1/operations/services/{service}/logs` retrieves an on-demand tail
 for those same allowlisted services. It returns at most 30 lines, is not
@@ -261,8 +271,18 @@ the broker log.
 | Web | Direct HTTPS health | Hub Web details; Operations Docker runtime | Allowlisted 30-line tail |
 | MQTT broker | Direct MQTT TLS connection | Hub broker metrics; Operations Docker runtime | Allowlisted 30-line tail |
 | OPA | Direct OPA health | Hub policy health summary; Operations Docker runtime | Allowlisted 30-line tail |
+| Observations API (only when `DBMAP_OBSERVATIONS_PROBE_ENABLED` is true) | Direct HTTPS `GET /health` on the Observations container | Observations-owned database diagnostic; Operations Docker runtime | Allowlisted 30-line tail |
 | Hub database (under Hub API) | Hub-owned SQLite diagnostic | Hub | Not supported |
+| Observations database (under Observations API) | Observations-owned SQLite diagnostic | Observations | Not supported |
 | Operations database (under Operations) | Operations-owned SQLite diagnostic | Operations | Not supported |
+
+Operations reads the Observations database with the admin token at `GET /api/v1/observations/components/database/details` on the Observations container. The action is the existing `observations.read`. Nginx does not route that path. Viewers and admins open the same Details, DB, and Logs controls through `/api/v1/operations/services/observations/details` and `/logs`.
+
+A later Sensor Platform extraction could lift the service inventory, probe
+registry, availability windows, and service-card contract out of the dBmap
+Operations application. This change does not start that package. Installation
+composition stays in Compose: Local enables the Observations probe, and a
+deployment that leaves it unset does not monitor the service.
 
 When a worker or SQLite database is unhealthy, health is `degraded` or
 `503`; the response includes bounded worker/database information. Failure of

@@ -39,6 +39,41 @@ test_viewer_can_read_hub_status if {
 	}
 }
 
+test_viewer_reads_observations_through_existing_actions if {
+	every action in {"observations.read", "analysis.scratch.read"} {
+		authz.allow with input as {
+			"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
+			"action": action,
+			"resource": {"type": "observations"},
+			"context": {},
+		}
+	}
+	every action in {
+		"observations.database.read",
+		"observations.reports.read",
+		"observations.candidates.read",
+		"observations.events.read",
+		"observations.tracks.read",
+		"events.read",
+		"tracks.read",
+		"analysis.scratch.write",
+		"analysis.scratch.delete",
+	} {
+		not authz.allow with input as {
+			"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
+			"action": action,
+			"resource": {"type": "observations"},
+			"context": {},
+		}
+	}
+	not authz.allow with input as {
+		"subject": {"id": "anonymous", "role": "viewer", "authenticated": false},
+		"action": "observations.read",
+		"resource": {"type": "observations"},
+		"context": {},
+	}
+}
+
 test_viewer_can_read_operations_status_events_details_and_logs if {
 	authz.allow with input as {
 		"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},

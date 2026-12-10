@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     nginx_probe_name: str = "hub.local"
     web_probe_host: str = "web"
     web_probe_port: int = 443
+    observations_probe_enabled: bool = False
+    observations_probe_host: str = "observations"
+    observations_probe_port: int = 8443
+    observations_probe_name: str = "observations"
     opa_host: str = "opa"
     opa_port: int = 8181
     mqtt_host: str = "mosquitto"

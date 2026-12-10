@@ -1,0 +1,80 @@
+# Observations service
+
+**Status.** O1 source is accepted and is not yet the running deployment. Hub still receives, stores, and serves device observation reports. This document records the target that later work packages implement. It does not add MQTT reception, move observation storage, or change the SP Security package.
+
+**Decisions.** [ADR 0001](../adr/0001-sensor-platform-architecture.md) and [ADR 0004](../adr/0004-sensor-platform-server-architecture.md).
+
+## Current boundary
+
+The Local Observations process is an independent service. It has its own database, `SecurityHost`, usage collector, and API. Its database file is `/data/observations.db` on the `observations-data` volume. Scratch remains `/api/v1/analysis/*`. Its Security API is `/api/v1/security/observations`.
+
+Hub remains the current owner of device identity, installation metadata, device lifecycle, device MQTT, and the existing observation storage and query APIs, including `/api/v1/observations`. Observations does not subscribe to MQTT and does not import an MQTT client. The installed `sp-security` package still declares `paho-mqtt`; that dependency is recorded below and is not removed in O1.
+
+Regional does not run Observations.
+
+## Target — independent MQTT consumers
+
+Hub does not forward observation reports to Observations.
+
+In a Local deployment, Hub and Observations are independent MQTT clients of the same broker.
+
+| Owner | Responsibility |
+| --- | --- |
+| Local Hub | Device identity and registry, installation metadata, ping, heartbeat, health, availability, configuration, desired state, and device-management MQTT. |
+| Local Observations | Its own MQTT connection and observation-topic subscriptions, direct reception, validation, deduplication, authoritative observation storage and retention, later Candidate, Event, and Track processing, and its own SecurityHost, usage collector, and MQTT security instrumentation. |
+
+A Hub outage must not stop Observations from receiving and storing reports while the broker and the other required infrastructure stay available. An Observations outage must not stop Hub device management.
+
+Hub stays the only owner of the device registry and installation metadata. Observations does not copy that registry. How a report is validated while Hub is unavailable is an O3 design. That design must not call Hub synchronously for every report.
+
+O3 includes an explicit ownership cutover. Hub and Observations must not keep ingesting, storing, and processing the same reports in parallel after that cutover.
+
+## Two transport options
+
+One Observations implementation supports both compositions. The transport is configuration.
+
+| Capability | Local | Regional |
+| --- | --- | --- |
+| MQTT connection | Enabled | Disabled |
+| Direct device observation reception | Enabled | Disabled |
+| Policy-controlled inter-service data exchange | Supported | Supported |
+| Independent database | Yes | Yes |
+| Independent SecurityHost | Yes | Yes |
+| Common implementation | Yes | Yes |
+
+Regional does not require an MQTT broker, an MQTT connection, or MQTT runtime code. It does not automatically receive every Local raw report. Exchange uses an explicit authorized contract, with selective sharing, provenance, an independent security domain, and cross-Local correlation. O1 does not add that exchange. O6 is the Regional activation, still without MQTT.
+
+## Work sequence
+
+| Step | Scope |
+| --- | --- |
+| O1 | SP Security integration and the permanent Observations foundation. Accepted in source. |
+| O2 | Map architecture, reusable layers, and Devices as the default view, preserving the current appearance. |
+| O3 | Local MQTT reception, observation storage ownership, validation, deduplication, and retention, including the ownership cutover. |
+| O4 | Candidate, Event, and Track persistence and processing. |
+| O5 | Remove the obsolete observation responsibilities and coupling left in Hub. |
+| O6 | Activate Regional Observations without MQTT. |
+
+Weather remains a separate inventory item. O1 does not implement O2 or O3.
+
+## SP improvement — optional MQTT in Security
+
+`sp-security` 0.1.0, the package accepted by PR #148, requires `paho-mqtt`. A transport-independent service therefore installs an MQTT library it does not import. That conflicts with transport independence and with the Clean Consumer rule: the product must not carry a private copy of Security just to avoid MQTT.
+
+The package should offer two ways to install the same core:
+
+- The Security core, with no MQTT import and no MQTT dependency.
+- The same core plus optional MQTT support and instrumentation.
+
+An optional extra such as `sp-security[mqtt]` is one possible shape. It is not a required package layout. The core must be usable without importing MQTT modules.
+
+| Consumer | MQTT support |
+| --- | --- |
+| Local Hub | Enabled |
+| Local Observations | Enabled |
+| Regional Hub | Disabled |
+| Regional Observations | Disabled |
+
+This is a separate SP change. It is a prerequisite that must be finished before O3, or approved explicitly as part of starting O3. O1 does not change the SP Security dependencies, MQTT modules, or instrumentation.
+
+Generic transport, reception, identity, security, deduplication, persistence, retention, and provenance stay candidates for later SP reuse. dBmap observation schemas, acoustic algorithms, scoring, localization, Candidate promotion, Event correlation, and Track processing stay product functionality. No new SP package is created for this target.

@@ -24,7 +24,19 @@ _TARGETS = {
     "operations": ("Operations", "operations"),
 }
 RUNTIME_SERVICES = tuple(_TARGETS)
+_TARGETS["observations"] = ("Observations API", "observations")
 _api_version: str | None = None
+
+
+def diagnostic_services() -> tuple[str, ...]:
+    """Runtime diagnostics enabled for this installation.
+
+    Observations is a configured Local service. A deployment that leaves
+    DBMAP_OBSERVATIONS_PROBE_ENABLED unset does not inspect or display it.
+    """
+    if settings.observations_probe_enabled:
+        return RUNTIME_SERVICES + ("observations",)
+    return RUNTIME_SERVICES
 _api_lock = threading.Lock()
 
 
@@ -283,7 +295,7 @@ def inspect_runtime(service: str) -> dict:
 
 def inspect_monitored_runtimes() -> dict[str, dict]:
     results: dict[str, dict] = {}
-    for service in RUNTIME_SERVICES:
+    for service in diagnostic_services():
         try:
             results[service] = inspect_runtime(service)
         except (UnknownService, ContainerNotFound, ContainerRuntimeUnavailable) as exc:

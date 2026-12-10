@@ -653,17 +653,21 @@
           </section>
           <section>
             <h3>Hub health and availability</h3>
+            <p id="operations-installation-identity" hidden></p>
             <div class="table-wrap" role="region" aria-label="Operations availability by period" tabindex="0">
               <table class="hub-availability-table">
                 <thead><tr><th scope="col">Service</th><th scope="col">24h</th><th scope="col">7d</th><th scope="col">30d</th></tr></thead>
                 <tbody>
                   <tr><th scope="row">Core Hub availability</th><td id="operations-core-24h">—</td><td id="operations-core-7d">—</td><td id="operations-core-30d">—</td></tr>
-                  <tr><th scope="row">API</th><td id="operations-api-24h">—</td><td id="operations-api-7d">—</td><td id="operations-api-30d">—</td></tr>
+                  <tr><th scope="row">Hub API</th><td id="operations-api-24h">—</td><td id="operations-api-7d">—</td><td id="operations-api-30d">—</td></tr>
                   <tr><th scope="row">MQTT</th><td id="operations-mqtt-24h">—</td><td id="operations-mqtt-7d">—</td><td id="operations-mqtt-30d">—</td></tr>
                   <tr><th scope="row">Web</th><td id="operations-web-24h">—</td><td id="operations-web-7d">—</td><td id="operations-web-30d">—</td></tr>
                 </tbody>
+                <tbody id="operations-observations-monitoring" hidden>
+                  <tr><th scope="row">Observations API</th><td id="operations-observations-24h">—</td><td id="operations-observations-7d">—</td><td id="operations-observations-30d">—</td></tr>
+                </tbody>
                 <tbody id="operations-public-monitoring" hidden>
-                  <tr><th scope="rowgroup" colspan="4">Public endpoint reachability</th></tr>
+                  <tr><th scope="rowgroup" colspan="4">Endpoint reachability from Operations</th></tr>
                 </tbody>
               </table>
             </div>
@@ -2492,6 +2496,17 @@
         }
       }
 
+      function renderOperationsObservationsMonitoring(components) {
+        const body = document.getElementById('operations-observations-monitoring');
+        const windows = components && components.observations && components.observations.windows;
+        if (!windows) {
+          body.hidden = true;
+          return;
+        }
+        body.hidden = false;
+        renderOperationsAvailabilityWindow('operations-observations', windows);
+      }
+
       function renderOperationsPublicMonitoring(publicComponents) {
         const body = document.getElementById('operations-public-monitoring');
         body.replaceChildren();
@@ -2502,7 +2517,7 @@
         if (!components.length) return;
         body.hidden = false;
         const heading = el('tr');
-        heading.append(el('th', 'Public endpoint reachability', 'scope-col'));
+        heading.append(el('th', 'Endpoint reachability from Operations', 'scope-col'));
         heading.firstChild.colSpan = 4;
         heading.firstChild.scope = 'rowgroup';
         body.append(heading);
@@ -2538,12 +2553,21 @@
             }
           }
           renderOperationsPublicMonitoring();
+          const observationsRow = document.getElementById('operations-observations-monitoring');
+          observationsRow.hidden = true;
+          const installation = document.getElementById('operations-installation-identity');
+          installation.hidden = true;
+          installation.textContent = '';
           statusLine.textContent = message;
           statusLine.hidden = false;
           statusLine.className = 'notice error';
         };
         try {
           const status = await api('/api/v1/operations/status');
+          const installation = document.getElementById('operations-installation-identity');
+          const hubId = status.hub && status.hub.hub_id;
+          installation.hidden = !hubId;
+          installation.textContent = hubId ? `Installation ${hubId}` : '';
           const own = status.service || {};
           const monitoring = status.monitoring || {};
           const coverage = monitoring.coverage || {};
@@ -2589,6 +2613,7 @@
             );
           }
           renderOperationsPublicMonitoring(monitoring.public_components);
+          renderOperationsObservationsMonitoring(availability.components);
 
           const meta = document.getElementById('operations-monitor-meta');
           meta.replaceChildren();
@@ -2661,7 +2686,7 @@
               databaseDetailsButton.addEventListener('click', () => toggleOperationsServicePanel(service.id, 'database'));
               actions.append(databaseState, databaseDetailsButton);
             }
-            if (['operations', 'hub-api', 'nginx', 'web', 'mqtt', 'opa'].includes(service.id)) {
+            if (service.logs) {
               const logsButton = el(
                 'button',
                 openOperationsServicePanel === `${service.id}:logs` ? 'Hide logs' : 'Logs',
@@ -2974,13 +2999,12 @@
         }
         if (sources.length) addDetailField(meta, 'Diagnostic sources', [...new Set(sources)].join('; '));
         if (details.database) {
-          const databaseLabel = serviceId === 'operations' ? 'Database' : 'Hub database';
           addOperationsDetailField(
             meta,
-            `${databaseLabel} status`,
+            'Database status',
             operationsStatusLabel('database', details.database.status),
           );
-          addOperationsDetailField(meta, `${databaseLabel} source`, details.database_source);
+          addOperationsDetailField(meta, 'Database source', details.database_source);
         }
         if (details.worker_errors?.length) {
           addOperationsDetailField(meta, 'Worker errors', details.worker_errors.join('; '));

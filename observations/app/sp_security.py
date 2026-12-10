@@ -1,0 +1,164 @@
+"""Observations adapters for the Sensor Platform security capability."""
+
+import os
+
+from sensor_platform.security.contracts import Inventory, PolicyDescription, Principal
+from sensor_platform.security.host import SecurityHost
+from sensor_platform.security.instrumentation import authorize_current
+from sensor_platform.security.policy_revision import read_policy_revision
+
+from app.config import settings
+from app.db import engine
+
+SECURITY_BASE_PATH = "/api/v1/security/observations"
+SERVICE_ID = "observations"
+# Same dbmap.authz digest the Hub adapter describes. Observations does not own the policy.
+POLICY_DIGEST = "4337ec8148cbfb85d9f15b0c5e921915aca1af08e1b567ad9b5b5ff550aac2ff"
+
+security = SecurityHost(engine, application_revision=os.getenv("SP_APPLICATION_REVISION"))
+
+
+def track(source: str, reference: str) -> None:
+    if security.attribute_reference(source, reference):
+        return
+    authorize_current(security.handle(source, reference))
+
+
+def track_configured(subject: str) -> None:
+    rows = security.configured_credentials()
+    if rows is None:
+        return
+    for row in rows:
+        if row.principal_id != subject or row.direction != "inbound":
+            continue
+        secret = os.environ.get(row.secret_env, "")
+        if secret:
+            track(row.principal_id, secret)
+            return
+
+
+def require_security_identity() -> None:
+    """Fail startup unless this process is the observations participant."""
+    security.refresh()
+    identity = security.public_identity()
+    if identity.get("service_id") != SERVICE_ID:
+        raise RuntimeError(
+            "SP_SECURITY_SERVICE_ID must be observations and must match "
+            "a participant in the mounted security configuration"
+        )
+    if security.api_prefix() != SECURITY_BASE_PATH:
+        raise RuntimeError(
+            "Observations security base_path must be /api/v1/security/observations"
+        )
+
+
+def principals():
+    rows = security.configured_credentials()
+    if rows is None:
+        return
+    for row in rows:
+        view = security.configured_view(row)
+        yield Principal(
+            id=row.principal_id,
+            kind="human",
+            label=row.purpose,
+            status=view.status,
+        )
+
+
+def credentials():
+    rows = security.configured_credentials()
+    if rows is None:
+        return
+    for row in rows:
+        yield security.configured_view(row)
+
+
+def policies():
+    yield PolicyDescription(
+        id="admin",
+        layer="policy",
+        action="*",
+        predicate="Authenticated administrator",
+        enforcement="enforced",
+    )
+    yield PolicyDescription(
+        id="admin/security.read",
+        layer="policy",
+        action="security.read",
+        predicate="Authenticated administrator",
+        enforcement="enforced",
+    )
+    for action in (
+        "analysis.scratch.read",
+        "analysis.scratch.write",
+        "analysis.scratch.delete",
+    ):
+        yield PolicyDescription(
+            id=f"admin/{action}",
+            layer="policy",
+            action=action,
+            predicate="Authenticated administrator",
+            enforcement="enforced",
+        )
+    yield PolicyDescription(
+        id="viewer/analysis.scratch.read",
+        layer="policy",
+        action="analysis.scratch.read",
+        predicate="Authenticated viewer",
+        enforcement="enforced",
+    )
+
+
+def roles():
+    return (
+        {"id": role, "description": f"Existing {role} role"}
+        for role in ("admin", "viewer")
+    )
+
+
+def bindings():
+    rows = security.configured_credentials()
+    if rows is None:
+        return
+    for row in rows:
+        if row.direction != "inbound":
+            continue
+        view = security.configured_view(row)
+        if view.status in {"absent", "disabled"}:
+            continue
+        yield {
+            "principal_id": row.principal_id,
+            "role_id": row.principal_id.removeprefix("local-"),
+        }
+
+
+def conditions():
+    yield PolicyDescription(
+        id="source-allowlist",
+        layer="configuration",
+        action="IP address or CIDR restriction",
+        predicate="Principal and credential allowlist enforcement is unavailable",
+        enforcement="unsupported",
+    )
+
+
+def policy_revision():
+    return read_policy_revision(
+        settings.opa_decision_url,
+        settings.opa_ca_file,
+        settings.opa_timeout_s,
+        "dbmap.authz",
+        POLICY_DIGEST,
+    )
+
+
+inventory = Inventory(
+    principals,
+    credentials,
+    policies,
+    roles,
+    bindings,
+    conditions,
+    policy_revision,
+)

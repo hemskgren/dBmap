@@ -159,6 +159,24 @@ server {
         return 503 '{"detail":"Optional firmware builder is not running. Start it with docker compose --profile firmware-build up -d firmware-builder nginx."}';
     }
 
+    # Observations Security API. Must stay more specific than Hub /api/v1/security.
+    # Capture names stay within PCRE2's 32-character limit.
+    location ~ ^(?<obs_sec_base>/[^/]+(?:/[^/]+)*)?(?<obs_sec_uri>/api/v1/security/observations(?:/.*)?)$ {
+        if ($obs_sec_base != $dbmap_public_base_path) { return 404; }
+        error_page 502 503 504 = @analysis_unavailable;
+        proxy_pass https://$observations_upstream$obs_sec_uri$is_args$args;
+        proxy_ssl_server_name on;
+        proxy_ssl_name observations;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /certs/ca.crt;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port $server_port;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
     # Analysis scratch API, served by the observations service. Must stay above the Hub /api catch-all.
     location ~ ^(?<analysis_request_base>/[^/]+(?:/[^/]+)*)?(?<analysis_api_uri>/api/v1/analysis(?:/.*)?)$ {
         if ($analysis_request_base != $dbmap_public_base_path) { return 404; }

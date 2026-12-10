@@ -151,6 +151,16 @@ class LoadResult:
     detail: str = ""
 
 
+def _apply_domain_override(config: SecurityConfig) -> SecurityConfig:
+    """Use SP_SECURITY_DOMAIN when the process sets it. An empty or invalid value is rejected."""
+    if "SP_SECURITY_DOMAIN" not in os.environ:
+        return config
+    value = os.environ["SP_SECURITY_DOMAIN"]
+    if _ID.fullmatch(value) is None:
+        raise ValueError("SP_SECURITY_DOMAIN is empty or not a valid domain")
+    return config.model_copy(update={"domain": value})
+
+
 def load_security_config(path: str | None = None) -> LoadResult:
     """Read SP_SECURITY_CONFIG. An empty path leaves the legacy identity path in place."""
     selected = os.getenv("SP_SECURITY_CONFIG", "") if path is None else path
@@ -175,6 +185,10 @@ def load_security_config(path: str | None = None) -> LoadResult:
         config = SecurityConfig.model_validate(body)
     except ValueError:
         return LoadResult("invalid", detail="configuration does not match schema version 1")
+    try:
+        config = _apply_domain_override(config)
+    except ValueError as exc:
+        return LoadResult("invalid", detail=str(exc))
     service_id = os.getenv("SP_SECURITY_SERVICE_ID", "")
     if config.participant(service_id) is None:
         return LoadResult("invalid", detail="SP_SECURITY_SERVICE_ID is not a listed participant")

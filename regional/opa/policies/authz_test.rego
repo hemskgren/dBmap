@@ -3,6 +3,52 @@ package regional.authz_test
 import rego.v1
 import data.regional.authz
 
+test_authenticated_reader_can_read_observations_but_not_change_them if {
+	actions := {
+		"observations.read",
+		"analysis.scratch.read",
+	}
+	every action in actions {
+		authz.allow with input as {
+			"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+			"action": action,
+			"resource": {"type": "observations"},
+			"context": {},
+		}
+		authz.allow with input as {
+			"subject": {"id": "admin-1", "role": "admin", "authenticated": true, "groups": [], "editable_groups": []},
+			"action": action,
+			"resource": {"type": "observations"},
+			"context": {},
+		}
+	}
+	every action in {
+		"observations.database.read",
+		"observations.reports.read",
+		"observations.candidates.read",
+		"observations.events.read",
+		"observations.tracks.read",
+		"events.read",
+		"tracks.read",
+		"analysis.scratch.write",
+		"analysis.scratch.delete",
+		"security.read",
+	} {
+		not authz.allow with input as {
+			"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+			"action": action,
+			"resource": {"type": "observations"},
+			"context": {},
+		}
+	}
+	not authz.allow with input as {
+		"subject": {"id": "anonymous", "role": "member", "authenticated": false, "groups": [], "editable_groups": []},
+		"action": "observations.read",
+		"resource": {"type": "observations"},
+		"context": {},
+	}
+}
+
 test_security_read_is_administrator_only if {
 	authz.allow with input as {
 		"subject": {"id": "admin-1", "role": "admin", "authenticated": true, "groups": [], "editable_groups": []},
