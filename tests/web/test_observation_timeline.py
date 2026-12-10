@@ -26,7 +26,9 @@ def test_observation_timeline_in_browser(tmp_path, width):
         return script.split(start, 1)[1].split(end, 1)[0]
 
     production = (
-        "function el(" + block("function el(", "function renderObservationStatistics(")
+        "async function fetchAllListItems("
+        + block("async function fetchAllListItems(", "async function fetchAllObservationReportsSnapshot")
+        + "function el(" + block("function el(", "function renderObservationStatistics(")
         + "async function refreshObservations("
         + block("async function refreshObservations(", "function formatCounts(")
         + "function showStatus(" + block("function showStatus(", "let createOwnersReady")
@@ -66,7 +68,10 @@ def test_observation_timeline_in_browser(tmp_path, width):
       const api = async (path) => {
         requests.push(path);
         if (fail) throw Error('Offline');
-        if (path === '/api/v1/devices') return [];
+        if (path.startsWith('/api/v1/devices/?')) return {
+          items: [], pagination: {page: 1, page_size: 500, order: 'newest',
+            total_count: 0, total_pages: 0, snapshot_id: null},
+        };
         if (path.endsWith('/count')) return { total: reports.length, unique_observations: 3 };
         const query = new URL(path, 'https://hub.test').searchParams;
         if (query.has('received_from')) {

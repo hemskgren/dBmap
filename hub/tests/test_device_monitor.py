@@ -301,7 +301,7 @@ def test_node_detail_includes_monitoring_and_events_endpoint() -> None:
         db.close()
 
     detail = client.get(
-        f"/api/v1/nodes/{node_id}",
+        f"/api/v1/devices/{node_id}",
         headers={"Authorization": f"Bearer {settings.viewer_token}"},
     )
     assert detail.status_code == 200
@@ -317,8 +317,16 @@ def test_node_detail_includes_monitoring_and_events_endpoint() -> None:
     assert "24h" in body["monitoring"]["availability"]["windows"]
     assert isinstance(body["availability"], str)
 
+    monitoring_url = body["monitoring"]["events_endpoint"].removesuffix("/events")
+    assert client.get(monitoring_url).status_code == 401
+    viewer_headers = {"Authorization": f"Bearer {settings.viewer_token}"}
+    summary_response = client.get(monitoring_url, headers=viewer_headers)
+    assert summary_response.status_code == 200
+    assert summary_response.json()["events_endpoint"] == body["monitoring"]["events_endpoint"]
+    assert client.get(monitoring_url.lower(), headers=viewer_headers).status_code == 200
+
     events = client.get(
-        f"/api/v1/nodes/{node_id}/monitoring/events?limit=15",
+        body["monitoring"]["events_endpoint"] + "?limit=15",
         headers={"Authorization": f"Bearer {settings.viewer_token}"},
     )
     assert events.status_code == 200
@@ -347,10 +355,10 @@ def test_online_window_setting_drives_status(monkeypatch) -> None:
         db.close()
 
     devices = client.get(
-        "/api/v1/devices",
+        "/api/v1/devices/",
         headers={"Authorization": f"Bearer {settings.viewer_token}"},
     )
-    device = next(item for item in devices.json() if item["node_id"] == node_id)
+    device = next(item for item in devices.json()["items"] if item["device_id"] == node_id)
     assert device["status"] == "offline"
 
 def test_device_checkpoint_seeds_from_legacy_hub_checkpoint() -> None:
@@ -638,7 +646,7 @@ def test_local_and_regional_lifecycle_routes_keep_authorization() -> None:
     assert created.status_code == 200, created.text
     node_id = created.json()["node_id"]
     viewer = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         headers={
             "Authorization": f"Bearer {settings.viewer_token}",
             "X-Dbmap-Actor": "regional-service:someone-else",
@@ -647,14 +655,14 @@ def test_local_and_regional_lifecycle_routes_keep_authorization() -> None:
     )
     assert viewer.status_code == 403
     admin = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         headers={"Authorization": f"Bearer {settings.admin_token}"},
         json={"lifecycle_state": "deactivated"},
     )
     assert admin.status_code == 200, admin.text
     assert admin.json()["lifecycle_state"] == "deactivated"
     forged = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         headers={
             "Authorization": f"Bearer {settings.admin_token}",
             "X-Dbmap-Actor": "regional-service:someone-else",
@@ -678,13 +686,13 @@ def test_local_and_regional_lifecycle_routes_keep_authorization() -> None:
     settings.regional_token = "regional-test-token"
     try:
         denied = client.put(
-            f"/api/v1/nodes/{node_id}/installation",
+            f"/api/v1/devices/{node_id}/installation",
             headers={"Authorization": "Bearer regional-test-token"},
             json={"latitude": 59.0, "longitude": 18.0},
         )
         assert denied.status_code == 200, denied.text
         reactivated = client.put(
-            f"/api/v1/nodes/{node_id}/lifecycle",
+            f"/api/v1/devices/{node_id}/lifecycle",
             headers={
                 "Authorization": "Bearer regional-test-token",
                 "X-Dbmap-Actor": "user-123",

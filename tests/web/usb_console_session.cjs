@@ -59,7 +59,7 @@ const chunk = (line) => {
   run('appendUsbConsoleText(usbConsoleSession, chunk)');
 };
 const snapshot = (nodeId, diag) => ({
-  node_id: nodeId,
+  device_id: nodeId,
   last_seen_at: new Date().toISOString(),
   reported: { payload: { node_id: nodeId, firmware_version: '0.8.39', uptime_s: 60, diag } },
 });
@@ -74,7 +74,7 @@ const snapshot = (nodeId, diag) => ({
   assert.equal(requests.length, 0);
   chunk('01 firmware_version=0.8.39 uptime_s=60\r\n');
   assert.match(status(), /EAR-001 · Firmware 0.8.39 · Uptime 60s/);
-  assert.equal(requests[0].path, '/api/v1/nodes/EAR-001');
+  assert.equal(requests[0].path, '/api/v1/devices/EAR-001');
   requests[0].resolve(snapshot('EAR-001', { ce_created: 10, ce_active: 1, sig_accepted: 1 }));
   await new Promise(setImmediate);
   chunk('I (60001) ear_obs: ce diag active=4 created=12 expired=4\n');
@@ -96,7 +96,7 @@ const snapshot = (nodeId, diag) => ({
   assert.equal(comparison().hidden, true);
   assert.deepEqual(changes(), []);
   chunk('I (60000) platform_boot: node_id=EAR-001 firmware_version=0.8.39 uptime_s=60\n');
-  assert.equal(requests[1].path, '/api/v1/nodes/EAR-001');
+  assert.equal(requests[1].path, '/api/v1/devices/EAR-001');
   requests[1].resolve(snapshot('EAR-001', { ce_created: 20 }));
   await new Promise(setImmediate);
   chunk('I (60001) ear_obs: ce diag created=23\n');

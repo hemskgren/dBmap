@@ -297,6 +297,15 @@ Regional weather (Open-Meteo) is Hub-owned and optional for ingest. Defaults use
 
 `hub_event_track.py watch` polls; it does not create Events/Tracks or group by simulator ground-truth hints. Health field meanings: [Health and availability](./health-and-availability.md).
 
+## Local Device API cutover
+
+Keep `SP_MAP_ENABLED=false` in the Local Web configuration for the
+incompatible Device API cutover. This is the Compose default. Close any
+open legacy Local Map windows before rollout, including windows opened
+by older Web builds. The legacy map expects the previous array response.
+The Local Devices tab uses the paginated Device API. No device or
+Operations data cleanup is required for this cutover.
+
 ## Wipe Hub device data (destructive)
 
 `wipe-device-data` removes device rows from the selected checkout's Hub database. It is not limited to `SIM-EAR-*`. It removes every registered node (`EAR-*`, `OUT-*`, and `SIM-EAR-*`) and the related rows.

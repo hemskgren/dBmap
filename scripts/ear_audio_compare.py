@@ -14,6 +14,7 @@ import ssl
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from datetime import datetime
@@ -21,7 +22,9 @@ from http.client import HTTPException
 from typing import Any
 
 from lib.hub_cli import (
+    HubCliError,
     add_hub_connection_arguments,
+    fetch_device_items,
     format_display_datetime,
     format_display_now,
     format_hub_http_error,
@@ -79,7 +82,7 @@ def select_ear_nodes(
     ears = [node for node in nodes if is_ear_node(node)]
     if online_only:
         ears = [node for node in ears if is_online_node(node)]
-    return sorted(ears, key=lambda item: str(item.get("node_id", "")))
+    return sorted(ears, key=lambda item: str(item.get("device_id", "")))
 
 
 def _reported_payload(node: dict[str, Any]) -> dict[str, Any]:
@@ -204,7 +207,7 @@ def ear_audio_list_rows(node: dict[str, Any]) -> list[tuple[str, ...]]:
         # Keep MicId plain so "1" lines up under "0"; nesting is empty Device/Status.
         rows.append(
             (
-                str(node.get("node_id", "")) if first else "",
+                str(node.get("device_id", "")) if first else "",
                 str(node.get("status", "offline")) if first else "",
                 _mic_id(mic),
                 _transport_status(audio, mic),
@@ -233,7 +236,7 @@ def ear_audio_watch_rows(node: dict[str, Any]) -> list[tuple[str, ...]]:
         background = _background_block(mic)
         rows.append(
             (
-                str(node.get("node_id", "")) if first else "",
+                str(node.get("device_id", "")) if first else "",
                 str(node.get("status", "offline")) if first else "",
                 _mic_id(mic),
                 _microphone_status(audio, mic),
@@ -293,7 +296,7 @@ def ear_audio_json_records(
             mics_out.append(entry)
         records.append(
             {
-                "node_id": node.get("node_id"),
+                "node_id": node.get("device_id"),
                 "status": node.get("status"),
                 "last_seen_at": node.get("last_seen_at"),
                 "audio_transport_status": audio.get("audio_transport_status"),
@@ -425,10 +428,16 @@ def parse_watch_interval(interval_seconds: float) -> float:
 
 
 def fetch_nodes(base_url: str, ca_file: str, admin_token: str) -> list[dict[str, Any]]:
-    nodes = request_json(base_url, ca_file, admin_token, "GET", "/api/v1/nodes")
-    if not isinstance(nodes, list) or not all(isinstance(node, dict) for node in nodes):
-        raise EarAudioCompareError("hub returned an invalid node list")
-    return nodes
+    def get(path):
+        return request_json(base_url, ca_file, admin_token, "GET", path)
+
+    try:
+        return [
+            get(f"/api/v1/devices/{urllib.parse.quote(device['device_id'], safe='')}")
+            for device in fetch_device_items(get, node_type="ear")
+        ]
+    except HubCliError as exc:
+        raise EarAudioCompareError(str(exc)) from exc
 
 
 def build_parser() -> argparse.ArgumentParser:

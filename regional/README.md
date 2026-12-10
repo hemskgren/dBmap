@@ -258,8 +258,9 @@ to opt a device in. An empty device selection does not send a batch.
 
 Device dry run reads both APIs. It prints proposed new, changed, and unchanged device
 counts without sending a batch. The publisher reads Local Hub identity and
-hardware state through `/api/v1/hub/status`, `/api/v1/nodes`, and the node detail
-API. It sends an allowlisted projection and compact 24-hour, 7-day, and
+hardware state through `/api/v1/hub/status`, the paginated `/api/v1/devices/` collection, and
+`/api/v1/devices/{device_id}`. The Local public `device_id` keeps the
+existing value published as `local_device_id`. It sends an allowlisted projection and compact 24-hour, 7-day, and
 30-day availability summaries when available. Local operating mode strings
 such as `OPERATIONAL` are separate from observed availability and are never
 used to infer connectivity or health.

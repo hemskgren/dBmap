@@ -54,7 +54,7 @@ def test_create_node_stores_chip_variant_and_rejects_duplicate_mac() -> None:
     assert created.status_code == 200, created.text
     node_id = created.json()["node_id"]
 
-    detail = client.get(f"/api/v1/nodes/{node_id}", headers=admin_headers)
+    detail = client.get(f"/api/v1/devices/{node_id}", headers=admin_headers)
     assert detail.status_code == 200
     assert detail.json()["chip_mac"] == "24:0A:C4:12:34:56"
     assert detail.json()["chip_variant"] == "ESP32-D0WD-V3 (revision 3)"
@@ -95,10 +95,10 @@ def test_create_node_stores_chip_variant_and_rejects_duplicate_mac() -> None:
     assert replacement.status_code == 200, replacement.text
     assert replacement.json()["node_id"] != node_id
 
-    old = client.get(f"/api/v1/nodes/{node_id}", headers=admin_headers)
+    old = client.get(f"/api/v1/devices/{node_id}", headers=admin_headers)
     assert old.json()["chip_mac"] is None
     new = client.get(
-        f"/api/v1/nodes/{replacement.json()['node_id']}", headers=admin_headers
+        f"/api/v1/devices/{replacement.json()['node_id']}", headers=admin_headers
     )
     assert new.json()["chip_mac"] == "24:0A:C4:12:34:56"
     assert new.json()["chip_variant"] == "ESP32-D0WD-V3 (revision 3)"
@@ -168,10 +168,10 @@ def test_devices_summary_includes_chip_fields() -> None:
         headers={**admin_headers, "Idempotency-Key": str(uuid4())},
     )
     assert created.status_code == 200, created.text
-    devices = client.get("/api/v1/devices", headers=admin_headers)
+    devices = client.get("/api/v1/devices/", headers=admin_headers)
     assert devices.status_code == 200
     match = next(
-        item for item in devices.json() if item["node_id"] == created.json()["node_id"]
+        item for item in devices.json()["items"] if item["device_id"] == created.json()["node_id"]
     )
     assert match["chip_mac"] == "11:22:33:44:55:66"
     assert match["chip_variant"] == "ESP32-D0WD (revision 1)"
@@ -195,7 +195,7 @@ def test_registration_lookup_checks_reported_id_and_mac_without_device_detail(mo
     assert "installation" not in result["by_reported_id"]
     assert "observation_statistics" not in result["by_reported_id"]
     assert client.get(route, headers=viewer, params={"reported_node_id": legacy_id}).status_code == 403
-    assert client.get(f"/api/v1/nodes/{legacy_id}", headers=regional).status_code == 403
+    assert client.get(f"/api/v1/devices/{legacy_id}", headers=regional).status_code == 403
     assert client.get(route, headers=regional, params={"reported_node_id": "EAR-ABSENT"}).json() == {
         "by_mac": None, "by_reported_id": None,
     }

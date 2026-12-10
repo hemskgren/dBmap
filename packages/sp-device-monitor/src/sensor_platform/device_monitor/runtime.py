@@ -1228,7 +1228,6 @@ def _window_start(label: str, *, now: datetime | None = None) -> datetime:
 
 def build_monitoring_summary(db: Session, node_id: str) -> dict[str, Any]:
     """Build device monitoring summary for node detail. Does not mutate state."""
-    node_id = node_id.upper()
     now = _utcnow()
     identity = device_identity(db, node_id)
     if identity is None:
@@ -1410,7 +1409,6 @@ def build_monitoring_summary(db: Session, node_id: str) -> dict[str, Any]:
             ),
         },
         "last_state_change": _event_view(last_change) if last_change else None,
-        "events_endpoint": f"/api/v1/nodes/{node_id}/monitoring/events",
         "sample_count": int(sample_count or 0),
         "config": {
             "online_window_seconds": settings.device_online_window_s,
@@ -1445,7 +1443,6 @@ def list_recent_events(
     db: Session, node_id: str, *, limit: int = RECENT_EVENT_LIMIT
 ) -> dict[str, Any]:
     """Newest Hub-observed monitor events plus device-reported diag events."""
-    node_id = node_id.upper()
     limit = max(1, min(int(limit), 50))
     monitor_events = [
         _event_view(event)

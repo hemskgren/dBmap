@@ -92,7 +92,7 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Build the SP Security artifacts
+      - name: Build the Sensor Platform artifacts
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/sp-artifacts" packages/sp-security
           uv build --wheel --out-dir "$RUNNER_TEMP/sp-monitor-artifacts" packages/sp-device-monitor
@@ -114,7 +114,14 @@ jobs:
           )
           uv venv --python 3.14 "$RUNNER_TEMP/sp-consumer"
           uv pip install --python "$RUNNER_TEMP/sp-consumer/bin/python" \
-            "$RUNNER_TEMP"/sp-artifacts/*.whl httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
+            "$RUNNER_TEMP"/sp-artifacts/*.whl "$RUNNER_TEMP"/sp-monitor-artifacts/*.whl \
+            httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
+          mkdir -p "$RUNNER_TEMP/sp-monitor-consumer"
+          cp packages/sp-device-monitor/tests/*.py "$RUNNER_TEMP/sp-monitor-consumer/"
+          (
+            cd "$RUNNER_TEMP/sp-monitor-consumer"
+            "$RUNNER_TEMP/sp-consumer/bin/python" -m pytest -q
+          )
           cp tests/sp_security/*.py "$RUNNER_TEMP/sp-consumer/"
           # The copied suite cannot see the source tree. Check the fingerprint
           # and Web stamp from the checkout before running the installed wheel.
@@ -150,6 +157,9 @@ jobs:
             (
               cd "$profile"
               "$profile_env/venv/bin/python" -c 'import pytest, uvloop; uvloop.install(); raise SystemExit(pytest.main(["-q", "tests/test_sp_security.py"]))'
+              if [ "$profile" = hub ]; then
+                "$profile_env/venv/bin/python" -c 'import pytest, uvloop; uvloop.install(); raise SystemExit(pytest.main(["-q", "tests/test_device_monitor.py::test_node_detail_includes_monitoring_and_events_endpoint"]))'
+              fi
             )
           done
 

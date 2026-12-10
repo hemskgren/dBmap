@@ -7,11 +7,15 @@ WORKDIR /app
 COPY pyproject.toml /app/pyproject.toml
 COPY app /app/app
 COPY --from=sp_packages sp-security /build/sp-security
+COPY --from=sp_packages sp-device-management /build/sp-device-management
 RUN if ! ls /build/sp-security/wheels/*.whl >/dev/null 2>&1; then \
       pip wheel --no-deps --wheel-dir /build/sp-security/wheels /build/sp-security; \
     fi \
-    && pip install --no-cache-dir . /build/sp-security/wheels/*.whl \
-    && rm -r /build/sp-security
+    && if ! ls /build/sp-device-management/wheels/*.whl >/dev/null 2>&1; then \
+      pip wheel --no-deps --wheel-dir /build/sp-device-management/wheels /build/sp-device-management; \
+    fi \
+    && pip install --no-cache-dir . /build/sp-security/wheels/*.whl /build/sp-device-management/wheels/*.whl \
+    && rm -r /build/sp-security /build/sp-device-management
 
 EXPOSE 8443
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8443"]

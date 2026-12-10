@@ -124,7 +124,7 @@ def test_regional_lifecycle_and_installation_follow_the_owning_hub(client, monke
     assert "Administratively disabled" not in body["lifecycle_state"]
     assert calls == [(
         "hub-test",
-        "/api/v1/nodes/EAR-100/lifecycle",
+        "/api/v1/devices/EAR-100/lifecycle",
         {"lifecycle_state": "deactivated"},
         {"X-Dbmap-Actor": member["user_id"]},
     )]
@@ -140,7 +140,17 @@ def test_regional_lifecycle_and_installation_follow_the_owning_hub(client, monke
     assert installed.status_code == 200, installed.text
     assert installed.json()["installation"]["latitude"] == 59.4
     assert calls[-1][0] == "hub-test"
-    assert calls[-1][1] == "/api/v1/nodes/EAR-100/installation"
+    assert calls[-1][1] == "/api/v1/devices/EAR-100/installation"
+
+    sent = len(calls)
+    for extra in ({"unexpected": True}, {"height_m": "inf"}, {"height_accuracy_m": "-inf"}):
+        rejected = client.put(
+            f"/api/v1/devices/{first}/installation",
+            headers=_auth(member_token),
+            json={"latitude": 59.4, "longitude": 18.1, **extra},
+        )
+        assert rejected.status_code == 422
+    assert len(calls) == sent
 
 
 def test_regional_lifecycle_does_not_confirm_a_failed_local_call(client, monkeypatch):

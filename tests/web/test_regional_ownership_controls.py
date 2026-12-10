@@ -40,7 +40,7 @@ def test_local_web_keeps_regional_ownership_history_read_only():
         return ownership;
       }
       async function main() {
-        const device = {node_id: 'EAR-006', management_source: 'regional', owner_display_name: 'member-1g'};
+        const device = {device_id: 'EAR-006', management_source: 'regional', owner_display_name: 'member-1g'};
         const regional = render(device, 'admin');
         await new Promise(setImmediate);
         assert.equal(regional.children.some(({tag}) => tag === 'form'), false);

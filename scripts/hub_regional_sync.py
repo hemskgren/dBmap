@@ -20,6 +20,7 @@ from hub_summary import HubApiError, api_get
 from lib.hub_cli import (
     HubCliError,
     add_hub_connection_arguments,
+    fetch_device_items,
     load_project_env,
     validate_hub_connection,
 )
@@ -220,7 +221,7 @@ def sync_owners(client, local, hub_path, regional_hub_id, dry_run, *, clean=Fals
 
 
 def project_device(node):
-    local_id = node["node_id"]
+    local_id = node["device_id"]
     if not isinstance(local_id, str) or not 1 <= len(local_id) <= 64:
         raise HubApiError("Local API returned a device ID outside the Regional sync contract")
     if node["node_type"] not in ("ear", "output"):
@@ -389,14 +390,14 @@ def main():
         path = f"{hub_path}/sync"
         baseline = read_source_state(client, path, regional_hub_id)
         # Read details after the revision baseline to preserve revision ordering.
-        nodes = api_get(local_url, args.ca, local_token, "/api/v1/nodes")
-        ids = [item["node_id"] for item in nodes if item.get("management_source") == "regional"]
+        nodes = fetch_device_items(lambda path: api_get(local_url, args.ca, local_token, path))
+        ids = [item["device_id"] for item in nodes if item.get("management_source") == "regional"]
         if len(set(ids)) != len(ids):
             raise HubApiError("Local API returned duplicate device identities")
         projections = []
         for node_id in ids:
-            detail = api_get(local_url, args.ca, local_token, f"/api/v1/nodes/{quote(node_id, safe='')}")
-            if detail["node_id"] != node_id:
+            detail = api_get(local_url, args.ca, local_token, f"/api/v1/devices/{quote(node_id, safe='')}")
+            if detail["device_id"] != node_id:
                 raise HubApiError("Local API returned a different device than requested")
             if detail.get("management_source") != "regional":
                 continue

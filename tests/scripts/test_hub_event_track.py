@@ -29,7 +29,7 @@ def test_fetch_nodes_uses_admin_bearer_token(monkeypatch) -> None:
             return None
 
         def read(self):
-            return b"[]"
+            return b'{"items":[],"pagination":{"page":1,"page_size":500,"order":"oldest","total_count":0,"total_pages":0,"snapshot_id":null}}'
 
     def fake_urlopen(request, context, timeout):
         requests.append(request)

@@ -7,7 +7,7 @@ name = "sp-device-monitor"
 version = "0.1.0"
 description = "Sensor Platform device connectivity and availability monitoring"
 requires-python = ">=3.11"
-dependencies = ["sqlalchemy>=2.0,<3"]
+dependencies = ["fastapi>=0.115,<1", "pydantic>=2,<3", "sqlalchemy>=2.0,<3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

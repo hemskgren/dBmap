@@ -11,7 +11,7 @@ import hub_regional_sync as sync
 
 def test_projection_only_publishes_allowlisted_local_data():
     node = {
-        "node_id": "EAR-123456",
+        "device_id": "EAR-123456",
         "node_type": "ear",
         "status": "offline",
         "lifecycle_state": "active",
@@ -35,7 +35,7 @@ def test_projection_only_publishes_allowlisted_local_data():
         },
     }
     projection = sync.project_device(node)
-    assert projection["display_name"] == node["node_id"]
+    assert projection["display_name"] == node["device_id"]
     assert projection["last_seen_at"] == "2026-11-28T10:00:00+00:00"
     assert projection["firmware_version"] == "1.2.3"
     assert projection["installation"] == {"latitude": 59.3, "longitude": 18.0}
@@ -174,12 +174,16 @@ def test_devices_dry_run_selects_only_opted_in_nodes(monkeypatch, capsys, tmp_pa
         queried.append(path)
         return {
             "/api/v1/hub/status": {"hub_id": "local-01", "regional_hub_id": "regional-test"},
-            "/api/v1/nodes": [
-                {"node_id": "EAR-LOCAL", "management_source": "local"},
-                {"node_id": "EAR-OPTED-IN", "management_source": "regional"},
-            ],
-            "/api/v1/nodes/EAR-OPTED-IN": {
-                "node_id": "EAR-OPTED-IN", "node_type": "ear", "status": "offline",
+            "/api/v1/devices/?page=1&page_size=500&order=oldest": {
+                "pagination": {"page": 1, "page_size": 500, "order": "oldest",
+                               "total_pages": 1, "total_count": 2, "snapshot_id": 2},
+                "items": [
+                    {"device_id": "EAR-LOCAL", "management_source": "local"},
+                    {"device_id": "EAR-OPTED-IN", "management_source": "regional"},
+                ],
+            },
+            "/api/v1/devices/EAR-OPTED-IN": {
+                "device_id": "EAR-OPTED-IN", "node_type": "ear", "status": "offline",
                 "lifecycle_state": "active", "provisioning_state": "provisioned",
                 "management_source": "regional", "regional_hub_id": "regional-test",
             },
@@ -200,8 +204,8 @@ def test_devices_dry_run_selects_only_opted_in_nodes(monkeypatch, capsys, tmp_pa
     monkeypatch.setattr(sync, "api_get", local_get)
     monkeypatch.setattr(sync, "RegionalClient", Regional)
     assert sync.main() == 0
-    assert queried[-1] == "/api/v1/nodes/EAR-OPTED-IN"
-    assert "/api/v1/nodes/EAR-LOCAL" not in queried
+    assert queried[-1] == "/api/v1/devices/EAR-OPTED-IN"
+    assert "/api/v1/devices/EAR-LOCAL" not in queried
     assert "1 Regional-managed devices of 2 Local devices" in capsys.readouterr().out
 
 

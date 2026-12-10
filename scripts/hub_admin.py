@@ -11,6 +11,7 @@ from typing import Any
 
 from lib.hub_cli import (
     add_hub_connection_arguments,
+    fetch_device_items,
     format_hub_http_error,
     load_project_env,
     print_help_without_arguments,
@@ -65,7 +66,7 @@ def get_node(
         ca_file,
         admin_token,
         "GET",
-        f"/api/v1/nodes/{urllib.parse.quote(node_id, safe='')}",
+        f"/api/v1/devices/{urllib.parse.quote(node_id, safe='')}",
     )
     if not isinstance(result, dict):
         raise HubAdminError("hub returned an invalid node")
@@ -98,7 +99,7 @@ def _display_value(value: object) -> str:
 
 
 def _sorted_devices(devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return sorted(devices, key=lambda item: str(item.get("node_id", "")))
+    return sorted(devices, key=lambda item: str(item.get("device_id", "")))
 
 
 def format_device_list(devices: list[dict[str, Any]]) -> str:
@@ -116,7 +117,7 @@ def format_device_list(devices: list[dict[str, Any]]) -> str:
     for device in _sorted_devices(devices):
         rows.append(
             (
-                str(device.get("node_id", "")),
+                str(device.get("device_id", "")),
                 str(device.get("node_type", "")).upper(),
                 str(device.get("status", "offline")),
                 str(device.get("provisioning_state", "")),
@@ -148,7 +149,7 @@ def format_device_list_detail(
     """Summary table plus per-device reported state and Hub installation."""
     lines = [format_device_list(devices), ""]
     for device in _sorted_devices(devices):
-        node_id = str(device.get("node_id", ""))
+        node_id = str(device.get("device_id", ""))
         node = nodes_by_id.get(node_id) or {}
         reported = node.get("reported")
         if not isinstance(reported, dict):
@@ -263,7 +264,7 @@ def set_installation(args: argparse.Namespace, base_url: str, admin_token: str) 
         args.ca,
         admin_token,
         "PUT",
-        f"/api/v1/nodes/{node_id}/installation",
+        f"/api/v1/devices/{node_id}/installation",
         body,
     )
 
@@ -342,17 +343,13 @@ def main() -> int:
     base_url, admin_token = validate_hub_connection(args, parser)
     try:
         if args.command == "list":
-            devices = request_json(
-                base_url, args.ca, admin_token, "GET", "/api/v1/devices"
+            devices = fetch_device_items(
+                lambda path: request_json(base_url, args.ca, admin_token, "GET", path)
             )
-            if not isinstance(devices, list) or not all(
-                isinstance(device, dict) and "node_id" in device for device in devices
-            ):
-                raise HubAdminError("hub returned an invalid device list")
             if args.detail:
                 nodes_by_id: dict[str, dict[str, Any]] = {}
                 for device in _sorted_devices(devices):
-                    node_id = str(device.get("node_id", ""))
+                    node_id = str(device.get("device_id", ""))
                     nodes_by_id[node_id] = get_node(
                         base_url, args.ca, admin_token, node_id
                     )
@@ -373,7 +370,7 @@ def main() -> int:
                 args.ca,
                 admin_token,
                 "PUT",
-                f"/api/v1/nodes/{node_id}/lifecycle",
+                f"/api/v1/devices/{node_id}/lifecycle",
                 {"lifecycle_state": args.lifecycle_state},
             )
     except (KeyError, OSError, ValueError, HubAdminError) as exc:

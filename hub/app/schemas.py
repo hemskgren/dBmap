@@ -1067,10 +1067,9 @@ class ObservationCountView(BaseModel):
     )
 
 
-class NodeView(BaseModel):
+class DeviceDetailFields(BaseModel):
     management_source: Literal["local", "regional"] = "local"
     regional_hub_id: str | None = None
-    node_id: str
     node_type: str
     hardware_revision: str
     chip_mac: str | None = None
@@ -1094,10 +1093,20 @@ class NodeView(BaseModel):
     monitoring: dict[str, Any] | None = None
 
 
+class NodeView(DeviceDetailFields):
+    node_id: str
+
+
+class DeviceDetailView(DeviceDetailFields):
+    device_id: str
+    hub_id: str
+
+
 class DeviceSummaryView(BaseModel):
     management_source: Literal["local", "regional"] = "local"
     regional_hub_id: str | None = None
-    node_id: str
+    device_id: str
+    hub_id: str
     node_type: str
     hardware_revision: str
     chip_mac: str | None = None
@@ -1105,11 +1114,18 @@ class DeviceSummaryView(BaseModel):
     provisioning_state: str
     lifecycle_state: Literal["active", "deactivated"]
     status: Literal["online", "offline"]
+    availability: str
+    created_at: str | None = None
     last_seen_at: str | None
     installation: InstallationMetadataBody | None = None
     owner_type: Literal["user", "group"] | None = None
     owner_id: str | None = None
     owner_display_name: str | None = None
+
+
+class DeviceListEnvelope(BaseModel):
+    pagination: PaginationMeta
+    items: list[DeviceSummaryView]
 
 
 class CreateUserBody(BaseModel):

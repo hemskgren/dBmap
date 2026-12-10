@@ -272,7 +272,11 @@ Online means `last_seen_at` is within `DBMAP_DEVICE_ONLINE_WINDOW_S` (default **
 
 ### D0 — Hub-observed availability
 
-Device Monitor is the Sensor Platform module `sensor_platform.device_monitor` (`packages/sp-device-monitor`). The Local Hub loads it in the existing Hub process and database. It runs every 30 seconds by default on its own background thread. Its schedule and persistent checkpoint are independent of Operations. Device checks sample connectivity from reported state; they do not run infrastructure probes, depend on Operations, or update Operations continuity. Administrative enable and disable are coordinated by `sensor_platform.device_management`. Product health interpretation stays in the Hub.
+Device Monitor is the Sensor Platform module `sensor_platform.device_monitor` (`packages/sp-device-monitor`). The Local Hub loads it in the existing Hub process and database. It runs every 30 seconds by default on its own background thread. Its schedule and persistent checkpoint are independent of Operations. Device checks sample connectivity from reported state; they do not run infrastructure probes, depend on Operations, or update Operations continuity. Administrative enable and disable are coordinated by `sensor_platform.device_management`. The package owns the read-only Device Monitoring API, response contracts, and
+event links. The Local Hub mounts the routes under its existing device prefix
+and supplies authorization, identity normalization, sessions, and diagnostic
+inputs. The Hub still interprets device telemetry and owns acoustic Observation
+statistics.
 
 Each Device Monitor check:
 
@@ -425,7 +429,8 @@ A later phase may correlate device-reported MQTT disconnect/reconnect diag event
 
 ### Device API
 
-- `GET /api/v1/nodes/{node_id}` includes `monitoring` (detail only).
+- `GET /api/v1/devices/{device_id}` includes `monitoring` (detail only).
+- `GET /api/v1/nodes/{node_id}/monitoring` returns the same SP monitoring summary exposed in Local device detail, including connectivity, availability windows, and `events_endpoint`.
 - `GET /api/v1/nodes/{node_id}/monitoring/events?limit=30` returns merged Hub-observed and device-reported events (newest first). The default and the UI both use 30. The maximum is 50.
 
 ### Device configuration
@@ -480,7 +485,7 @@ for field and publish outcome semantics.
 
 ## Device observation statistics
 
-The Local Hub device detail endpoint (`GET /api/v1/nodes/{node_id}`) exposes
+The Local Hub device detail endpoint (`GET /api/v1/devices/{device_id}`) exposes
 `created_at`, `first_installation_completed_at`, and
 `installation_updated_at`. Creation uses the registered node's timestamp.
 The first installation timestamp is populated for new installations. For

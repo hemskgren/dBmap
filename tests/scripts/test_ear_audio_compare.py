@@ -20,14 +20,14 @@ def test_format_ear_audio_list_filters_to_ear_and_shows_mic_levels() -> None:
     text = ear_audio_compare.format_ear_audio_list(
         [
             {
-                "node_id": "OUT-001",
+                "device_id": "OUT-001",
                 "node_type": "output",
                 "status": "online",
                 "last_seen_at": "2026-10-29T12:00:00+00:00",
                 "reported": {"payload": {}},
             },
             {
-                "node_id": "EAR-002",
+                "device_id": "EAR-002",
                 "node_type": "ear",
                 "status": "online",
                 "last_seen_at": "2026-10-29T12:01:00+00:00",
@@ -58,7 +58,7 @@ def test_format_ear_audio_list_filters_to_ear_and_shows_mic_levels() -> None:
                 },
             },
             {
-                "node_id": "EAR-001",
+                "device_id": "EAR-001",
                 "node_type": "EAR",
                 "status": "offline",
                 "last_seen_at": None,
@@ -103,7 +103,7 @@ def test_format_ear_audio_list_filters_to_ear_and_shows_mic_levels() -> None:
 def test_format_ear_audio_list_empty() -> None:
     assert (
         ear_audio_compare.format_ear_audio_list(
-            [{"node_id": "OUT-1", "node_type": "output"}]
+            [{"device_id": "OUT-1", "node_type": "output"}]
         )
         == "No Ear nodes registered."
     )
@@ -129,7 +129,7 @@ def test_format_ear_audio_watch_includes_window_and_background_rms() -> None:
     text = ear_audio_compare.format_ear_audio_watch(
         [
             {
-                "node_id": "EAR-002",
+                "device_id": "EAR-002",
                 "node_type": "ear",
                 "status": "online",
                 "last_seen_at": "2026-11-10T08:00:00+00:00",
@@ -162,7 +162,7 @@ def test_format_ear_audio_watch_includes_window_and_background_rms() -> None:
                 },
             },
             {
-                "node_id": "EAR-001",
+                "device_id": "EAR-001",
                 "node_type": "EAR",
                 "status": "online",
                 "last_seen_at": "2026-11-10T08:00:01+00:00",
@@ -187,7 +187,7 @@ def test_format_ear_audio_watch_includes_window_and_background_rms() -> None:
                 },
             },
             {
-                "node_id": "OUT-001",
+                "device_id": "OUT-001",
                 "node_type": "output",
                 "status": "online",
                 "reported": {"payload": {}},
@@ -245,7 +245,7 @@ def test_format_ear_audio_watch_includes_window_and_background_rms() -> None:
 def test_format_ear_audio_watch_empty() -> None:
     assert (
         ear_audio_compare.format_ear_audio_watch(
-            [{"node_id": "OUT-1", "node_type": "output"}]
+            [{"device_id": "OUT-1", "node_type": "output"}]
         )
         == "No Ear nodes registered."
     )
@@ -254,7 +254,7 @@ def test_format_ear_audio_watch_empty() -> None:
 def test_format_ear_audio_watch_online_only() -> None:
     nodes = [
         {
-            "node_id": "EAR-001",
+            "device_id": "EAR-001",
             "node_type": "ear",
             "status": "online",
             "last_seen_at": "2026-11-10T08:00:01+00:00",
@@ -278,7 +278,7 @@ def test_format_ear_audio_watch_online_only() -> None:
             },
         },
         {
-            "node_id": "EAR-004",
+            "device_id": "EAR-004",
             "node_type": "ear",
             "status": "offline",
             "last_seen_at": "2026-10-31T08:30:23+00:00",
@@ -317,7 +317,7 @@ def test_list_indents_secondary_mic() -> None:
     text = ear_audio_compare.format_ear_audio_list(
         [
             {
-                "node_id": "EAR-001",
+                "device_id": "EAR-001",
                 "node_type": "ear",
                 "status": "online",
                 "last_seen_at": "2026-11-10T08:00:01+00:00",
@@ -379,7 +379,7 @@ def test_watch_indents_secondary_mic() -> None:
     text = ear_audio_compare.format_ear_audio_watch(
         [
             {
-                "node_id": "EAR-001",
+                "device_id": "EAR-001",
                 "node_type": "ear",
                 "status": "online",
                 "last_seen_at": "2026-11-10T08:00:01+00:00",
@@ -435,7 +435,7 @@ def test_list_json_includes_all_mics() -> None:
     payload = ear_audio_compare.format_ear_audio_list_json(
         [
             {
-                "node_id": "EAR-001",
+                "device_id": "EAR-001",
                 "node_type": "ear",
                 "status": "online",
                 "last_seen_at": "2026-11-10T08:00:01+00:00",
@@ -478,7 +478,7 @@ def test_list_json_includes_all_mics() -> None:
                 },
             },
             {
-                "node_id": "OUT-001",
+                "device_id": "OUT-001",
                 "node_type": "output",
                 "status": "online",
                 "reported": {"payload": {}},
@@ -515,7 +515,7 @@ def test_list_json_keeps_raw_last_seen_timestamp() -> None:
     payload = ear_audio_compare.format_ear_audio_list_json(
         [
             {
-                "node_id": "EAR-001",
+                "device_id": "EAR-001",
                 "node_type": "ear",
                 "status": "online",
                 "last_seen_at": "2026-11-10T08:00:01.456789+00:00",

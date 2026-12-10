@@ -30,7 +30,7 @@ Message fields are in the [protocol reference](./protocol.md). Authorization act
 
 ## Laptop opens one device
 
-An administrator opens the UI, then one device. The viewer path is the same shape with `GET /api/v1/devices` and the `devices.list_summary` action, plus `GET /api/v1/nodes/{node_id}` for detailed status. Viewers still cannot list or change nodes.
+An administrator opens the UI, then one device. The viewer path is the same shape with `GET /api/v1/devices/` and the `devices.list_summary` action, plus `GET /api/v1/devices/{device_id}` for detailed status. Viewers can read device inventory and detail. Device mutations require separate authorization.
 
 ```mermaid
 flowchart LR
@@ -43,7 +43,7 @@ flowchart LR
 
   browser -->|"GET / and assets"| nginx
   nginx -->|"HTTPS"| web
-  browser -->|"GET /api/v1/nodes/id<br/>Bearer token"| nginx
+  browser -->|"GET /api/v1/devices/id<br/>Bearer token"| nginx
   nginx -->|"HTTPS, SNI hub"| hub
   hub -->|"POST authz/allow<br/>action nodes.read_detail"| opa
   hub -->|"SQL in process"| db
@@ -53,7 +53,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 1 | Browser | `nginx:8443` | `GET /` and static assets. |
 | 2 | `nginx` | `web:443` | The same page request. The UI holds the bearer token in memory and calls the API itself. |
-| 3 | Browser | `nginx:8443` | `GET /api/v1/nodes/{node_id}` with `Authorization: Bearer`. |
+| 3 | Browser | `nginx:8443` | `GET /api/v1/devices/{device_id}` with `Authorization: Bearer`. |
 | 4 | `nginx` | `hub:8443` | The same API request. |
 | 5 | `hub` | local token check | Compares the bearer token with the admin or viewer secret. This step does not call OPA. |
 | 6 | `hub` | `opa:8181` | `POST /v1/data/dbmap/authz/allow`. Missing or non-boolean decisions fail the request with HTTP 503. |

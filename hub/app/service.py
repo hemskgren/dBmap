@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from sensor_platform.device_monitor.api import DeviceMonitoringAPI
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -15,13 +16,18 @@ from app.device_route import resolve_external_device_route
 from app.pagination import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
+    SQLITE_ROWID,
     ListOrder,
     PageResult,
     compute_total_pages,
+    count_rows,
+    max_sqlite_rowid,
     page_offset,
     resolve_snapshot_id,
     validate_page_params,
 )
+
+monitoring_api = DeviceMonitoringAPI(prefix="/api/v1/nodes")
 
 log = logging.getLogger("hub-bootstrap.service")
 from sensor_platform.device_management import (
@@ -49,6 +55,7 @@ from app.models import (
     DeviceObservationBucket,
     DeviceObservationStats,
     DeviceOwnership,
+    Group,
     InstallationMetadata,
     Node,
     NodeCredential,
@@ -56,6 +63,7 @@ from app.models import (
     RegistrationRequest,
     ReportedState,
     RetiredNodeIdentity,
+    User,
 )
 from app.mqtt_security import (
     MqttSecurityError,
@@ -535,7 +543,78 @@ def device_desired_firmware(db: Session, node: Node) -> DeviceDesiredFirmware:
 
 def list_nodes(db: Session) -> list[NodeView]:
     nodes = db.scalars(select(Node).order_by(Node.node_id)).all()
-    return [node_view(db, n) for n in nodes]
+    return [node_view(db, node) for node in nodes]
+
+
+def list_devices_page(
+    db: Session,
+    *,
+    page: int,
+    page_size: int,
+    order: ListOrder,
+    snapshot_id: int | None,
+    search: str | None,
+    node_type: str | None,
+    status: str | None,
+    lifecycle_state: str | None,
+    hub_id: str | None,
+    owner_id: str | None,
+) -> PageResult[NodeView]:
+    now = datetime.now(UTC)
+    filters = []
+    current_owners = select(DeviceOwnership.node_id).where(
+        DeviceOwnership.valid_to.is_(None),
+        DeviceOwnership.superseded_by_regional_assignment_id.is_(None),
+    )
+    if hub_id is not None and hub_id != settings.hub_id:
+        filters.append(Node.node_id.in_([]))
+    if owner_id is not None:
+        filters.append(Node.node_id.in_(current_owners.where(or_(
+            DeviceOwnership.owner_user_id == owner_id, DeviceOwnership.owner_group_id == owner_id,
+        ))))
+    if search and (term := search.strip()):
+        escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        owner_matches = current_owners.where(or_(
+            DeviceOwnership.owner_user_id.in_(
+                select(User.user_id).where(User.display_name.ilike(pattern, escape="\\"))
+            ),
+            DeviceOwnership.owner_group_id.in_(
+                select(Group.group_id).where(Group.name.ilike(pattern, escape="\\"))
+            ),
+        ))
+        if term.casefold() not in settings.hub_id.casefold():
+            filters.append(or_(
+                Node.node_id.ilike(pattern, escape="\\"),
+                Node.node_id.in_(owner_matches),
+            ))
+    for column, value in ((Node.node_type, node_type), (Node.lifecycle_state, lifecycle_state)):
+        if value is not None:
+            filters.append(column == value)
+    if status is not None:
+        online = Node.node_id.in_(select(ReportedState.node_id).where(
+            ReportedState.last_seen_at >= now - device_monitor.online_window(),
+        ))
+        filters.append({"online": online, "offline": ~online,
+                        "unknown": Node.node_id.in_([])}[status])
+    snapshot = resolve_snapshot_id(snapshot_id, max_sqlite_rowid(db, Node, filters))
+    if snapshot is not None:
+        filters.append(SQLITE_ROWID <= snapshot)
+    total = count_rows(db, Node, filters)
+    ordering = (Node.created_at, Node.node_id)
+    if order == "newest":
+        ordering = tuple(column.desc() for column in ordering)
+    nodes = db.scalars(select(Node).where(*filters).order_by(*ordering)
+                       .offset(page_offset(page, page_size)).limit(page_size)).all()
+    return PageResult(
+        items=[node_view(db, node, now=now) for node in nodes],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=compute_total_pages(total, page_size),
+        order=order,
+        snapshot_id=snapshot,
+    )
 
 
 def get_node(db: Session, node_id: str) -> NodeView:
@@ -1058,7 +1137,9 @@ def apply_reported(
     db.commit()
 
 
-def node_view(db: Session, node: Node, *, include_monitoring: bool = False) -> NodeView:
+def node_view(
+    db: Session, node: Node, *, include_monitoring: bool = False, now: datetime | None = None,
+) -> NodeView:
     desired = db.get(DesiredState, node.node_id)
     reported = db.get(ReportedState, node.node_id)
     installation = db.get(InstallationMetadata, node.node_id)
@@ -1109,11 +1190,11 @@ def node_view(db: Session, node: Node, *, include_monitoring: bool = False) -> N
     last_seen_at = reported.last_seen_at if reported else None
     if last_seen_at is not None and last_seen_at.tzinfo is None:
         last_seen_at = last_seen_at.replace(tzinfo=UTC)
-    online = device_monitor.is_online(last_seen_at)
+    online = device_monitor.is_online(last_seen_at, now=now)
     monitoring = None
     if include_monitoring:
         try:
-            monitoring = device_monitor.build_monitoring_summary(db, node.node_id)
+            monitoring = monitoring_api.summary(db, node.node_id).model_dump()
         except Exception:  # noqa: BLE001 - detail must still return without monitoring
             monitoring = {
                 "enabled": settings.device_monitor_enabled,

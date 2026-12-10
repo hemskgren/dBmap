@@ -303,7 +303,7 @@ def test_apply_reported_ingests_diag_and_node_detail() -> None:
         db.close()
 
     detail = client.get(
-        f"/api/v1/nodes/{node_id}",
+        f"/api/v1/devices/{node_id}",
         headers={"Authorization": f"Bearer {settings.viewer_token}"},
     )
     assert detail.status_code == 200

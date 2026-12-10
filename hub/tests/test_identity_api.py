@@ -266,7 +266,7 @@ def test_admin_can_assign_reassign_and_clear_device_ownership_without_changing_d
     assert len(unassigned.json()["assignments"]) == 2
     assert unassigned.json()["assignments"][1]["valid_to"] is not None
     assert (
-        client.get(f"/api/v1/nodes/{node_id}", headers=admin_headers).json()["node_id"]
+        client.get(f"/api/v1/devices/{node_id}", headers=admin_headers).json()["device_id"]
         == node_id
     )
 
@@ -283,8 +283,8 @@ def test_admin_can_assign_reassign_and_clear_device_ownership_without_changing_d
     )
     assert assigned_group.status_code == 200, assigned_group.text
     assert assigned_group.json()["current_owner_type"] == "group"
-    device = client.get("/api/v1/devices", headers=viewer_headers)
-    summary = next(item for item in device.json() if item["node_id"] == node_id)
+    device = client.get("/api/v1/devices/", headers=viewer_headers)
+    summary = next(item for item in device.json()["items"] if item["device_id"] == node_id)
     assert summary["owner_type"] == "group"
     assert summary["owner_id"] == group.json()["group_id"]
     assert summary["owner_display_name"] == "Device group"
@@ -323,7 +323,7 @@ def test_device_ownership_requires_existing_active_user() -> None:
 def test_node_creation_assigns_owner_atomically_and_is_idempotent() -> None:
     client = TestClient(create_app())
     admin_headers = {"Authorization": "Bearer test-admin"}
-    before = client.get("/api/v1/nodes", headers=admin_headers)
+    before = client.get("/api/v1/devices/", headers=admin_headers)
     assert before.status_code == 200
     user = client.post(
         "/api/v1/users",
@@ -342,7 +342,7 @@ def test_node_creation_assigns_owner_atomically_and_is_idempotent() -> None:
     created = client.post("/api/v1/nodes", json=payload, headers=headers)
     assert created.status_code == 200, created.text
     node_id = created.json()["node_id"]
-    detail = client.get(f"/api/v1/nodes/{node_id}", headers=admin_headers)
+    detail = client.get(f"/api/v1/devices/{node_id}", headers=admin_headers)
     assert detail.status_code == 200
     assert detail.json()["owner_type"] == "user"
     assert detail.json()["owner_id"] == user["user_id"]
@@ -351,8 +351,8 @@ def test_node_creation_assigns_owner_atomically_and_is_idempotent() -> None:
     assert retry.status_code == 409
     assert node_id in retry.json()["detail"]
     assert "bootstrap_token" not in retry.json()
-    after_retry = client.get("/api/v1/nodes", headers=admin_headers)
-    assert len(after_retry.json()) == len(before.json()) + 1
+    after_retry = client.get("/api/v1/devices/", headers=admin_headers)
+    assert after_retry.json()["pagination"]["total_count"] == before.json()["pagination"]["total_count"] + 1
 
     invalid_owner = client.post(
         "/api/v1/nodes",
@@ -363,8 +363,8 @@ def test_node_creation_assigns_owner_atomically_and_is_idempotent() -> None:
         headers={**admin_headers, "Idempotency-Key": str(uuid4())},
     )
     assert invalid_owner.status_code == 404
-    after_invalid = client.get("/api/v1/nodes", headers=admin_headers)
-    assert len(after_invalid.json()) == len(after_retry.json())
+    after_invalid = client.get("/api/v1/devices/", headers=admin_headers)
+    assert after_invalid.json()["pagination"]["total_count"] == after_retry.json()["pagination"]["total_count"]
 
     disabled_user = client.post(
         "/api/v1/users",
@@ -382,8 +382,8 @@ def test_node_creation_assigns_owner_atomically_and_is_idempotent() -> None:
         headers={**admin_headers, "Idempotency-Key": str(uuid4())},
     )
     assert inactive_owner.status_code == 409
-    after_inactive = client.get("/api/v1/nodes", headers=admin_headers)
-    assert len(after_inactive.json()) == len(after_retry.json())
+    after_inactive = client.get("/api/v1/devices/", headers=admin_headers)
+    assert after_inactive.json()["pagination"]["total_count"] == after_retry.json()["pagination"]["total_count"]
 
     viewer_create = client.post(
         "/api/v1/nodes",
@@ -417,7 +417,7 @@ def test_node_policy_input_uses_database_owner_not_client_input(monkeypatch) -> 
 
     inputs = []
     monkeypatch.setattr(policy, "evaluate", lambda data: inputs.append(data) or True)
-    response = client.get(f"/api/v1/nodes/{node_id}", headers=admin_headers)
+    response = client.get(f"/api/v1/devices/{node_id}", headers=admin_headers)
 
     assert response.status_code == 200
     assert inputs[-1]["resource"]["owner_id"] == user["user_id"]
@@ -530,7 +530,7 @@ def test_device_management_source_is_admin_only_and_preserves_owner(monkeypatch)
     admin = {"Authorization": f"Bearer {settings.admin_token}"}
     viewer = {"Authorization": f"Bearer {settings.viewer_token}"}
     path = f"/api/v1/nodes/{node_id}"
-    original = client.get(path, headers=admin).json()
+    original = client.get(f"/api/v1/devices/{node_id}", headers=admin).json()
     assert original["management_source"] == "local"
     assert original["owner_id"] is not None
     body = {"management_source": "regional"}
@@ -538,7 +538,8 @@ def test_device_management_source_is_admin_only_and_preserves_owner(monkeypatch)
     updated = client.put(f"{path}/management-source", json=body, headers=admin).json()
     assert updated["management_source"] == "regional"
     assert updated["regional_hub_id"] == "test-regional"
-    for field in ("node_id", "owner_id", "owner_type", "lifecycle_state"):
+    assert updated["node_id"] == original["device_id"]
+    for field in ("owner_id", "owner_type", "lifecycle_state"):
         assert updated[field] == original[field]
 
 
@@ -565,7 +566,7 @@ def test_regional_service_is_opt_in_and_cannot_use_admin_endpoints(monkeypatch):
         "external_device_route": None,
     }
     assert client.get(path, headers={"Authorization": "Bearer invalid"}).status_code == 401
-    for endpoint in ("/api/v1/session", "/api/v1/users", "/api/v1/nodes", "/api/v1/hub/status"):
+    for endpoint in ("/api/v1/session", "/api/v1/users", "/api/v1/devices/", "/api/v1/hub/status"):
         assert client.get(endpoint, headers=headers).status_code == 403
     assert client.post("/api/v1/users", headers=headers, json={"display_name": "Denied"}).status_code == 403
 
@@ -625,7 +626,7 @@ def test_owner_cleanup_preserves_local_dependencies_and_inventory(monkeypatch):
     assert client.get(f"/api/v1/users/{ids['Remove user']}", headers=headers).status_code == 404
     for key in ("Local", "Other", "Current", "Historic", "Inventoried"):
         assert client.get(f"/api/v1/users/{ids[key]}", headers=headers).status_code == 200
-    assert client.get("/api/v1/nodes/EAR-CLEANUP", headers=headers).json()["owner_id"] == ids["Current"]
+    assert client.get("/api/v1/devices/EAR-CLEANUP", headers=headers).json()["owner_id"] == ids["Current"]
 
 
 def test_regional_registration_uses_local_allocator_and_recovers_pending_token(monkeypatch):
@@ -661,13 +662,13 @@ def test_regional_registration_uses_local_allocator_and_recovers_pending_token(m
     assert chip["node_id"] == node_id and chip["owner_id"] == group_id
     assert chip["management_source"] == "regional"
     assert "bootstrap_token" not in chip and "reported" not in chip
-    assert client.get(f"/api/v1/nodes/{node_id}", headers=service_headers).status_code == 403
+    assert client.get(f"/api/v1/devices/{node_id}", headers=service_headers).status_code == 403
     assert client.post(f"/api/v1/nodes/{node_id}/bootstrap-token", headers=service_headers).status_code == 403
     assert client.post("/api/v1/nodes", headers={**headers, "Idempotency-Key": str(uuid4())}, json={
         **registration, "replaces_node_id": node_id, "replace_existing_chip_mac": True,
     }).status_code == 409
     admin_headers = {"Authorization": f"Bearer {settings.admin_token}"}
-    stopped = client.put(f"/api/v1/nodes/{node_id}/lifecycle", headers=admin_headers, json={
+    stopped = client.put(f"/api/v1/devices/{node_id}/lifecycle", headers=admin_headers, json={
         "lifecycle_state": "deactivated",
     })
     assert stopped.status_code == 200
@@ -676,5 +677,5 @@ def test_regional_registration_uses_local_allocator_and_recovers_pending_token(m
     }, json={**registration, "replaces_node_id": node_id, "replace_existing_chip_mac": True})
     assert replacement.status_code == 200, replacement.text
     assert replacement.json()["node_id"] != node_id
-    previous = client.get(f"/api/v1/nodes/{node_id}", headers=admin_headers).json()
+    previous = client.get(f"/api/v1/devices/{node_id}", headers=admin_headers).json()
     assert previous["lifecycle_state"] == "deactivated" and previous["chip_mac"] is None
