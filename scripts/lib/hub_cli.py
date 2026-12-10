@@ -9,6 +9,7 @@ import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_DISPLAY_TIMEZONE = "Europe/Stockholm"
@@ -223,3 +224,42 @@ def validate_hub_connection(
     if not Path(args.ca).is_file():
         parser.error(f"CA file does not exist: {args.ca}")
     return f"https://{args.hub_host}:{args.hub_port}{base_path}", admin_token
+
+
+def fetch_device_items(get, *, node_type=None):
+    """Read the entire Local device inventory under one pagination snapshot."""
+    query = {"page": 1, "page_size": 500, "order": "oldest"}
+    if node_type is not None:
+        query["node_type"] = node_type
+    devices = {}
+    total = None
+    while True:
+        body = get(f"/api/v1/devices/?{urlencode(query)}")
+        pagination = body.get("pagination") if isinstance(body, dict) else None
+        items = body.get("items") if isinstance(body, dict) else None
+        if not isinstance(pagination, dict) or not isinstance(items, list):
+            raise HubCliError("Hub returned an invalid device list envelope")
+        count = pagination.get("total_count")
+        pages = pagination.get("total_pages")
+        snapshot = pagination.get("snapshot_id")
+        if (
+            type(count) is not int or count < 0
+            or pages != (count + 499) // 500
+            or pagination.get("page") != query["page"]
+            or pagination.get("order") != query["order"]
+            or pagination.get("page_size") != query["page_size"]
+            or (pages > 1 and (type(snapshot) is not int or snapshot < 1))
+            or len(items) != max(0, min(500, count - (query["page"] - 1) * 500))
+            or (total is not None and (count != total or snapshot != query["snapshot_id"]))
+        ):
+            raise HubCliError("Hub device inventory changed during paging or returned invalid metadata")
+        total = count
+        for item in items:
+            key = item.get("device_id") if isinstance(item, dict) else None
+            if not isinstance(key, str) or not key or key in devices:
+                raise HubCliError("Hub device inventory returned an invalid or duplicate device ID")
+            devices[key] = item
+        if query["page"] >= pages:
+            return [devices[key] for key in sorted(devices)]
+        query["snapshot_id"] = snapshot
+        query["page"] += 1

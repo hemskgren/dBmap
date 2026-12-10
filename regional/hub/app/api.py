@@ -32,6 +32,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from sensor_platform.device_management import InstallationMetadataBody
 from sensor_platform.security.instrumentation import note_audit, note_principal
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
@@ -234,17 +235,11 @@ class DeviceLifecycleBody(BaseModel):
     lifecycle_state: Literal["active", "deactivated"]
 
 
-class DeviceInstallationBody(BaseModel):
+class DeviceInstallationBody(InstallationMetadataBody):
     model_config = ConfigDict(extra="forbid")
 
-    latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
-    longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
-    floor: int | None = None
     height_m: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     height_accuracy_m: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    mount_type: str | None = Field(default=None, max_length=64)
-    environment: str | None = Field(default=None, max_length=64)
-    orientation_deg: float | None = Field(default=None, ge=0, lt=360, allow_inf_nan=False)
 
 
 class InstallationInfo(BaseModel):
@@ -2030,7 +2025,7 @@ def update_device_lifecycle(
     _require_action(principal, "device.lifecycle.update", _device_resource(db, device))
     confirmed = _call_owning_hub(
         device,
-        f"/api/v1/nodes/{quote(device.local_device_id or '', safe='')}/lifecycle",
+        f"/api/v1/devices/{quote(device.local_device_id or '', safe='')}/lifecycle",
         {"lifecycle_state": body.lifecycle_state},
         principal.user_id,
     )
@@ -2055,7 +2050,7 @@ def update_device_installation(
     payload = body.model_dump(mode="json")
     confirmed = _call_owning_hub(
         device,
-        f"/api/v1/nodes/{quote(device.local_device_id or '', safe='')}/installation",
+        f"/api/v1/devices/{quote(device.local_device_id or '', safe='')}/installation",
         payload,
         principal.user_id,
     )

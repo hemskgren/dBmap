@@ -20,7 +20,7 @@ spec.loader.exec_module(hub_admin)
 def _sample_devices() -> list[dict]:
     return [
         {
-            "node_id": "OUT-007",
+            "device_id": "OUT-007",
             "node_type": "output",
             "status": "online",
             "provisioning_state": "provisioned",
@@ -29,7 +29,7 @@ def _sample_devices() -> list[dict]:
             "installation": {"latitude": 59.91, "longitude": 10.75},
         },
         {
-            "node_id": "EAR-001",
+            "device_id": "EAR-001",
             "node_type": "ear",
             "status": "offline",
             "provisioning_state": "pending",
@@ -175,7 +175,7 @@ def test_set_desired_preserves_fields_not_explicitly_changed(monkeypatch) -> Non
             }
         ),
     )
-    request = Mock(return_value={"node_id": "EAR-001"})
+    request = Mock(return_value={"device_id": "EAR-001"})
     monkeypatch.setattr(hub_admin, "request_json", request)
     args = Namespace(
         ca="ca.crt",
@@ -189,7 +189,7 @@ def test_set_desired_preserves_fields_not_explicitly_changed(monkeypatch) -> Non
 
     result = hub_admin.set_desired(args, "https://hub.example", "test-token")
 
-    assert result == {"node_id": "EAR-001"}
+    assert result == {"device_id": "EAR-001"}
     assert request.call_args.args[4] == "/api/v1/nodes/EAR-001/desired"
     assert request.call_args.args[5] == {
         "firmware_version": "0.1.0",
@@ -219,7 +219,7 @@ def test_set_installation_preserves_unspecified_fields(monkeypatch) -> None:
             }
         ),
     )
-    request = Mock(return_value={"node_id": "EAR-001"})
+    request = Mock(return_value={"device_id": "EAR-001"})
     monkeypatch.setattr(hub_admin, "request_json", request)
     args = Namespace(
         ca="ca.crt",

@@ -37,7 +37,9 @@ from lib.cross_ear_localization import (
     format_dilution_m,
 )
 from lib.hub_cli import (
+    HubCliError,
     add_hub_connection_arguments,
+    fetch_device_items,
     format_display_datetime,
     format_hub_http_error,
     load_project_env,
@@ -401,32 +403,27 @@ def fetch_nodes(
     ca_file: str,
     admin_token: str,
 ) -> dict[str, dict[str, Any]]:
-    path = "/api/v1/nodes"
-    request = admin_request(f"{base_url}{path}", admin_token)
     context = ssl.create_default_context(cafile=ca_file)
-    try:
-        with urllib.request.urlopen(request, context=context, timeout=15) as response:
-            nodes = json.load(response)
-    except urllib.error.HTTPError as exc:
-        raise HubApiError(
-            format_hub_http_error(exc.code, exc.read(1024), path=path)
-        ) from exc
-    except urllib.error.URLError as exc:
-        raise HubApiError(f"could not reach the hub API: {exc.reason}") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise HubApiError("hub returned invalid node JSON") from exc
 
-    if not isinstance(nodes, list) or not all(
-        isinstance(node, dict)
-        and isinstance(node.get("node_id"), str)
-        and (
-            node.get("installation") is None
-            or isinstance(node.get("installation"), dict)
-        )
-        for node in nodes
-    ):
-        raise HubApiError("hub returned an invalid node list or installation metadata")
-    return {node["node_id"]: node for node in nodes}
+    def get(path):
+        request = admin_request(f"{base_url}{path}", admin_token)
+        try:
+            with urllib.request.urlopen(request, context=context, timeout=15) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as exc:
+            raise HubApiError(
+                format_hub_http_error(exc.code, exc.read(1024), path=path)
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise HubApiError(f"could not reach the hub API: {exc.reason}") from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise HubApiError("hub returned invalid device JSON") from exc
+
+    try:
+        return {device["device_id"]: device for device in fetch_device_items(get)}
+    except HubCliError as exc:
+        raise HubApiError(str(exc)) from exc
+
 
 
 def fetch_environmental_context(

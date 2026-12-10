@@ -639,15 +639,15 @@ The current relevant HTTPS API endpoints are:
 | Endpoint | Purpose | Authentication |
 | --- | --- | --- |
 | `GET /api/v1/session` | Identify the role associated with a local access token. | Admin or viewer access token |
-| `GET /api/v1/devices` | Read basic device status and installation summaries. | Admin or viewer access token |
+| `GET /api/v1/devices/` | Read paginated device status and installation summaries with `device_id` and `hub_id`. | Admin or viewer access token |
 | `POST /api/v1/nodes` | Create a node and issue its one-time bootstrap token. | Admin bearer token |
 | `POST /api/v1/provision` | Consume the bootstrap token and issue per-node MQTT credentials, topics, and a one-time device API token. Ordinary calls require `provisioning_state=pending`. | One-time bootstrap token |
 | `GET /api/v1/device/desired-firmware` | Read the authenticated device's Desired firmware id, version, and the app SHA-256/size when the Desired catalog entry matches the node type, hardware revision, and Desired `firmware_version` (candidates allowed when they are the Desired id). If id and version disagree, id/version are still returned but SHA/size are empty so the device will not OTA. ESP-Output calls this at boot and every 60 minutes. On version mismatch with a non-empty id, SHA, and size it starts one OTA attempt and aborts without switching slots if the downloaded app descriptor version differs from Desired. | Device API token. Not OPA. |
 | `GET /api/v1/device/ota-image` | Download the app for the authenticated node's current Desired firmware only. The catalog entry must match the node type and registered hardware revision. No firmware id in the path or query. Rejects when Desired `firmware_version` does not match the catalog entry for `firmware_id`, and rejects images larger than the Output OTA slot (`0x1C0000`). Response includes `X-Content-SHA256`. | Device API token. Not OPA. |
-| `GET /api/v1/nodes` | List nodes with full identity and desired/reported state. | Admin bearer token |
-| `GET /api/v1/nodes/{node_id}` | Read one node's identity and desired/reported state. | Admin or viewer bearer token |
+| `GET /api/v1/devices/{device_id}` | Read one node's identity and desired/reported state. | Admin or viewer bearer token |
 | `PUT /api/v1/nodes/{node_id}/desired` | Replace desired configuration/version fields. Does not change `firmware_id`. When `firmware_id` is set, rejects a `firmware_version` that does not match that catalog entry. Use `POST /api/v1/nodes/{node_id}/firmware-selection` to change Desired firmware for OTA. | Admin bearer token |
-| `PUT /api/v1/nodes/{node_id}/installation` | Store mandatory WGS84 latitude/longitude and optional placement metadata. | Admin bearer token |
+| `PUT /api/v1/devices/{device_id}/lifecycle` | Activate or deactivate the device, including broker authorization. | Admin bearer token |
+| `PUT /api/v1/devices/{device_id}/installation` | Store mandatory WGS84 latitude/longitude and optional placement metadata. | Admin bearer token |
 | `GET /api/v1/observations` | Read persisted observation reports as `{pagination, reports}` (shared pagination contract; collection key remains `reports`). | Admin or viewer bearer token |
 | `GET /api/v1/users` | List internal users as `{pagination, items}`. | Admin or viewer bearer token |
 | `GET /api/v1/groups` | List groups as `{pagination, items}`. | Admin or viewer bearer token |
@@ -658,7 +658,15 @@ Observation listing optionally accepts timezone-aware `received_from` (inclusive
 and `received_before` (exclusive). These filter by Hub reception time before
 pagination. Keep them unchanged when following a snapshot across pages.
 
-`GET /api/v1/observations`, `GET /api/v1/users`, and `GET /api/v1/groups` share one JSON envelope shape:
+`GET /api/v1/devices/` follows the same list contract as users and groups.
+Device rows sort by creation time and then `device_id`, in the requested
+direction. Filters are `node_type`, `status`, `lifecycle_state`, `owner_id`,
+`hub_id`, and case-insensitive `search` across the device ID, Hub ID, and
+current owner name. In Local, the public `device_id` is the existing Local
+node ID and `hub_id` names the serving Hub. Device-facing provisioning,
+MQTT, and observation messages keep their existing technical identifiers.
+
+The device, observation, user, and group collections share this envelope shape:
 
 ```json
 {

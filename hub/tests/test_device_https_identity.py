@@ -255,7 +255,7 @@ def test_deactivated_device_cannot_read_desired_firmware() -> None:
     client = TestClient(create_app())
     node_id, _bootstrap, token = _provision(client, "fw-a", "1.0.0")
     deactivated = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         headers=_admin(),
         json={"lifecycle_state": "deactivated"},
     )

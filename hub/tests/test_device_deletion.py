@@ -43,6 +43,7 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations(mon
     assert created.status_code == 200, created.text
     node_id = created.json()["node_id"]
     path = f"/api/v1/nodes/{node_id}"
+    detail_path = f"/api/v1/devices/{node_id}"
 
     assert client.delete(path, headers=viewer).status_code == 403
     assert client.delete(path, headers=regional).status_code == 403
@@ -52,7 +53,7 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations(mon
         "code": "device_must_be_deactivated",
         "message": "Deactivate the device before deleting it.",
     }
-    assert client.get(path, headers=admin).json()["lifecycle_state"] == "active"
+    assert client.get(detail_path, headers=admin).json()["lifecycle_state"] == "active"
 
     provisioned = client.post("/api/v1/provision", json={
         "bootstrap_token": created.json()["bootstrap_token"],
@@ -62,7 +63,7 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations(mon
     device_auth = {"Authorization": f"Bearer {provisioned.json()['device_api']['token']}"}
     desired_path = "/api/v1/device/desired-firmware"
     assert client.get(desired_path, headers=device_auth).status_code == 200
-    installed = client.put(path + "/installation", json={"latitude": 59.3, "longitude": 18.0}, headers=admin)
+    installed = client.put(detail_path + "/installation", json={"latitude": 59.3, "longitude": 18.0}, headers=admin)
     assert installed.status_code == 200, installed.text
 
     payload = json.dumps(valid_observation_payload(node_id)).encode()
@@ -70,9 +71,9 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations(mon
     observation_path = f"/api/v1/observations?node_id={node_id}"
     before = client.get(observation_path, headers=admin).json()
     assert before["pagination"]["total_count"] == 1
-    assert client.get(path, headers=admin).json()["observation_statistics"]["hub_measured"]["accepted"] == 1
+    assert client.get(detail_path, headers=admin).json()["observation_statistics"]["hub_measured"]["accepted"] == 1
 
-    deactivated = client.put(path + "/lifecycle", json={"lifecycle_state": "deactivated"}, headers=admin)
+    deactivated = client.put(detail_path + "/lifecycle", json={"lifecycle_state": "deactivated"}, headers=admin)
     assert deactivated.status_code == 200, deactivated.text
     assert client.get(desired_path, headers=device_auth).status_code == 403
     assert client.delete(path, headers=viewer).status_code == 403
@@ -97,4 +98,4 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations(mon
     assert after["pagination"]["total_count"] == 1
     assert client.get(f"/api/v1/users/{owner_id}", headers=admin).status_code == 200
     unrelated_id = unrelated.json()["node_id"]
-    assert client.get(f"/api/v1/nodes/{unrelated_id}", headers=admin).status_code == 200
+    assert client.get(f"/api/v1/devices/{unrelated_id}", headers=admin).status_code == 200

@@ -1232,7 +1232,22 @@
         const order = options.order === 'oldest' ? 'oldest' : 'newest';
         const withMeta = Boolean(options.withMeta);
         const requireSnapshot = Boolean(options.requireSnapshot);
+        const verifyDevicePage = (body, page, first) => {
+          const meta = body?.pagination;
+          if (!Array.isArray(body.items) || !body.items.every(item =>
+              typeof item?.device_id === 'string' && item.device_id)
+              || !meta || meta.page !== page || meta.page_size !== pageSize || meta.order !== order
+              || !Number.isInteger(meta.total_count) || meta.total_count < 0
+              || meta.total_pages !== Math.ceil(meta.total_count / pageSize)
+              || body.items.length !== Math.max(0, Math.min(pageSize, meta.total_count - (page - 1) * pageSize))
+              || (meta.total_pages > 1 && (!Number.isInteger(meta.snapshot_id) || meta.snapshot_id < 1))
+              || meta.snapshot_id !== first.pagination.snapshot_id
+              || meta.total_count !== first.pagination.total_count) {
+            throw new Error('Invalid or inconsistent device inventory page.');
+          }
+        };
         const first = await api(`${path}?page=1&page_size=${pageSize}&order=${order}`);
+        if (options.strictDevices) verifyDevicePage(first, 1, first);
         const key = Array.isArray(first.items) ? 'items' : 'reports';
         const items = [...(first[key] || [])];
         const rawTotalPages = Number(first.pagination?.total_pages);
@@ -1254,6 +1269,7 @@
           });
           if (snapshotId != null) query.set('snapshot_id', String(snapshotId));
           const body = await api(`${path}?${query}`);
+          if (options.strictDevices) verifyDevicePage(body, page, first);
           items.push(...(body[key] || []));
         }
         if (!withMeta) return items;
@@ -2454,9 +2470,7 @@
           if (!eventsDetails.open || eventsDetails.dataset.loaded === '1') return;
           eventsList.replaceChildren(el('li', 'Loading…', 'notice'));
           try {
-            const payload = await api(
-              `/api/v1/nodes/${encodeURIComponent(device.node_id)}/monitoring/events?limit=30`,
-            );
+            const payload = await api(`${monitoring.events_endpoint}?limit=30`);
             eventsList.replaceChildren();
             const events = payload.events || [];
             if (!events.length) {
@@ -3685,7 +3699,7 @@
 
         for (const device of filteredDevices) {
           const row = el('tr');
-          row.append(el('td', device.node_id), el('td', device.node_type.toUpperCase()));
+          row.append(el('td', device.device_id), el('td', device.node_type.toUpperCase()));
           row.append(el('td', device.status, device.status));
           row.append(el('td', device.provisioning_state));
           row.append(el('td', device.lifecycle_state === 'deactivated'
@@ -3707,7 +3721,7 @@
           row.append(actionCell);
           list.append(row);
         }
-        if (selectedDeviceId && !devices.some((device) => device.node_id === selectedDeviceId)) {
+        if (selectedDeviceId && !devices.some((device) => device.device_id === selectedDeviceId)) {
           selectedDeviceId = '';
           document.getElementById('device-detail').hidden = true;
         }
@@ -3737,8 +3751,8 @@
         detail.hidden = false;
         detail.replaceChildren(el('p', 'Loading device…', 'notice'));
         try {
-          // Viewers have nodes.read_detail; use the node detail payload so Desired/Reported are included.
-          const device = await api(`/api/v1/nodes/${encodeURIComponent(nodeId)}`);
+          // Viewers have nodes.read_detail; use the device detail payload so Desired/Reported are included.
+          const device = await api(`/api/v1/devices/${encodeURIComponent(nodeId)}`);
           if (!device) throw new Error('Device is no longer registered.');
           renderDeviceDetail(device);
         } catch (error) {
@@ -3754,12 +3768,12 @@
         toggle.addEventListener('click', async () => {
           toggle.disabled = true;
           try {
-            await api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}/lifecycle`, {
+            await api(`/api/v1/devices/${encodeURIComponent(device.device_id)}/lifecycle`, {
               method: 'PUT',
               body: JSON.stringify({ lifecycle_state: active ? 'deactivated' : 'active' }),
             });
             await Promise.all([refreshDevices(), refreshHubStatus()]);
-            if (selectedDeviceId === device.node_id) await loadDeviceDetail(device.node_id);
+            if (selectedDeviceId === device.device_id) await loadDeviceDetail(device.device_id);
           } catch (error) {
             showStatus(error.message, true);
           } finally {
@@ -3782,24 +3796,24 @@
         }
         remove.addEventListener('click', async () => {
           if (remove.disabled || !window.confirm(
-            `Permanently delete ${device.node_id} and its associated operational history? ` +
+            `Permanently delete ${device.device_id} and its associated operational history? ` +
             'This removes device credentials, installation records, and observation statistics. ' +
             'Recorded observations remain attributed to the original device ID. This cannot be undone.'
           )) return;
           remove.disabled = true;
           try {
-            await api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}`, { method: 'DELETE' });
-            pendingBootstrapTokens.delete(device.node_id);
-            if (selectedDeviceId === device.node_id) {
+            await api(`/api/v1/nodes/${encodeURIComponent(device.device_id)}`, { method: 'DELETE' });
+            pendingBootstrapTokens.delete(device.device_id);
+            if (selectedDeviceId === device.device_id) {
               selectedDeviceId = '';
               detail.hidden = true;
               detail.replaceChildren();
             }
             await Promise.all([refreshDevices(), refreshHubStatus()]);
-            showStatus(`Device ${device.node_id} deleted.`);
+            showStatus(`Device ${device.device_id} deleted.`);
           } catch (error) {
             showStatus(error.message, true);
-            if (selectedDeviceId === device.node_id) await loadDeviceDetail(device.node_id);
+            if (selectedDeviceId === device.device_id) await loadDeviceDetail(device.device_id);
           } finally {
             remove.disabled = false;
           }
@@ -3809,10 +3823,10 @@
 
       function renderDeviceDetail(device) {
         const detail = document.getElementById('device-detail');
-        selectedDeviceId = device.node_id;
+        selectedDeviceId = device.device_id;
         detail.replaceChildren();
         const heading = el('div', undefined, 'toolbar');
-        heading.append(el('h2', `${device.node_id} · ${device.node_type.toUpperCase()}`));
+        heading.append(el('h2', `${device.device_id} · ${device.node_type.toUpperCase()}`));
         const close = el('button', 'Close', 'secondary');
         close.type = 'button';
         close.addEventListener('click', () => {
@@ -3975,7 +3989,7 @@
             event.preventDefault();
             assignButton.disabled = true;
             try {
-              await api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}/ownership`, {
+              await api(`/api/v1/nodes/${encodeURIComponent(device.device_id)}/ownership`, {
                 method: 'PUT',
                 body: JSON.stringify({
                   owner_type: ownerSelect.value ? ownerTypeSelect.value : null,
@@ -3983,8 +3997,8 @@
                 }),
               });
               await refreshDevices();
-              await loadDeviceDetail(device.node_id);
-              showStatus(`Ownership updated for ${device.node_id}.`);
+              await loadDeviceDetail(device.device_id);
+              showStatus(`Ownership updated for ${device.device_id}.`);
             } catch (error) {
               showStatus(error.message, true);
             } finally {
@@ -4005,7 +4019,7 @@
           });
         }
         if (currentRole === 'admin') {
-          api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}/ownership`).then((history) => {
+          api(`/api/v1/nodes/${encodeURIComponent(device.device_id)}/ownership`).then((history) => {
             for (const [title, assignments, effective] of [
               ['Assignment history', history.assignments, true],
               ['Original assignment records', history.superseded_assignments || [], false],
@@ -4071,7 +4085,7 @@
             function openCommandPreview(title, body) {
               const dialog = el('dialog', undefined, 'command-dialog');
               dialog.append(el('h3', title));
-              dialog.append(el('p', `Target node: ${device.node_id}. Review the command payload to be published over MQTT:`, 'dialog-body'));
+              dialog.append(el('p', `Target node: ${device.device_id}. Review the command payload to be published over MQTT:`, 'dialog-body'));
               const codePre = el('pre');
               const codeBlock = el('code', JSON.stringify(body, null, 2));
               codePre.append(codeBlock);
@@ -4095,7 +4109,7 @@
                 dialogStatus.textContent = 'Publishing…';
                 dialogStatus.className = 'notice';
                 try {
-                  const result = await api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}/commands`, {
+                  const result = await api(`/api/v1/nodes/${encodeURIComponent(device.device_id)}/commands`, {
                     method: 'POST',
                     body: JSON.stringify(body),
                   });
@@ -4185,11 +4199,11 @@
             event.preventDefault();
             saveManagement.disabled = true;
             try {
-              const updated = await api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}/management-source`, {
+              await api(`/api/v1/nodes/${encodeURIComponent(device.device_id)}/management-source`, {
                 method: 'PUT', body: JSON.stringify({management_source: source.value}),
               });
               await refreshDevices();
-              renderDeviceDetail(updated);
+              await loadDeviceDetail(device.device_id);
             } catch (error) {
               managementStatus.textContent = error.message;
             } finally {
@@ -4244,12 +4258,12 @@
               values[field] = raw === '' ? null : (type === 'number' ? Number(raw) : raw);
             }
             try {
-              const updated = await api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}/installation`, {
+              await api(`/api/v1/devices/${encodeURIComponent(device.device_id)}/installation`, {
                 method: 'PUT', body: JSON.stringify(values),
               });
-              renderDeviceDetail(updated);
+              await loadDeviceDetail(device.device_id);
               await Promise.all([refreshDevices(), refreshHubStatus()]);
-              showStatus(`Installation updated for ${device.node_id}`);
+              showStatus(`Installation updated for ${device.device_id}`);
             } catch (error) {
               message.textContent = error.message;
               message.className = 'notice error';
@@ -4277,17 +4291,17 @@
             const issueToken = el('button', 'Issue replacement token');
             issueToken.type = 'button';
             issueToken.addEventListener('click', async () => {
-              if (!window.confirm(`Replace the unused bootstrap token for ${device.node_id}? Any previous unused token will stop working.`)) return;
+              if (!window.confirm(`Replace the unused bootstrap token for ${device.device_id}? Any previous unused token will stop working.`)) return;
               issueToken.disabled = true;
               tokenStatus.textContent = 'Issuing replacement token…';
               tokenStatus.className = 'notice';
               tokenValue.hidden = true;
               tokenValue.textContent = '';
               try {
-                const result = await api(`/api/v1/nodes/${encodeURIComponent(device.node_id)}/bootstrap-token`, { method: 'POST' });
-                pendingBootstrapTokens.set(device.node_id, result.bootstrap_token);
+                const result = await api(`/api/v1/nodes/${encodeURIComponent(device.device_id)}/bootstrap-token`, { method: 'POST' });
+                pendingBootstrapTokens.set(device.device_id, result.bootstrap_token);
                 document.getElementById('provision-bootstrap-token').value = result.bootstrap_token;
-                document.getElementById('flash-device').value = device.node_id;
+                document.getElementById('flash-device').value = device.device_id;
                 tokenValue.textContent = result.bootstrap_token;
                 tokenValue.hidden = false;
                 tokenStatus.textContent = `Replacement token for ${result.node_id}. Copy it now:`;
@@ -4302,7 +4316,7 @@
           } else {
             tokenBody.append(el(
               'p',
-              `Not available for ${device.node_id}. This device already completed Hub provisioning (${device.provisioning_state}), so its one-time bootstrap token was consumed and cannot be recovered. A replacement can only be issued while a device is still pending.`,
+              `Not available for ${device.device_id}. This device already completed Hub provisioning (${device.provisioning_state}), so its one-time bootstrap token was consumed and cannot be recovered. A replacement can only be issued while a device is still pending.`,
               'notice',
             ));
           }
@@ -4339,19 +4353,19 @@
             hardwareStatus.textContent = 'Saving…';
             hardwareStatus.className = 'notice';
             try {
-              const updated = await api(
-                `/api/v1/nodes/${encodeURIComponent(device.node_id)}/hardware-revision`,
+              await api(
+                `/api/v1/nodes/${encodeURIComponent(device.device_id)}/hardware-revision`,
                 {
                   method: 'PUT',
                   body: JSON.stringify({ hardware_revision: revisionInput.value }),
                 },
               );
-              renderDeviceDetail(updated);
+              await loadDeviceDetail(device.device_id);
               await refreshDevices();
-              if (document.getElementById('flash-device').value === device.node_id) {
+              if (document.getElementById('flash-device').value === device.device_id) {
                 await refreshCompatibleFirmware();
               }
-              showStatus(`Verified hardware revision updated for ${device.node_id}.`);
+              showStatus(`Verified hardware revision updated for ${device.device_id}.`);
             } catch (error) {
               hardwareStatus.textContent = error.message;
               hardwareStatus.className = 'notice error';
@@ -4366,8 +4380,8 @@
       }
 
       function showDevice(device) {
-        selectedDeviceId = device.node_id;
-        loadDeviceDetail(device.node_id);
+        selectedDeviceId = device.device_id;
+        loadDeviceDetail(device.device_id);
         document.getElementById('device-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
 
@@ -4377,9 +4391,20 @@
         status.className = isError ? 'notice error' : 'notice';
       }
 
+      async function fetchDeviceList() {
+        const {items, meta} = await fetchAllListItems('/api/v1/devices/', {
+          withMeta: true, requireSnapshot: true, strictDevices: true,
+        });
+        if (!meta.complete_snapshot || new Set(items.map(device => device.device_id)).size !== items.length) {
+          throw new Error('Device inventory changed during refresh. Try again.');
+        }
+        return items.sort((left, right) => left.device_id < right.device_id ? -1
+          : left.device_id > right.device_id ? 1 : 0);
+      }
+
       async function refreshDevices() {
         try {
-          const devices = await api('/api/v1/devices');
+          const devices = await fetchDeviceList();
           renderDevices(devices);
           markUpdated('devices');
           showStatus('');
@@ -4591,14 +4616,14 @@
         session.baselineStatus = 'Loading Hub snapshot…';
         const nodeId = session.info.nodeId;
         try {
-          const device = await api(`/api/v1/nodes/${encodeURIComponent(nodeId)}`);
+          const device = await api(`/api/v1/devices/${encodeURIComponent(nodeId)}`);
           if (usbConsoleSession !== session || session.info.nodeId !== nodeId) return;
           const payload = device.reported?.payload;
           const receivedMs = Date.parse(device.last_seen_at);
           const uptime = payload?.uptime_s;
           const firmware = payload?.firmware_version;
           const counters = payload?.diag;
-          if (device.node_id === nodeId && payload?.node_id === nodeId && firmware
+          if (device.device_id === nodeId && payload?.node_id === nodeId && firmware
               && Number.isFinite(receivedMs) && Number.isSafeInteger(uptime) && uptime >= 0
               && counters && Object.values(USB_CONSOLE_COUNTERS).some((group) =>
                 Object.values(group).some((key) => Number.isSafeInteger(counters[key]) && counters[key] >= 0))) {
@@ -4994,9 +5019,9 @@
         if (nodeId) {
           detectedNodeId = nodeId;
           detectedHubId = currentHubId || detectedHubId;
-          const known = allDevices.find((device) => device.node_id === nodeId);
+          const known = allDevices.find((device) => device.device_id === nodeId);
           existingRegisteredNode = known || {
-            node_id: nodeId,
+            device_id: nodeId,
             node_type: document.getElementById('node-type').value,
             lifecycle_state: 'active',
             status: 'offline',
@@ -5176,14 +5201,15 @@
       async function resolveExistingRegistration({ nodeId, chipMac }) {
         if (nodeId && nodeId !== 'UNPROVISIONED') {
           try {
-            return await api(`/api/v1/nodes/${encodeURIComponent(nodeId)}`);
+            return await api(`/api/v1/devices/${encodeURIComponent(nodeId)}`);
           } catch (error) {
             if (!error.message.includes('unknown node')) throw error;
           }
         }
         if (chipMac) {
           try {
-            return await api(`/api/v1/nodes/by-chip-mac/${encodeURIComponent(chipMac)}`);
+            const {node_id, ...registration} = await api(`/api/v1/nodes/by-chip-mac/${encodeURIComponent(chipMac)}`);
+            return {device_id: node_id, ...registration};
           } catch (error) {
             if (!/unknown chip MAC|404/i.test(error.message)) throw error;
           }
@@ -5270,12 +5296,12 @@
             addDetailField(
               usbInspectionDetails,
               'Hub registration',
-              `Already registered as ${existingRegisteredNode.node_id} (${existingRegisteredNode.node_type}, ${existingRegisteredNode.lifecycle_state}; owner: ${existingRegisteredNode.owner_display_name || 'unassigned'}).`,
+              `Already registered as ${existingRegisteredNode.device_id} (${existingRegisteredNode.node_type}, ${existingRegisteredNode.lifecycle_state}; owner: ${existingRegisteredNode.owner_display_name || 'unassigned'}).`,
             );
             document.getElementById('existing-device-deploy-status').textContent =
               existingRegisteredNode.status === 'online'
-                ? `${existingRegisteredNode.node_id} is online. Prefer OTA when available; use Firmware tab USB flash for recovery without creating a new identity.`
-                : `${existingRegisteredNode.node_id} is already registered. Open device details or the Firmware tab to update it without creating a duplicate.`;
+                ? `${existingRegisteredNode.device_id} is online. Prefer OTA when available; use Firmware tab USB flash for recovery without creating a new identity.`
+                : `${existingRegisteredNode.device_id} is already registered. Open device details or the Firmware tab to update it without creating a duplicate.`;
             usbInspectionStatus.textContent = 'This physical device is already registered. Duplicate registration is blocked unless you explicitly request a replacement.';
             usbInspectionStatus.className = 'notice';
           } else if (detectedNodeId && detectedNodeId !== 'UNPROVISIONED') {
@@ -6142,13 +6168,13 @@
         const deviceSelect = document.getElementById('flash-device');
         deviceSelect.replaceChildren(new Option('Loading active devices…', ''));
         try {
-          const devices = await api('/api/v1/devices');
+          const devices = await fetchDeviceList();
           const deployableDevices = devices.filter((device) => device.lifecycle_state === 'active');
           deviceSelect.replaceChildren(new Option('Select a registered device', ''));
           for (const device of deployableDevices) {
             deviceSelect.append(new Option(
-              `${device.node_id} · ${device.node_type} · ${device.hardware_revision} · ${device.provisioning_state}`,
-              device.node_id,
+              `${device.device_id} · ${device.node_type} · ${device.hardware_revision} · ${device.provisioning_state}`,
+              device.device_id,
             ));
           }
           if (!deployableDevices.length) deviceSelect.replaceChildren(new Option('No registered devices', ''));
@@ -6179,7 +6205,7 @@
 
       function selectedProvisionDevice() {
         const nodeId = document.getElementById('flash-device').value;
-        return allDevices.find((device) => device.node_id === nodeId) || null;
+        return allDevices.find((device) => device.device_id === nodeId) || null;
       }
 
       function buildUsbConfigurationPayload(options = {}) {
@@ -6189,7 +6215,7 @@
         const wifiPassword = options.wifiPassword ?? document.getElementById('provision-wifi-password').value;
         const token = options.token ?? (
           document.getElementById('provision-bootstrap-token').value ||
-          pendingBootstrapTokens.get(options.nodeId || device?.node_id || '') ||
+          pendingBootstrapTokens.get(options.nodeId || device?.device_id || '') ||
           ''
         );
         const configuration = {
@@ -6214,7 +6240,7 @@
           route,
           configuration,
           ready: Boolean(
-            (options.nodeId || device?.node_id) &&
+            (options.nodeId || device?.device_id) &&
             ssid &&
             route.hubUrl &&
             route.mqtt?.host,
@@ -6234,7 +6260,7 @@
         const preview = document.getElementById('provision-nvs-preview');
         const cfg = payload.configuration;
         const rows = [
-          ['Target device', payload.device ? `${payload.device.node_id} · ${payload.device.provisioning_state}` : 'None selected'],
+          ['Target device', payload.device ? `${payload.device.device_id} · ${payload.device.provisioning_state}` : 'None selected'],
           ['Wi-Fi SSID', cfg.ssid || '(required)'],
           ['Wi-Fi password', maskSecret(cfg.wifi_password)],
           ['Call-home profile', cfg.mqtt_profile || '(required)'],
@@ -6337,7 +6363,7 @@
         const button = options.buttonElement || document.getElementById('send-usb-provisioning');
         const payload = buildUsbConfigurationPayload({
           nodeId,
-          device: options.device || (nodeId ? allDevices.find((device) => device.node_id === nodeId) : null),
+          device: options.device || (nodeId ? allDevices.find((device) => device.device_id === nodeId) : null),
           route: options.route || (options.buttonElement ? selectedCallHomeRoute() : selectedProvisionCallHomeRoute()),
           ssid: options.ssid,
           wifiPassword: options.wifiPassword,
@@ -7032,7 +7058,7 @@
           if (registrationFlashSucceeded && !pendingRegistrationProvisioning) {
             if (existingRegisteredNode && !confirmReplacement.checked) {
               throw new Error(
-                `${existingRegisteredNode.node_id} is already registered from this USB session. Inspect again for a new board, or explicitly confirm replacement.`,
+                `${existingRegisteredNode.device_id} is already registered from this USB session. Inspect again for a new board, or explicitly confirm replacement.`,
               );
             }
             await finalizeRegistrationAfterFlash();
@@ -7040,7 +7066,7 @@
           }
           if (existingRegisteredNode && !confirmReplacement.checked) {
             throw new Error(
-              `${existingRegisteredNode.node_id} is already registered. Inspect again for a new board, or explicitly confirm replacement before flashing.`,
+              `${existingRegisteredNode.device_id} is already registered. Inspect again for a new board, or explicitly confirm replacement before flashing.`,
             );
           }
           const selectedFirmware = registrationFirmwareEntries.find((entry) => entry.firmware_id === registrationFirmwareId);

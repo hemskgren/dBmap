@@ -4,6 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import (
@@ -26,7 +27,6 @@ from sqlalchemy.orm import Session
 
 from app import (
     deployment_service,
-    device_monitor,
     edge_status,
     firmware_catalog,
     group_service,
@@ -61,6 +61,8 @@ from app.schemas import (
     DesiredStateBody,
     DeviceApiTokenResponse,
     DeviceDesiredFirmware,
+    DeviceDetailView,
+    DeviceListEnvelope,
     DeviceOwnerBody,
     DeviceOwnershipView,
     DeviceSummaryView,
@@ -152,8 +154,9 @@ def require_policy(action: str, resource_type: str):
         note_principal(principal.subject_id)
         track_configured(principal.subject_id)
         resource = {"type": resource_type}
-        resource_id = request.path_params.get("node_id") or request.path_params.get(
-            "user_id"
+        resource_id = (
+            request.path_params.get("node_id") or request.path_params.get("device_id")
+            or request.path_params.get("user_id")
         )
         if resource_id is None:
             resource_id = request.path_params.get("identity_id")
@@ -545,32 +548,44 @@ def put_group_status(
 
 
 @router.get(
-    "/api/v1/devices",
-    response_model=list[DeviceSummaryView],
+    "/api/v1/devices/",
+    response_model=DeviceListEnvelope,
     dependencies=[Depends(require_policy("devices.list_summary", "device_summaries"))],
 )
-def list_devices(db: Session = Depends(get_db)) -> list[DeviceSummaryView]:
-    nodes = service.list_nodes(db)
-    return [
-        DeviceSummaryView(
-            node_id=node.node_id,
-            management_source=node.management_source,
-            regional_hub_id=node.regional_hub_id,
-            node_type=node.node_type,
-            hardware_revision=node.hardware_revision,
-            chip_mac=node.chip_mac,
-            chip_variant=node.chip_variant,
-            provisioning_state=node.provisioning_state,
-            lifecycle_state=node.lifecycle_state,
-            status=node.status,
-            last_seen_at=node.last_seen_at,
-            installation=node.installation,
-            owner_type=node.owner_type,
-            owner_id=node.owner_id,
-            owner_display_name=node.owner_display_name,
-        )
-        for node in nodes
-    ]
+def list_devices(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    order: ListOrder = Query(default="newest"),
+    snapshot_id: int | None = Query(default=None, ge=1),
+    search: str | None = Query(default=None, max_length=128),
+    node_type: Literal["ear", "output"] | None = None,
+    status: Literal["online", "offline", "unknown"] | None = None,
+    lifecycle_state: Literal["active", "deactivated", "unknown"] | None = None,
+    hub_id: str | None = Query(default=None, max_length=64),
+    owner_id: UUID | None = None,
+    db: Session = Depends(get_db),
+) -> DeviceListEnvelope:
+    result = service.list_devices_page(
+        db, page=page, page_size=page_size, order=order, snapshot_id=snapshot_id,
+        search=search, node_type=node_type, status=status, lifecycle_state=lifecycle_state,
+        hub_id=hub_id, owner_id=str(owner_id) if owner_id is not None else None,
+    )
+    return DeviceListEnvelope(
+        pagination=_pagination_meta(result),
+        items=[
+            DeviceSummaryView(
+                device_id=node.node_id, hub_id=settings.hub_id,
+                **node.model_dump(exclude={"node_id"}),
+            )
+            for node in result.items
+        ],
+    )
+
+
+def _device_detail(node: NodeView) -> DeviceDetailView:
+    return DeviceDetailView(
+        device_id=node.node_id, hub_id=settings.hub_id, **node.model_dump(exclude={"node_id"}),
+    )
 
 
 @router.get("/api/v1/firmware/catalog")
@@ -1344,15 +1359,6 @@ def create_node(
 
 
 @router.get(
-    "/api/v1/nodes",
-    response_model=list[NodeView],
-    dependencies=[Depends(require_policy("nodes.list", "nodes"))],
-)
-def list_nodes(db: Session = Depends(get_db)) -> list[NodeView]:
-    return service.list_nodes(db)
-
-
-@router.get(
     "/api/v1/nodes/by-chip-mac/{chip_mac}",
     response_model=NodeView | RegistrationChipView | RegistrationIdentityView,
 )
@@ -1381,13 +1387,13 @@ def get_node_by_chip_mac(
 
 
 @router.get(
-    "/api/v1/nodes/{node_id}",
-    response_model=NodeView,
+    "/api/v1/devices/{device_id}",
+    response_model=DeviceDetailView,
     dependencies=[Depends(require_policy("nodes.read_detail", "nodes"))],
 )
-def get_node(node_id: str, db: Session = Depends(get_db)) -> NodeView:
+def get_device(device_id: str, db: Session = Depends(get_db)) -> DeviceDetailView:
     try:
-        return service.get_node(db, node_id)
+        return _device_detail(service.get_node(db, device_id))
     except KeyError:
         raise HTTPException(status_code=404, detail="unknown node") from None
 
@@ -1410,22 +1416,6 @@ def delete_node(node_id: str, db: Session = Depends(get_db)) -> Response:
     except MqttSecurityError as exc:
         raise HTTPException(status_code=503, detail="Could not remove device broker credentials. Retry deletion.") from exc
     return Response(status_code=204)
-
-
-@router.get(
-    "/api/v1/nodes/{node_id}/monitoring/events",
-    dependencies=[Depends(require_policy("nodes.read_detail", "nodes"))],
-)
-def get_node_monitoring_events(
-    node_id: str,
-    limit: int = Query(default=30, ge=1, le=50),
-    db: Session = Depends(get_db),
-) -> dict:
-    """Newest Hub-observed device monitoring events for one node."""
-    node = db.get(Node, node_id.upper())
-    if node is None:
-        raise HTTPException(status_code=404, detail="unknown node")
-    return device_monitor.list_recent_events(db, node.node_id, limit=limit)
 
 
 @router.post(
@@ -1530,23 +1520,24 @@ def put_node_management_source(
 
 
 @router.put(
-    "/api/v1/nodes/{node_id}/lifecycle",
-    response_model=NodeView,
+    "/api/v1/devices/{device_id}/lifecycle",
+    response_model=DeviceDetailView,
 )
 def put_node_lifecycle(
-    node_id: str,
+    device_id: str,
     body: NodeLifecycleBody,
     principal: Principal = Depends(require_policy("nodes.update_lifecycle", "nodes")),
     originating_actor: str | None = Header(default=None, alias="X-Dbmap-Actor"),
     db: Session = Depends(get_db),
-) -> NodeView:
+) -> DeviceDetailView:
     try:
-        return service.set_node_lifecycle(
+        node = service.set_node_lifecycle(
             db,
-            node_id,
+            device_id,
             body,
             actor=_lifecycle_actor(principal, originating_actor),
         )
+        return _device_detail(node)
     except KeyError:
         raise HTTPException(status_code=404, detail="unknown node") from None
     except LifecycleBrokerCompensationError as exc:
@@ -1579,17 +1570,17 @@ def put_node_hardware_revision(
 
 
 @router.put(
-    "/api/v1/nodes/{node_id}/installation",
-    response_model=NodeView,
+    "/api/v1/devices/{device_id}/installation",
+    response_model=DeviceDetailView,
     dependencies=[Depends(require_policy("nodes.update_installation", "nodes"))],
 )
 def put_installation(
-    node_id: str,
+    device_id: str,
     body: InstallationMetadataBody,
     db: Session = Depends(get_db),
-) -> NodeView:
+) -> DeviceDetailView:
     try:
-        return service.set_installation(db, node_id, body)
+        return _device_detail(service.set_installation(db, device_id, body))
     except KeyError:
         raise HTTPException(status_code=404, detail="unknown node") from None
 

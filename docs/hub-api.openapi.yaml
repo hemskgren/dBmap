@@ -832,20 +832,115 @@ paths:
         - Groups
       security:
         - bearerAuth: []
-  /api/v1/devices:
+  /api/v1/devices/:
     get:
       summary: List device summaries
       operationId: listDevices
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+            title: Page
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 500
+            minimum: 1
+            default: 200
+            title: Page Size
+        - name: order
+          in: query
+          required: false
+          schema:
+            enum:
+              - newest
+              - oldest
+            type: string
+            default: newest
+            title: Order
+        - name: snapshot_id
+          in: query
+          required: false
+          schema:
+            title: Snapshot Id
+            type: integer
+            minimum: 1
+            nullable: true
+        - name: search
+          in: query
+          required: false
+          schema:
+            title: Search
+            type: string
+            maxLength: 128
+            nullable: true
+        - name: node_type
+          in: query
+          required: false
+          schema:
+            title: Node Type
+            enum:
+              - ear
+              - output
+            type: string
+            nullable: true
+        - name: status
+          in: query
+          required: false
+          schema:
+            title: Status
+            enum:
+              - online
+              - offline
+              - unknown
+            type: string
+            nullable: true
+        - name: lifecycle_state
+          in: query
+          required: false
+          schema:
+            title: Lifecycle State
+            enum:
+              - active
+              - deactivated
+              - unknown
+            type: string
+            nullable: true
+        - name: hub_id
+          in: query
+          required: false
+          schema:
+            title: Hub Id
+            type: string
+            maxLength: 64
+            nullable: true
+        - name: owner_id
+          in: query
+          required: false
+          schema:
+            title: Owner Id
+            type: string
+            format: uuid
+            nullable: true
       responses:
         "200":
           description: Successful Response
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/DeviceSummaryView"
-                title: Response List Devices Api V1 Devices Get
+                $ref: "#/components/schemas/DeviceListEnvelope"
+        "422":
+          description: Request body or query failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
         "401":
           description: Missing or invalid local bearer token.
           content:
@@ -866,7 +961,7 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
       tags:
         - Devices
-      description: "Viewer-readable device list. Detail fields stay on `GET /api/v1/nodes/{node_id}`."
+      description: Viewer-readable paginated device list. Reuse pagination.snapshot_id from page one when paging.
       security:
         - bearerAuth: []
   /api/v1/firmware/catalog:
@@ -1904,41 +1999,6 @@ paths:
       description: Creates a pending node and one-time bootstrap token. Send `Idempotency-Key` to retry a registration attempt safely.
       security:
         - bearerAuth: []
-    get:
-      summary: List nodes with desired and reported state
-      operationId: listNodes
-      responses:
-        "200":
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/NodeView"
-                title: Response List Nodes Api V1 Nodes Get
-        "401":
-          description: Missing or invalid local bearer token.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-        "403":
-          description: "Authenticated, but OPA denied the action."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-        "503":
-          description: "OPA, MQTT, or a required Hub dependency is unavailable."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-      tags:
-        - Nodes
-      security:
-        - bearerAuth: []
   "/api/v1/nodes/by-chip-mac/{chip_mac}":
     get:
       summary: Get node detail by chip MAC
@@ -2003,24 +2063,24 @@ paths:
         - Nodes
       security:
         - bearerAuth: []
-  "/api/v1/nodes/{node_id}":
+  "/api/v1/devices/{device_id}":
     get:
       summary: Get node detail
       operationId: getNode
       parameters:
-        - name: node_id
+        - name: device_id
           in: path
           required: true
           schema:
             type: string
-            title: Node Id
+            title: Device Id
       responses:
         "200":
           description: Successful Response
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/NodeView"
+                $ref: "#/components/schemas/DeviceDetailView"
         "401":
           description: Missing or invalid local bearer token.
           content:
@@ -2046,9 +2106,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
       tags:
-        - Nodes
+        - Devices
       security:
         - bearerAuth: []
+  "/api/v1/nodes/{node_id}":
     delete:
       summary: Permanently delete a deactivated Local Hub device
       operationId: deleteNode
@@ -2095,64 +2156,6 @@ paths:
       tags:
         - Nodes
       description: "Admin only. Removes device credentials, installation and operational history, including observation statistics. Recorded observations retain their original device ID. The physical MAC address becomes available for registration under a new device ID. The device must already be deactivated."
-      security:
-        - bearerAuth: []
-  "/api/v1/nodes/{node_id}/monitoring/events":
-    get:
-      summary: List recent device monitoring events
-      description: Hub-observed connectivity events for one node. See docs/health-and-availability.md.
-      operationId: getNodeMonitoringEvents
-      parameters:
-        - name: node_id
-          in: path
-          required: true
-          schema:
-            type: string
-            title: Node Id
-        - name: limit
-          in: query
-          required: false
-          schema:
-            type: integer
-            maximum: 50
-            minimum: 1
-            default: 30
-            title: Limit
-      responses:
-        "200":
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-                title: Response Get Node Monitoring Events Api V1 Nodes  Node Id  Monitoring Events Get
-        "401":
-          description: Missing or invalid local bearer token.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-        "403":
-          description: "Authenticated, but OPA denied the action."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-        "404":
-          description: The requested resource was not found.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-        "503":
-          description: "OPA, MQTT, or a required Hub dependency is unavailable."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-      tags:
-        - Nodes
       security:
         - bearerAuth: []
   "/api/v1/nodes/{node_id}/bootstrap-token":
@@ -2440,17 +2443,17 @@ paths:
       description: Chooses local or regional management for one device. Regional selection requires this Hub's regional identity.
       security:
         - bearerAuth: []
-  "/api/v1/nodes/{node_id}/lifecycle":
+  "/api/v1/devices/{device_id}/lifecycle":
     put:
       summary: Activate or deactivate a node
       operationId: putNodeLifecycle
       parameters:
-        - name: node_id
+        - name: device_id
           in: path
           required: true
           schema:
             type: string
-            title: Node Id
+            title: Device Id
         - name: X-Dbmap-Actor
           in: header
           required: false
@@ -2470,7 +2473,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/NodeView"
+                $ref: "#/components/schemas/DeviceDetailView"
         "422":
           description: Request body or query failed validation.
           content:
@@ -2502,7 +2505,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
       tags:
-        - Nodes
+        - Devices
       description: Deactivation suspends broker ACLs. Reactivation restores them.
       security:
         - bearerAuth: []
@@ -2564,17 +2567,17 @@ paths:
         - Nodes
       security:
         - bearerAuth: []
-  "/api/v1/nodes/{node_id}/installation":
+  "/api/v1/devices/{device_id}/installation":
     put:
       summary: Set installation metadata
       operationId: putNodeInstallation
       parameters:
-        - name: node_id
+        - name: device_id
           in: path
           required: true
           schema:
             type: string
-            title: Node Id
+            title: Device Id
       requestBody:
         required: true
         content:
@@ -2587,7 +2590,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/NodeView"
+                $ref: "#/components/schemas/DeviceDetailView"
         "422":
           description: Request body or query failed validation.
           content:
@@ -2619,7 +2622,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
       tags:
-        - Nodes
+        - Devices
       security:
         - bearerAuth: []
   "/api/v1/nodes/{node_id}/commands":
@@ -3127,6 +3130,119 @@ paths:
         - Provisioning
       description: "Device-facing. Authenticates with the one-time bootstrap token in the JSON body, not a bearer token. Initial provisioning is only accepted while the node is pending. An already provisioned node requires an admin recovery bootstrap. The response includes a one-time device API token. MQTT password handling is unchanged."
       security: []
+  "/api/v1/nodes/{node_id}/monitoring":
+    get:
+      summary: Read device monitoring summary
+      operationId: getDeviceMonitoringSummary
+      parameters:
+        - name: node_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Node Id
+      responses:
+        "200":
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceMonitoringSummary"
+        "422":
+          description: Request body or query failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          description: Missing or invalid local bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "403":
+          description: "Authenticated, but OPA denied the action."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: The requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "503":
+          description: "OPA, MQTT, or a required Hub dependency is unavailable."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+      tags:
+        - Nodes
+      security:
+        - bearerAuth: []
+  "/api/v1/nodes/{node_id}/monitoring/events":
+    get:
+      summary: List recent device monitoring events
+      operationId: getNodeMonitoringEvents
+      parameters:
+        - name: node_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Node Id
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 50
+            minimum: 1
+            default: 30
+            title: Limit
+      responses:
+        "200":
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceMonitoringEvents"
+        "422":
+          description: Request body or query failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          description: Missing or invalid local bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "403":
+          description: "Authenticated, but OPA denied the action."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: The requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "503":
+          description: "OPA, MQTT, or a required Hub dependency is unavailable."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+      tags:
+        - Nodes
+      security:
+        - bearerAuth: []
 components:
   schemas:
     Body_upload_firmware_candidate_api_v1_firmware_catalog_post:
@@ -3161,6 +3277,60 @@ components:
         - bootstrap_token
         - provisioning_state
       title: BootstrapTokenResponse
+    ConnectivityEvent:
+      properties:
+        event_id:
+          type: string
+          title: Event Id
+        node_id:
+          type: string
+          title: Node Id
+        occurred_at:
+          type: string
+          title: Occurred At
+        observed_at:
+          type: string
+          title: Observed At
+        event_type:
+          type: string
+          title: Event Type
+        reason:
+          title: Reason
+          type: string
+          nullable: true
+        source:
+          type: string
+          title: Source
+        certainty:
+          type: string
+          title: Certainty
+        kind:
+          type: string
+          enum:
+            - monitor
+          title: Kind
+        previous_state:
+          title: Previous State
+          type: string
+          nullable: true
+        new_state:
+          title: New State
+          type: string
+          nullable: true
+      type: object
+      required:
+        - event_id
+        - node_id
+        - occurred_at
+        - observed_at
+        - event_type
+        - reason
+        - source
+        - certainty
+        - kind
+        - previous_state
+        - new_state
+      title: ConnectivityEvent
     CreateGroupBody:
       properties:
         name:
@@ -3390,6 +3560,42 @@ components:
           type: string
         device_api_token:
           type: string
+    DeviceAvailability:
+      properties:
+        current_state:
+          type: string
+          title: Current State
+        online_window_seconds:
+          type: integer
+          title: Online Window Seconds
+        last_seen_at:
+          title: Last Seen At
+          type: string
+          nullable: true
+        windows:
+          additionalProperties:
+            additionalProperties: true
+            type: object
+          type: object
+          title: Windows
+        gaps:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Gaps
+        insufficient_data:
+          type: boolean
+          title: Insufficient Data
+      type: object
+      required:
+        - current_state
+        - online_window_seconds
+        - last_seen_at
+        - windows
+        - gaps
+        - insufficient_data
+      title: DeviceAvailability
     DeviceDesiredFirmware:
       type: object
       required:
@@ -3411,6 +3617,219 @@ components:
         app_size_bytes:
           type: integer
           description: "Size of Desired esp-output.bin in bytes, or 0 when unset or missing."
+    DeviceDetailView:
+      properties:
+        management_source:
+          type: string
+          enum:
+            - local
+            - regional
+          title: Management Source
+          default: local
+        regional_hub_id:
+          title: Regional Hub Id
+          type: string
+          nullable: true
+        node_type:
+          type: string
+          title: Node Type
+        hardware_revision:
+          type: string
+          title: Hardware Revision
+        chip_mac:
+          title: Chip Mac
+          type: string
+          nullable: true
+        chip_variant:
+          title: Chip Variant
+          type: string
+          nullable: true
+        provisioning_state:
+          type: string
+          title: Provisioning State
+        lifecycle_state:
+          type: string
+          enum:
+            - active
+            - deactivated
+          title: Lifecycle State
+        availability:
+          type: string
+          title: Availability
+        status:
+          type: string
+          enum:
+            - online
+            - offline
+          title: Status
+        pending_configuration_change:
+          type: boolean
+          title: Pending Configuration Change
+        desired:
+          additionalProperties: true
+          type: object
+          title: Desired
+        reported:
+          additionalProperties: true
+          type: object
+          title: Reported
+        last_seen_at:
+          title: Last Seen At
+          type: string
+          nullable: true
+        installation:
+          $ref: "#/components/schemas/InstallationMetadataBody"
+          nullable: true
+        created_at:
+          title: Created At
+          type: string
+          nullable: true
+        first_installation_completed_at:
+          title: First Installation Completed At
+          type: string
+          nullable: true
+        installation_updated_at:
+          title: Installation Updated At
+          type: string
+          nullable: true
+        observation_statistics:
+          title: Observation Statistics
+          additionalProperties: true
+          type: object
+          nullable: true
+        owner_type:
+          title: Owner Type
+          type: string
+          enum:
+            - user
+            - group
+          nullable: true
+        owner_id:
+          title: Owner Id
+          type: string
+          nullable: true
+        owner_display_name:
+          title: Owner Display Name
+          type: string
+          nullable: true
+        monitoring:
+          title: Monitoring
+          additionalProperties: true
+          type: object
+          nullable: true
+        device_id:
+          type: string
+          title: Device Id
+        hub_id:
+          type: string
+          title: Hub Id
+      type: object
+      required:
+        - node_type
+        - hardware_revision
+        - provisioning_state
+        - lifecycle_state
+        - availability
+        - status
+        - pending_configuration_change
+        - desired
+        - reported
+        - last_seen_at
+        - device_id
+        - hub_id
+      title: DeviceDetailView
+    DeviceListEnvelope:
+      properties:
+        pagination:
+          $ref: "#/components/schemas/PaginationMeta"
+        items:
+          items:
+            $ref: "#/components/schemas/DeviceSummaryView"
+          type: array
+          title: Items
+      type: object
+      required:
+        - pagination
+        - items
+      title: DeviceListEnvelope
+    DeviceMonitoringEvents:
+      properties:
+        node_id:
+          type: string
+          title: Node Id
+        events:
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/ConnectivityEvent"
+              - $ref: "#/components/schemas/DiagnosticEvent"
+            discriminator:
+              propertyName: kind
+              mapping:
+                diag: "#/components/schemas/DiagnosticEvent"
+                monitor: "#/components/schemas/ConnectivityEvent"
+          type: array
+          title: Events
+        limit:
+          type: integer
+          title: Limit
+        count:
+          type: integer
+          title: Count
+      type: object
+      required:
+        - node_id
+        - events
+        - limit
+        - count
+      title: DeviceMonitoringEvents
+    DeviceMonitoringSummary:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+        phase:
+          type: string
+          title: Phase
+        eligibility:
+          type: string
+          title: Eligibility
+        health:
+          additionalProperties: true
+          type: object
+          title: Health
+        availability:
+          $ref: "#/components/schemas/DeviceAvailability"
+        last_state_change:
+          $ref: "#/components/schemas/ConnectivityEvent"
+          nullable: true
+        events_endpoint:
+          type: string
+          title: Events Endpoint
+        sample_count:
+          type: integer
+          title: Sample Count
+        config:
+          additionalProperties: true
+          type: object
+          title: Config
+        notes:
+          items:
+            type: string
+          type: array
+          title: Notes
+      type: object
+      required:
+        - enabled
+        - phase
+        - eligibility
+        - health
+        - availability
+        - last_state_change
+        - events_endpoint
+        - sample_count
+        - config
+        - notes
+      title: DeviceMonitoringSummary
     DeviceOwnerBody:
       properties:
         owner_type:
@@ -3478,9 +3897,12 @@ components:
           title: Regional Hub Id
           type: string
           nullable: true
-        node_id:
+        device_id:
           type: string
-          title: Node Id
+          title: Device Id
+        hub_id:
+          type: string
+          title: Hub Id
         node_type:
           type: string
           title: Node Type
@@ -3510,6 +3932,13 @@ components:
             - online
             - offline
           title: Status
+        availability:
+          type: string
+          title: Availability
+        created_at:
+          title: Created At
+          type: string
+          nullable: true
         last_seen_at:
           title: Last Seen At
           type: string
@@ -3534,14 +3963,77 @@ components:
           nullable: true
       type: object
       required:
-        - node_id
+        - device_id
+        - hub_id
         - node_type
         - hardware_revision
         - provisioning_state
         - lifecycle_state
         - status
+        - availability
         - last_seen_at
       title: DeviceSummaryView
+    DiagnosticEvent:
+      properties:
+        event_id:
+          type: string
+          title: Event Id
+        node_id:
+          type: string
+          title: Node Id
+        occurred_at:
+          type: string
+          title: Occurred At
+        observed_at:
+          type: string
+          title: Observed At
+        event_type:
+          type: string
+          title: Event Type
+        reason:
+          title: Reason
+          type: string
+          nullable: true
+        source:
+          type: string
+          title: Source
+        certainty:
+          type: string
+          title: Certainty
+        kind:
+          type: string
+          enum:
+            - diag
+          title: Kind
+        first_at:
+          type: string
+          title: First At
+        last_at:
+          type: string
+          title: Last At
+        count:
+          type: integer
+          title: Count
+        detail:
+          additionalProperties: true
+          type: object
+          title: Detail
+      type: object
+      required:
+        - event_id
+        - node_id
+        - occurred_at
+        - observed_at
+        - event_type
+        - reason
+        - source
+        - certainty
+        - kind
+        - first_at
+        - last_at
+        - count
+        - detail
+      title: DiagnosticEvent
     FirmwareSelectionBody:
       properties:
         firmware_id:
@@ -3827,9 +4319,6 @@ components:
           title: Regional Hub Id
           type: string
           nullable: true
-        node_id:
-          type: string
-          title: Node Id
         node_type:
           type: string
           title: Node Type
@@ -3917,9 +4406,11 @@ components:
           additionalProperties: true
           type: object
           nullable: true
+        node_id:
+          type: string
+          title: Node Id
       type: object
       required:
-        - node_id
         - node_type
         - hardware_revision
         - provisioning_state
@@ -3930,6 +4421,7 @@ components:
         - desired
         - reported
         - last_seen_at
+        - node_id
       title: NodeView
     ObservationAcoustic:
       properties:

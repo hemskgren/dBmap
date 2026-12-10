@@ -29,7 +29,7 @@ def test_local_admin_deletion_requires_deactivation_and_confirmation():
       let currentRole = 'viewer';
       let selectedDeviceId = 'EAR-004';
       const pendingBootstrapTokens = new Map([['EAR-004', 'pending']]);
-      const device = {node_id: 'EAR-004', lifecycle_state: 'active', status: 'offline'};
+      const device = {device_id: 'EAR-004', lifecycle_state: 'active', status: 'offline'};
       const requests = [];
       const api = async (path, options) => requests.push([path, options.method]);
       const refreshDevices = async () => {};

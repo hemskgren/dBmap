@@ -139,11 +139,11 @@ OPERATIONS = {
         "summary": "Enable or disable a group",
         "errors": ["401", "403", "404", "422", "503"],
     },
-    ("GET", "/api/v1/devices"): {
+    ("GET", "/api/v1/devices/"): {
         "operationId": "listDevices",
         "summary": "List device summaries",
-        "description": "Viewer-readable device list. Detail fields stay on `GET /api/v1/nodes/{node_id}`.",
-        "errors": ["401", "403", "503"],
+        "description": "Viewer-readable paginated device list. Reuse pagination.snapshot_id from page one when paging.",
+        "errors": ["401", "403", "422", "503"],
     },
     ("GET", "/api/v1/firmware/catalog"): {
         "operationId": "listFirmwareCatalog",
@@ -202,11 +202,6 @@ OPERATIONS = {
         "response": "FirmwareCatalogEntry",
         "errors": ["401", "403", "404", "409", "503"],
     },
-    ("GET", "/api/v1/nodes"): {
-        "operationId": "listNodes",
-        "summary": "List nodes with desired and reported state",
-        "errors": ["401", "403", "503"],
-    },
     ("POST", "/api/v1/nodes"): {
         "operationId": "createNode",
         "summary": "Register a node",
@@ -218,7 +213,7 @@ OPERATIONS = {
         "summary": "Get node detail by chip MAC",
         "errors": ["401", "403", "404", "422", "503"],
     },
-    ("GET", "/api/v1/nodes/{node_id}"): {
+    ("GET", "/api/v1/devices/{device_id}"): {
         "operationId": "getNode",
         "summary": "Get node detail",
         "errors": ["401", "403", "404", "503"],
@@ -241,15 +236,6 @@ OPERATIONS = {
         "response": "NodeView",
         "errors": ["401", "403", "404", "409", "422", "503"],
     },
-    ("GET", "/api/v1/nodes/{node_id}/monitoring/events"): {
-        "operationId": "getNodeMonitoringEvents",
-        "summary": "List recent device monitoring events",
-        "description": (
-            "Hub-observed connectivity events for one node. "
-            "See docs/health-and-availability.md."
-        ),
-        "errors": ["401", "403", "404", "503"],
-    },
     ("POST", "/api/v1/nodes/{node_id}/bootstrap-token"): {
         "operationId": "rotateBootstrapToken",
         "summary": "Issue a replacement bootstrap token",
@@ -271,7 +257,7 @@ OPERATIONS = {
         "summary": "Update desired state",
         "errors": ["401", "403", "404", "422", "503"],
     },
-    ("PUT", "/api/v1/nodes/{node_id}/lifecycle"): {
+    ("PUT", "/api/v1/devices/{device_id}/lifecycle"): {
         "operationId": "putNodeLifecycle",
         "summary": "Activate or deactivate a node",
         "description": "Deactivation suspends broker ACLs. Reactivation restores them.",
@@ -282,7 +268,7 @@ OPERATIONS = {
         "summary": "Record verified hardware revision",
         "errors": ["401", "403", "404", "422", "503"],
     },
-    ("PUT", "/api/v1/nodes/{node_id}/installation"): {
+    ("PUT", "/api/v1/devices/{device_id}/installation"): {
         "operationId": "putNodeInstallation",
         "summary": "Set installation metadata",
         "errors": ["401", "403", "404", "422", "503"],
@@ -1058,6 +1044,12 @@ def build() -> dict:
                 continue
             key = (method.upper(), path)
             meta = OPERATIONS.get(key)
+            if operation.get("operationId") in {"getDeviceMonitoringSummary", "getNodeMonitoringEvents"}:
+                meta = {
+                    "operationId": operation["operationId"],
+                    "summary": operation["summary"],
+                    "errors": ["401", "403", "404", "422", "503"],
+                }
             if meta is None:
                 # Live routes still absent from this catalog stay out of the
                 # regenerated file until they have their own operation metadata.

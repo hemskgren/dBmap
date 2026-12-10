@@ -20,13 +20,13 @@ def test_summary_counts_nodes_and_simulated_vehicle_observations() -> None:
         {
             "nodes": [
                 {
-                    "node_id": "SIM-EAR-001",
+                    "device_id": "SIM-EAR-001",
                     "node_type": "ear",
                     "lifecycle_state": "active",
                     "availability": "OPERATIONAL",
                 },
                 {
-                    "node_id": "OUT-001",
+                    "device_id": "OUT-001",
                     "node_type": "output",
                     "lifecycle_state": "deactivated",
                     "availability": "SERVICE",
@@ -72,7 +72,7 @@ def test_snapshot_diff_reports_node_state_and_new_observations() -> None:
     previous = {
         "nodes": [
             {
-                "node_id": "SIM-EAR-001",
+                "device_id": "SIM-EAR-001",
                 "node_type": "ear",
                 "lifecycle_state": "active",
                 "availability": "SERVICE",
@@ -84,14 +84,14 @@ def test_snapshot_diff_reports_node_state_and_new_observations() -> None:
     current = {
         "nodes": [
             {
-                "node_id": "SIM-EAR-001",
+                "device_id": "SIM-EAR-001",
                 "node_type": "ear",
                 "lifecycle_state": "active",
                 "availability": "OPERATIONAL",
                 "reported": {},
             },
             {
-                "node_id": "SIM-EAR-002",
+                "device_id": "SIM-EAR-002",
                 "node_type": "ear",
                 "lifecycle_state": "active",
                 "availability": "SERVICE",
@@ -128,7 +128,7 @@ def test_snapshot_diff_reports_node_state_and_new_observations() -> None:
 
 def test_unchanged_snapshot_has_no_diff() -> None:
     snapshot = {
-        "nodes": [{"node_id": "SIM-EAR-001", "node_type": "ear", "reported": {}}],
+        "nodes": [{"device_id": "SIM-EAR-001", "node_type": "ear", "reported": {}}],
         "observations": [{"observation_id": "observation-1", "node_id": "SIM-EAR-001"}],
     }
 

@@ -13,6 +13,7 @@ from typing import Any
 
 from lib.hub_cli import (
     add_hub_connection_arguments,
+    fetch_device_items,
     format_display_now,
     format_hub_http_error,
     load_project_env,
@@ -45,7 +46,13 @@ def api_get(base_url: str, ca_file: str, admin_token: str, path: str) -> Any:
 
 
 def fetch_snapshot(base_url: str, ca_file: str, admin_token: str) -> dict[str, Any]:
-    nodes = api_get(base_url, ca_file, admin_token, "/api/v1/nodes")
+    def get(path):
+        return api_get(base_url, ca_file, admin_token, path)
+
+    nodes = [
+        get(f"/api/v1/devices/{urllib.parse.quote(item['device_id'], safe='')}")
+        for item in fetch_device_items(get)
+    ]
     observations_envelope = api_get(
         base_url,
         ca_file,
@@ -189,8 +196,8 @@ def _simulated_source_id(observation: dict[str, Any]) -> str | None:
 
 def snapshot_diff(previous: dict[str, Any], current: dict[str, Any]) -> list[str]:
     changes = []
-    old_nodes = {node["node_id"]: node for node in previous["nodes"]}
-    new_nodes = {node["node_id"]: node for node in current["nodes"]}
+    old_nodes = {node["device_id"]: node for node in previous["nodes"]}
+    new_nodes = {node["device_id"]: node for node in current["nodes"]}
     for node_id in sorted(new_nodes.keys() - old_nodes.keys()):
         changes.append(
             f"New node: {node_id} ({new_nodes[node_id].get('node_type', 'unknown')})"

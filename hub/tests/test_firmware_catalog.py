@@ -418,7 +418,7 @@ def test_firmware_compatibility_is_server_checked_and_admin_only(catalog_client)
     assert selection.json()["selection_persisted"] is False
     assert selection.json()["flashing_started"] is False
     detail = client.get(
-        f"/api/v1/nodes/{node_id}",
+        f"/api/v1/devices/{node_id}",
         headers={"Authorization": f"Bearer {settings.admin_token}"},
     )
     assert detail.status_code == 200
@@ -503,7 +503,7 @@ def test_deployment_attempt_history_retry_and_admin_access(catalog_client):
     assert first_attempt["initiated_by"] == "local-admin"
     assert first_attempt["started_at"] and first_attempt["completed_at"] is None
     assert len(first_attempt["events"]) == 1
-    detail = client.get(f"/api/v1/nodes/{node_id}", headers=admin)
+    detail = client.get(f"/api/v1/devices/{node_id}", headers=admin)
     assert detail.status_code == 200
     assert detail.json()["desired"]["firmware_id"] == firmware_id
     assert detail.json()["desired"]["firmware_version"] == "1.2.3"

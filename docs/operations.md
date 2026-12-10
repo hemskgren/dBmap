@@ -679,7 +679,7 @@ healthy while `hub_api_via_nginx` is unavailable:
 ```
 
 Inspect a node's Device Monitor summary through
-`GET /api/v1/nodes/{node_id}` and events through
+`GET /api/v1/devices/{device_id}` and events through
 `GET /api/v1/nodes/{node_id}/monitoring/events`. Device sampling cadence,
 continuity, and bounded per-device retention remain Hub-owned.
 

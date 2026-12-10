@@ -206,7 +206,7 @@ def test_create_provision_and_desired_state() -> None:
     )
     assert not hasattr(NodeCredential, "mqtt_password_plain_once")
 
-    node = client.get(f"/api/v1/nodes/{prov['node_id']}", headers=headers)
+    node = client.get(f"/api/v1/devices/{prov['node_id']}", headers=headers)
     assert node.status_code == 200
     view = node.json()
     assert view["provisioning_state"] == "provisioned"
@@ -239,10 +239,10 @@ def test_viewer_can_read_device_summaries_but_not_admin_api() -> None:
     assert admin_session.status_code == 200
     assert admin_session.json() == {"role": "admin"}
 
-    devices = client.get("/api/v1/devices", headers=viewer_headers)
+    devices = client.get("/api/v1/devices/", headers=viewer_headers)
     assert devices.status_code == 200, devices.text
     device = next(
-        item for item in devices.json() if item["node_id"] == created.json()["node_id"]
+        item for item in devices.json()["items"] if item["device_id"] == created.json()["node_id"]
     )
     assert device["status"] == "offline"
     assert device["hardware_revision"] == "EAR-DEV-V1"
@@ -251,15 +251,15 @@ def test_viewer_can_read_device_summaries_but_not_admin_api() -> None:
     assert device["owner_display_name"] is None
     assert "desired" not in device
     assert "reported" not in device
-    assert client.get("/api/v1/nodes", headers=viewer_headers).status_code == 403
+    assert client.post("/api/v1/nodes", headers=viewer_headers, json={}).status_code == 403
     node_detail = client.get(
-        f"/api/v1/nodes/{created.json()['node_id']}", headers=viewer_headers
+        f"/api/v1/devices/{created.json()['node_id']}", headers=viewer_headers
     )
     assert node_detail.status_code == 200
     assert "reported" in node_detail.json()
     assert (
         client.put(
-            f"/api/v1/nodes/{created.json()['node_id']}/installation",
+            f"/api/v1/devices/{created.json()['node_id']}/installation",
             json={"latitude": 59.9, "longitude": 10.7},
             headers=viewer_headers,
         ).status_code
@@ -311,10 +311,10 @@ def test_device_summary_status_uses_recent_keepalive() -> None:
         db.close()
 
     response = client.get(
-        "/api/v1/devices",
+        "/api/v1/devices/",
         headers={"Authorization": f"Bearer {settings.viewer_token}"},
     )
-    device = next(item for item in response.json() if item["node_id"] == node_id)
+    device = next(item for item in response.json()["items"] if item["device_id"] == node_id)
     assert device["status"] == "online"
 
     db = SessionLocal()
@@ -329,10 +329,10 @@ def test_device_summary_status_uses_recent_keepalive() -> None:
         db.close()
 
     response = client.get(
-        "/api/v1/devices",
+        "/api/v1/devices/",
         headers={"Authorization": f"Bearer {settings.viewer_token}"},
     )
-    device = next(item for item in response.json() if item["node_id"] == node_id)
+    device = next(item for item in response.json()["items"] if item["device_id"] == node_id)
     assert device["status"] == "offline"
 
 
@@ -389,7 +389,7 @@ def test_deactivated_node_blocks_provisioning_and_observations_until_reactivated
 
     headers = {"Authorization": f"Bearer {settings.admin_token}"}
     deactivated = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         json={"lifecycle_state": "deactivated"},
         headers=headers,
     )
@@ -407,7 +407,7 @@ def test_deactivated_node_blocks_provisioning_and_observations_until_reactivated
     )
 
     reactivated = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         json={"lifecycle_state": "active"},
         headers=headers,
     )
@@ -420,7 +420,7 @@ def test_deactivated_node_blocks_provisioning_and_observations_until_reactivated
     assert provisioned.status_code == 200, provisioned.text
 
     deactivated_again = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         json={"lifecycle_state": "deactivated"},
         headers=headers,
     )
@@ -434,7 +434,7 @@ def test_deactivated_node_blocks_provisioning_and_observations_until_reactivated
         db.close()
 
     reactivated_again = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         json={"lifecycle_state": "active"},
         headers=headers,
     )
@@ -466,14 +466,14 @@ def test_node_deactivation_reports_broker_acl_failure_without_changing_state(
         Mock(side_effect=MqttSecurityError("test failure")),
     )
     response = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         json={"lifecycle_state": "deactivated"},
         headers=headers,
     )
 
     assert response.status_code == 503
     assert "node remains active" in response.json()["detail"]
-    fetched = client.get(f"/api/v1/nodes/{node_id}", headers=headers)
+    fetched = client.get(f"/api/v1/devices/{node_id}", headers=headers)
     assert fetched.status_code == 200
     assert fetched.json()["lifecycle_state"] == "active"
 
@@ -503,7 +503,7 @@ def test_commit_failure_after_suspension_confirms_broker_restore(monkeypatch) ->
     monkeypatch.setattr(Session, "commit", Mock(side_effect=RuntimeError("commit failed")))
 
     response = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         json={"lifecycle_state": "deactivated"},
         headers=headers,
     )
@@ -512,7 +512,7 @@ def test_commit_failure_after_suspension_confirms_broker_restore(monkeypatch) ->
     assert "restored and confirmed" in response.json()["detail"]
     assert "active" in response.json()["detail"]
     assert calls == [False]
-    fetched = client.get(f"/api/v1/nodes/{node_id}", headers=headers)
+    fetched = client.get(f"/api/v1/devices/{node_id}", headers=headers)
     assert fetched.json()["lifecycle_state"] == "active"
 
 
@@ -531,7 +531,7 @@ def test_commit_failure_reports_unconfirmed_broker_compensation(monkeypatch) -> 
     monkeypatch.setattr(Session, "commit", Mock(side_effect=RuntimeError("commit failed")))
 
     response = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         json={"lifecycle_state": "deactivated"},
         headers=headers,
     )
@@ -539,7 +539,7 @@ def test_commit_failure_reports_unconfirmed_broker_compensation(monkeypatch) -> 
     assert response.status_code == 503
     assert "could not be confirmed" in response.json()["detail"]
     assert "restored and confirmed" not in response.json()["detail"]
-    fetched = client.get(f"/api/v1/nodes/{node_id}", headers=headers)
+    fetched = client.get(f"/api/v1/devices/{node_id}", headers=headers)
     assert fetched.json()["lifecycle_state"] == "active"
 
 
@@ -561,12 +561,12 @@ def test_repeated_deactivation_does_not_compensate_after_a_committed_change(
         Mock(side_effect=AssertionError("committed lifecycle must not compensate")),
     )
     first = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         json={"lifecycle_state": "deactivated"},
         headers=headers,
     )
     second = client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         json={"lifecycle_state": "deactivated"},
         headers=headers,
     )
@@ -649,7 +649,7 @@ def test_startup_reconciliation_does_not_claim_an_unreadable_broker(monkeypatch)
         "confirmed": False,
     }
     fetched = client.get(
-        f"/api/v1/nodes/{node_id}",
+        f"/api/v1/devices/{node_id}",
         headers={"Authorization": f"Bearer {settings.admin_token}"},
     )
     assert fetched.json()["lifecycle_state"] == "active"
@@ -667,14 +667,14 @@ def test_installation_requires_geographic_position_and_is_returned_by_node_api()
     node_id = created.json()["node_id"]
 
     missing_longitude = client.put(
-        f"/api/v1/nodes/{node_id}/installation",
+        f"/api/v1/devices/{node_id}/installation",
         json={"latitude": 59.91},
         headers=headers,
     )
     assert missing_longitude.status_code == 422
 
     invalid_position = client.put(
-        f"/api/v1/nodes/{node_id}/installation",
+        f"/api/v1/devices/{node_id}/installation",
         json={"latitude": 91, "longitude": 10},
         headers=headers,
     )
@@ -691,19 +691,19 @@ def test_installation_requires_geographic_position_and_is_returned_by_node_api()
         "orientation_deg": 180,
     }
     updated = client.put(
-        f"/api/v1/nodes/{node_id}/installation",
+        f"/api/v1/devices/{node_id}/installation",
         json=installation,
         headers=headers,
     )
     assert updated.status_code == 200
     assert updated.json()["installation"] == installation
 
-    fetched = client.get(f"/api/v1/nodes/{node_id}", headers=headers)
+    fetched = client.get(f"/api/v1/devices/{node_id}", headers=headers)
     assert fetched.status_code == 200
     assert fetched.json()["installation"] == installation
 
     unauthorized = client.put(
-        f"/api/v1/nodes/{node_id}/installation",
+        f"/api/v1/devices/{node_id}/installation",
         json=installation,
     )
     assert unauthorized.status_code == 401
@@ -734,7 +734,7 @@ def test_installation_coordinate_precision_roundtrip_and_range() -> None:
     ]
     for coords in cases:
         updated = client.put(
-            f"/api/v1/nodes/{node_id}/installation",
+            f"/api/v1/devices/{node_id}/installation",
             json=coords,
             headers=headers,
         )
@@ -743,7 +743,7 @@ def test_installation_coordinate_precision_roundtrip_and_range() -> None:
         assert body["latitude"] == coords["latitude"]
         assert body["longitude"] == coords["longitude"]
 
-        fetched = client.get(f"/api/v1/nodes/{node_id}", headers=headers)
+        fetched = client.get(f"/api/v1/devices/{node_id}", headers=headers)
         assert fetched.status_code == 200
         installation = fetched.json()["installation"]
         assert installation["latitude"] == coords["latitude"]
@@ -757,7 +757,7 @@ def test_installation_coordinate_precision_roundtrip_and_range() -> None:
     ]
     for coords in out_of_range:
         rejected = client.put(
-            f"/api/v1/nodes/{node_id}/installation",
+            f"/api/v1/devices/{node_id}/installation",
             json=coords,
             headers=headers,
         )
@@ -1209,7 +1209,7 @@ def test_output_node_commands(monkeypatch) -> None:
     assert bad_audio.status_code == 422
 
     client.put(
-        f"/api/v1/nodes/{node_id}/lifecycle",
+        f"/api/v1/devices/{node_id}/lifecycle",
         json={"lifecycle_state": "deactivated"},
         headers=admin_headers,
     )

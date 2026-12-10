@@ -8,14 +8,14 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.api import Principal, require_policy, router
 from app.config import settings
-from app.db import SessionLocal, init_db
+from app.db import SessionLocal, get_db, init_db
 from app.device_monitor import start_monitor_thread as start_device_monitor_thread
 from app.logging_config import configure_logging
 from app.mqtt_listener import start_mqtt_thread
 from app.mqtt_security import ensure_broker_security
 from app.mqtt_telemetry import active_broker, start_mqtt_telemetry
 from app.regional_environment import start_weather_worker
-from app.service import reconcile_broker_lifecycle
+from app.service import monitoring_api, reconcile_broker_lifecycle
 from app.sp_security import inventory, local_outbound, security
 
 
@@ -69,6 +69,11 @@ def create_app() -> FastAPI:
         start_mqtt_thread()
     app = FastAPI(title="dBmap hub", version="0.1.0", lifespan=_lifespan)
     app.include_router(router)
+    app.include_router(monitoring_api.router(
+        authorize=require_policy("nodes.read_detail", "nodes"),
+        get_db=get_db,
+        normalize_id=str.upper,
+    ))
     security.mount(app, inventory, require_security_admin, broker=active_broker())
     if os.getenv("SP_SECURITY_CAPTURE_SOCKET_PEER") == "1":
         # Uvicorn's outer proxy rewriting is disabled in this entry point.
