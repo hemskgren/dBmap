@@ -121,3 +121,34 @@ The table is `map_objects` in the existing Observations database. Existing
 temporary objects are not copied into it. Configuration uses
 `DBMAP_MAP_OBJECT_DEFAULT_TTL_S`, `DBMAP_MAP_OBJECT_MAX_TTL_S`,
 `DBMAP_MAP_OBJECT_MAX_PAYLOAD_BYTES`, and `DBMAP_MAP_OBJECT_MAX_OBJECTS`.
+
+## Viewing publications
+
+On a Local installation with SP Map enabled, open Map from the signed-in Web
+window. Devices opens by default. Choose a published dataset from the view
+selector and use its layer checkboxes to control which layers are visible.
+Zoom Fit frames the visible data on demand. The 60-second Auto refresh can be
+paused independently of the Refresh button.
+
+The orange badge shows unique Observations and raw reports, for example
+`3 (37)`, within the last 15 minutes by Hub reception time. An em dash
+indicates unavailable statistics. Select a device marker for its individual
+counts. Published acoustic levels are omitted from map popups.
+
+Regional Web uses the same client with its own device inventory. Regional
+Observation counts and publication views remain disabled pending activation
+of those capabilities.
+
+The Web service accepts an optional `DBMAP_MAP_TILE_PROVIDER` JSON setting
+for the basemap. Set it in the installation environment and recreate only
+that installation's Web service to load a different provider without
+rebuilding an image. Use the provider's required attribution and an
+authorized tile URL. Example for a deployment serving its own licensed
+raster tiles over the same origin:
+
+```dotenv
+DBMAP_MAP_TILE_PROVIDER='{"url":"/tiles/{z}/{x}/{y}.png","attribution":"Your required attribution","maxZoom":19}'
+```
+
+With the setting unset, the map uses the canonical OpenStreetMap raster
+endpoint and its attribution. See the [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/).

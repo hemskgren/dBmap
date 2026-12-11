@@ -175,7 +175,7 @@ jobs:
           cp "$RUNNER_TEMP"/sp-management-artifacts/*.whl "$artifact_context/sp-device-management/wheels/"
           cp "$RUNNER_TEMP/sp-artifacts/security.js" "$artifact_context/sp-security-web/src/"
           cp packages/sp-security-web/stamp.py "$artifact_context/sp-security-web/stamp.py"
-          cp packages/sp-map-web/src/map.js "$artifact_context/sp-map-web/src/map.js"
+          cp packages/sp-map-web/src/{map,open-window}.js "$artifact_context/sp-map-web/src/"
           cp packages/sp-map-web/stamp.py "$artifact_context/sp-map-web/stamp.py"
           cp -a packages/sp-map-web/vendor/leaflet "$artifact_context/sp-map-web/vendor/leaflet"
           revision=$(git rev-parse HEAD)
@@ -183,6 +183,7 @@ jobs:
             tag="sp-security-check:${profile//\//-}"
             contexts=(--build-context "sp_packages=$artifact_context")
             build_args=()
+            if [ "$profile" = regional/web ]; then contexts+=(--build-context "dbmap_web=./web"); fi
             if [ "$profile" = hub ]; then
               contexts+=(--build-context "firmware_map=./docs/firmware-map")
             fi

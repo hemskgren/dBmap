@@ -1140,6 +1140,7 @@
         const join = (path) => `${base}${path}`.replace(/\/{2,}/g, '/');
         // Synchronous loads so formatDisplayDateTime exists before the app script.
         document.write(`<script src="${join('/display-config.js')}"><\/script>`);
+        document.write(`<script src="${join('/map/open-window.js')}"><\/script>`);
         document.write(`<script src="${join('/display-time.js')}"><\/script>`);
         document.write(`<script src="${join('/observation-lifecycle.js')}"><\/script>`);
       })();
@@ -1178,13 +1179,7 @@
       if (window.SP_MAP_ENABLED !== true) mapButton.hidden = true;
       mapButton.addEventListener('click', () => {
         const mapHref = `${publicBasePath}/map/`.replace(/\/{2,}/g, '/');
-        // Keep opener so /map/ can reuse the Hub bearer token (unlike ESPConnect).
-        const mapWindow = window.open(
-          mapHref,
-          'dbmap-map',
-          'popup,location=no,width=1100,height=820,resizable=yes,scrollbars=yes',
-        );
-        if (mapWindow) mapWindow.focus();
+        window.openSPMapWindow?.(mapHref);
       });
 
       function formatApiDetail(detail) {

@@ -71,6 +71,8 @@ def build_display_config_js(timezone_name: str | None = None) -> bytes:
         + json.dumps(tz)
         + ";\n"
         + f"window.SP_MAP_ENABLED = {enabled};\n"
+        + f"window.DBMAP_MAP_TILE_PROVIDER = {json.dumps(os.getenv('DBMAP_MAP_TILE_PROVIDER', ''))};\n"
+        + "window.DBMAP_MAP_CAPABILITIES = {observations: true, mapObjects: true};\n"
     ).encode("utf-8")
 
 

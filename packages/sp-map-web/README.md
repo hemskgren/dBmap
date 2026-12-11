@@ -88,3 +88,14 @@ notice without starting Leaflet, tiles, timers, or device retrieval.
 A map window served by this build re-reads that flag on refresh and stops
 when it is no longer enabled. A window opened from an older build keeps
 its own script until that window is closed.
+
+### Basemap providers
+
+Set `tileProvider` to an object containing a templated `url` with `{z}`,
+`{x}`, and `{y}`, plain-text `attribution`, optional HTTPS
+`attributionUrl`, and optional integer `maxZoom` (defaults to 19).
+SP Map uses the canonical OpenStreetMap raster URL by default. Keep the
+provider attribution visible and honor its usage and browser caching policies.
+Host refreshes reuse the existing Leaflet basemap. Tile failures appear in
+the map status while data overlays remain usable. Use a controlled tile
+server or `tileUrl: null` for automated browser tests.

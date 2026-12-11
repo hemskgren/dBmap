@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import ssl
@@ -12,7 +13,9 @@ def map_capability_enabled(raw: str | None = None) -> bool:
 
 def build_display_config_js() -> bytes:
     enabled = "true" if map_capability_enabled() else "false"
-    return f"window.SP_MAP_ENABLED = {enabled};\n".encode()
+    return (f"window.SP_MAP_ENABLED = {enabled};\n"
+            f"window.DBMAP_MAP_TILE_PROVIDER = {json.dumps(os.getenv('DBMAP_MAP_TILE_PROVIDER', ''))};\n"
+            "window.DBMAP_MAP_CAPABILITIES = {observations: false, mapObjects: false};\n").encode()
 
 
 # Chromium often refuses to show tab icons when Cache-Control is no-store.

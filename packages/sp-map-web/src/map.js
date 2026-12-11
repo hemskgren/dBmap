@@ -5,7 +5,45 @@ export const SP_MAP_WEB_REVISION = "";
 export const SP_MAP_VENDOR_REVISION = "";
 export const SP_MAP_REFRESH_MS = 60000;
 
-const TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+const DEFAULT_TILE_PROVIDER = {
+  url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  attribution: "© OpenStreetMap contributors",
+  attributionUrl: "https://www.openstreetmap.org/copyright",
+  maxZoom: 19,
+};
+
+function tileProvider(options) {
+  if (Object.hasOwn(options, "tileUrl")) {
+    if (!options.tileUrl) return null;
+    return {...DEFAULT_TILE_PROVIDER, url: options.tileUrl};
+  }
+  if (options.tileProvider == null) return DEFAULT_TILE_PROVIDER;
+  const {url, attribution, attributionUrl, maxZoom = 19} = options.tileProvider;
+  if (typeof url !== "string" || !["{z}", "{x}", "{y}"].every(token => url.includes(token))
+      || typeof attribution !== "string" || !attribution.trim()
+      || !Number.isInteger(maxZoom) || maxZoom < 1 || maxZoom > 24) {
+    throw new Error("Invalid tile provider configuration.");
+  }
+  const endpoint = new URL(url, globalThis.location?.href);
+  if (endpoint.username || endpoint.password
+      || (endpoint.protocol !== "https:" && !/^\/(?![\\/])/.test(url))) {
+    throw new Error("Invalid tile provider URL.");
+  }
+  if (attributionUrl) {
+    const link = new URL(attributionUrl);
+    if (link.protocol !== "https:" || link.username || link.password) {
+      throw new Error("Invalid tile attribution URL.");
+    }
+  }
+  return {url, attribution, attributionUrl, maxZoom};
+}
+
+function tileAttribution(provider) {
+  const title = escapeHtml(provider.attribution);
+  return provider.attributionUrl
+    ? `<a href="${escapeHtml(provider.attributionUrl)}">${title}</a>`
+    : title;
+}
 const LEGEND_KEY = "sp.map.legendOpen";
 const NEUTRAL_COLOR = "#475569";
 const PIN_PATH = "M14 1.8c-6.2 0-11.2 5-11.2 11.2 0 8.4 11.2 24.2 11.2 24.2S25.2 21.4 25.2 13C25.2 6.8 20.2 1.8 14 1.8z";
@@ -48,6 +86,7 @@ const STYLE = `
   background: #0f172a; color: #f8fafc; font: inherit; font-size: 0.8rem;
   max-width: 11rem; flex: 0 0 auto;
 }
+.sp-map-shell #sp-map-tile-status { color: #fecaca; font-size: 0.8rem; }
 .sp-map-shell #sp-map-view-meta, .sp-map-shell #sp-map-status {
   color: #94a3b8; font-size: 0.8rem; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
@@ -94,7 +133,7 @@ const STYLE = `
 }
 /* Keep the one-digit position and let larger counts grow away from the consumer badge. */
 .sp-map-shell .map-pin .count { left: calc(100% - 1.26rem - 4px); }
-.sp-map-shell .map-pin .consumer-badge { right: auto; left: -0.15rem; transform: translateX(-100%); }
+.sp-map-shell .map-pin .consumer-badge { right: auto; left: -0.15rem; background: var(--sp-map-badge-color, #14223b); transform: translateX(-100%); }
 .sp-map-shell .map-pin.is-offline svg .pin-body { opacity: 0.72; }
 .sp-map-shell .map-pin.is-offline svg .pin-stroke { stroke: #8a5a12; }
 .sp-map-shell .sp-map-object { width: 12px; height: 12px; border-radius: 50%; background: #334155; border: 2px solid #fff; }
@@ -270,28 +309,53 @@ export function createMapView(options) {
   if (!Leaflet) throw new Error("Leaflet is not loaded.");
   const root = options.root;
   const interval = options.refreshIntervalMs || SP_MAP_REFRESH_MS;
-  const tileUrl = Object.hasOwn(options, "tileUrl") ? options.tileUrl : TILE_URL;
-  const layers = new Map();
-  for (const layer of options.layers || []) {
-    if (!layer || typeof layer.id !== "string" || !layer.id || typeof layer.load !== "function") {
-      continue;
+
+  let views = [];
+  const layerEntries = new Map();
+  const viewVisibility = new Map();
+
+  function configureCatalog(catalog) {
+    const layers = new Map();
+    for (const layer of catalog.layers || []) {
+      if (typeof layer?.id === "string" && typeof layer.load === "function" && !layers.has(layer.id)) {
+        layers.set(layer.id, layer);
+      }
     }
-    if (layers.has(layer.id)) continue;
-    layers.set(layer.id, layer);
-  }
-  const views = [{ id: "devices", title: "Devices", layerIds: [] }];
-  const seenViews = new Set(["devices"]);
-  for (const view of options.views || []) {
-    if (!view || typeof view.id !== "string" || !view.id || seenViews.has(view.id)) continue;
-    const layerIds = Array.isArray(view.layerIds)
-      ? view.layerIds.filter((id) => layers.has(id))
-      : [];
-    views.push({
-      id: view.id,
-      title: view.title ? String(view.title) : view.id,
-      layerIds,
-    });
-    seenViews.add(view.id);
+    for (const [id, entry] of layerEntries) {
+      if (layers.has(id)) continue;
+      if (map.hasLayer(entry.group)) map.removeLayer(entry.group);
+      layerEntries.delete(id);
+    }
+    for (const [id, layer] of layers) {
+      if (!layerEntries.has(id)) {
+        layerEntries.set(id, {group: Leaflet.layerGroup(), items: new Map(), signatures: new Map()});
+      }
+      Object.assign(layerEntries.get(id), {load: layer.load, title: layer.title || id});
+    }
+    const next = new Map([["devices", {id: "devices", title: "Devices", layerIds: []}]]);
+    for (const view of catalog.views || []) {
+      if (typeof view?.id !== "string" || !view.id || next.has(view.id)) continue;
+      next.set(view.id, {
+        id: view.id,
+        title: String(view.title || view.id),
+        layerIds: [...new Set(view.layerIds || [])].filter(id => layers.has(id)),
+      });
+    }
+    for (const [id, hidden] of viewVisibility) {
+      if (!next.has(id)) viewVisibility.delete(id);
+      else for (const layerId of hidden) if (!layers.has(layerId)) hidden.delete(layerId);
+    }
+    if (!next.has(selectedViewId)) selectedViewId = "devices";
+    if (JSON.stringify(views) !== JSON.stringify([...next.values()])) {
+      views = [...next.values()];
+      viewSelect.replaceChildren(...views.map(view => {
+        const item = document.createElement("option");
+        item.value = view.id;
+        item.textContent = view.title;
+        return item;
+      }));
+      viewSelect.value = selectedViewId;
+    }
   }
 
   ensureStyle();
@@ -306,16 +370,11 @@ export function createMapView(options) {
   const viewSelect = document.createElement("select");
   viewSelect.id = "sp-map-view";
   viewSelect.setAttribute("aria-label", "Map view");
-  for (const view of views) {
-    const option = document.createElement("option");
-    option.value = view.id;
-    option.textContent = view.title;
-    viewSelect.append(option);
-  }
-  viewSelect.value = "devices";
   const viewMeta = document.createElement("span");
   viewMeta.id = "sp-map-view-meta";
-  viewCluster.append(viewSelect, viewMeta);
+  const layerControls = document.createElement("span");
+  layerControls.className = "sp-map-layer-controls";
+  viewCluster.append(viewSelect, layerControls, viewMeta);
   const actions = document.createElement("div");
   actions.className = "actions";
   const status = document.createElement("span");
@@ -329,18 +388,22 @@ export function createMapView(options) {
   auto.id = "sp-map-auto-refresh";
   auto.type = "checkbox";
   auto.checked = true;
-  autoLabel.append(auto, document.createTextNode("Auto-refresh"));
+  autoLabel.append(auto, document.createTextNode("Auto refresh"));
   const fitButton = document.createElement("button");
   fitButton.id = "sp-map-fit";
   fitButton.className = "secondary";
   fitButton.type = "button";
-  fitButton.textContent = "Fit";
+  fitButton.textContent = "Zoom Fit";
   const refreshButton = document.createElement("button");
   refreshButton.id = "sp-map-refresh";
   refreshButton.className = "secondary";
   refreshButton.type = "button";
   refreshButton.textContent = "Refresh";
-  actions.append(status, autoLabel, fitButton, refreshButton);
+  const tileStatus = document.createElement("span");
+  tileStatus.id = "sp-map-tile-status";
+  tileStatus.setAttribute("role", "status");
+  tileStatus.hidden = true;
+  actions.append(tileStatus, status, autoLabel, fitButton, refreshButton);
   header.append(title, viewCluster, actions);
   const frame = document.createElement("div");
   frame.className = "sp-map-frame";
@@ -410,31 +473,46 @@ export function createMapView(options) {
   frame.append(legend);
 
   const map = Leaflet.map(canvas, { worldCopyJump: true });
-  if (tileUrl) {
-    Leaflet.tileLayer(tileUrl, {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(map);
+  function setTileStatus(message) {
+    tileStatus.textContent = message;
+    tileStatus.hidden = !message;
+  }
+
+  try {
+    const provider = tileProvider(options);
+    if (provider) {
+      let failed = false;
+      const tiles = Leaflet.tileLayer(provider.url, {
+        maxZoom: provider.maxZoom,
+        attribution: tileAttribution(provider),
+      });
+      if (typeof tiles.on === "function") {
+        tiles.on("loading", () => { failed = false; });
+        tiles.on("tileerror", () => {
+          failed = true;
+          setTileStatus("Basemap tiles unavailable. Devices and layers are still available.");
+        });
+        tiles.on("load", () => {
+          if (!failed) setTileStatus("");
+        });
+      }
+      tiles.addTo(map);
+    }
+  } catch (_error) {
+    setTileStatus("Basemap provider configuration is invalid.");
   }
   Leaflet.control.scale({ metric: true, imperial: false, position: "bottomleft" }).addTo(map);
   const markerLayer = Leaflet.layerGroup().addTo(map);
   map.setView([20, 0], 2);
-  const layerEntries = new Map();
-  for (const layer of layers.values()) {
-    layerEntries.set(layer.id, {
-      load: layer.load,
-      group: Leaflet.layerGroup(),
-      items: new Map(),
-    });
-  }
-
   const markers = new Map();
+  const markerSignatures = new Map();
   let fitted = false;
   let selectedViewId = "devices";
   let timer = null;
   let current = null;
   let again = false;
   let closed = false;
+  configureCatalog(options);
 
   function selectedView() {
     return views.find((view) => view.id === selectedViewId) || views[0];
@@ -442,17 +520,20 @@ export function createMapView(options) {
 
   function visibleBounds() {
     const bounds = [];
-    for (const marker of markers.values()) {
+    for (const marker of map.hasLayer(markerLayer) ? markers.values() : []) {
       const point = marker.getLatLng();
       bounds.push([point.lat, point.lng]);
     }
     const active = new Set(selectedView().layerIds);
     for (const [id, entry] of layerEntries) {
-      if (!active.has(id)) continue;
+      if (!active.has(id) || !map.hasLayer(entry.group)) continue;
       for (const item of entry.items.values()) {
         if (typeof item.getLatLng === "function") {
           const point = item.getLatLng();
           bounds.push([point.lat, point.lng]);
+        } else if (typeof item.getBounds === "function") {
+          const box = item.getBounds();
+          if (box.isValid()) bounds.push(box.getSouthWest(), box.getNorthEast());
         }
       }
     }
@@ -473,14 +554,18 @@ export function createMapView(options) {
     for (const group of groups) {
       seen.add(group.key);
       const decoration = readDecoration(options.decorate, group);
+      const pin = pinHtml(group, decoration);
+      const html = popupHtml(group, decoration);
+      const signature = JSON.stringify([html, pin]);
+      if (markerSignatures.get(group.key) === signature) continue;
+      markerSignatures.set(group.key, signature);
       const icon = Leaflet.divIcon({
         className: "",
         iconSize: [28, 40],
         iconAnchor: [14, 40],
         popupAnchor: [0, -34],
-        html: pinHtml(group, decoration),
+        html: pin,
       });
-      const html = popupHtml(group, decoration);
       let marker = markers.get(group.key);
       if (!marker) {
         marker = Leaflet.marker([group.latitude, group.longitude], { icon });
@@ -489,18 +574,17 @@ export function createMapView(options) {
         markers.set(group.key, marker);
       } else {
         const popup = marker.getPopup();
-        const open = Boolean(popup && popup.isOpen());
         marker.setIcon(icon);
         marker.setLatLng([group.latitude, group.longitude]);
-        if (popup) popup.setContent(html);
+        if (popup) updatePopup(popup, html);
         else marker.bindPopup(html);
-        if (open) marker.openPopup();
       }
     }
     for (const [key, marker] of markers) {
       if (seen.has(key)) continue;
       markerLayer.removeLayer(marker);
       markers.delete(key);
+      markerSignatures.delete(key);
     }
     const accepted = groups.reduce((sum, group) => sum + group.deviceCount, 0);
     const sites = groups.length;
@@ -508,14 +592,28 @@ export function createMapView(options) {
       ? `${accepted} device${accepted === 1 ? "" : "s"} · ${sites} site${sites === 1 ? "" : "s"}`
       : "No mapped devices";
     viewMeta.textContent = formatUpdated(new Date());
-    if (!fitted && groups.length) fit();
+    if (!fitted && groups.length && selectedViewId === "devices") fit();
+  }
+
+  function updatePopup(popup, content) {
+    // Leaflet normally pans when an already open popup gets new content.
+    const options = popup.options;
+    if (!options) return popup.setContent(content);
+    const autoPan = options.autoPan;
+    options.autoPan = false;
+    try {
+      popup.setContent(content);
+    } finally {
+      options.autoPan = autoPan;
+    }
   }
 
   function rememberItem(entry, id, layer, label) {
     const content = document.createElement("span");
     content.textContent = label;
+    content.style.whiteSpace = "pre-line";
     const popup = layer.getPopup && layer.getPopup();
-    if (popup && popup.setContent) popup.setContent(content);
+    if (popup && popup.setContent) updatePopup(popup, content);
     else if (layer.bindPopup) layer.bindPopup(content);
     entry.items.set(id, layer);
     return layer;
@@ -525,7 +623,17 @@ export function createMapView(options) {
     if (!object || typeof object !== "object" || object.id == null || object.id === "") return;
     const id = String(object.id);
     const label = object.label == null ? "" : String(object.label);
-    const existing = entry.items.get(id);
+    const signature = JSON.stringify(object);
+    if (entry.signatures.get(id) === signature) return;
+    entry.signatures.set(id, signature);
+    let existing = entry.items.get(id);
+    if (existing && existing.spMapKind !== object.kind) {
+      entry.group.removeLayer(existing);
+      entry.items.delete(id);
+      existing = null;
+    }
+    const style = {color: markerColor(object.color)};
+    if (!object.color) style.color = "#334155";
     if (object.kind === "polyline" && Array.isArray(object.positions)) {
       const positions = object.positions.filter((pair) => (
         Array.isArray(pair) && validPosition(pair[0], pair[1])
@@ -536,7 +644,8 @@ export function createMapView(options) {
         rememberItem(entry, id, existing, label);
         return;
       }
-      const line = Leaflet.polyline(positions, { color: "#334155" }).addTo(entry.group);
+      const line = Leaflet.polyline(positions, style).addTo(entry.group);
+      line.spMapKind = object.kind;
       rememberItem(entry, id, line, label);
       return;
     }
@@ -553,8 +662,9 @@ export function createMapView(options) {
       }
       const circle = Leaflet.circle([object.latitude, object.longitude], {
         radius: object.radius,
-        color: "#334155",
+        ...style,
       }).addTo(entry.group);
+      circle.spMapKind = object.kind;
       rememberItem(entry, id, circle, label);
       return;
     }
@@ -563,14 +673,15 @@ export function createMapView(options) {
       existing.setLatLng([object.latitude, object.longitude]);
       existing.setIcon && existing.setIcon(Leaflet.divIcon({
         className: "",
-        html: `<div class="sp-map-object"></div>`,
+        html: `<div class="sp-map-object" style="background:${style.color}"></div>`,
       }));
       rememberItem(entry, id, existing, label);
       return;
     }
     const marker = Leaflet.marker([object.latitude, object.longitude], {
-      icon: Leaflet.divIcon({ className: "", html: `<div class="sp-map-object"></div>` }),
+      icon: Leaflet.divIcon({ className: "", html: `<div class="sp-map-object" style="background:${style.color}"></div>` }),
     }).addTo(entry.group);
+    marker.spMapKind = object.kind;
     rememberItem(entry, id, marker, label);
   }
 
@@ -581,7 +692,7 @@ export function createMapView(options) {
     } catch (_error) {
       return;
     }
-    if (!Array.isArray(objects)) return;
+    if (closed || !Array.isArray(objects)) return;
     const seen = new Set();
     for (const object of objects) {
       if (!object || object.id == null || object.id === "") continue;
@@ -592,24 +703,46 @@ export function createMapView(options) {
       if (seen.has(id)) continue;
       entry.group.removeLayer(layer);
       entry.items.delete(id);
+      entry.signatures.delete(id);
     }
   }
 
   function showSelectedLayers() {
-    const active = new Set(selectedView().layerIds);
+    const view = selectedView();
+    if (!viewVisibility.has(view.id)) viewVisibility.set(view.id, new Set());
+    const hidden = viewVisibility.get(view.id);
+    const active = new Set(view.layerIds.filter(id => !hidden.has(id)));
     for (const [id, entry] of layerEntries) {
       const visible = active.has(id);
       if (visible && !map.hasLayer(entry.group)) entry.group.addTo(map);
       if (!visible && map.hasLayer(entry.group)) map.removeLayer(entry.group);
     }
+    const showDevices = view.id === "devices" || options.showDevicesWithLayers !== false;
+    if (showDevices && !map.hasLayer(markerLayer)) markerLayer.addTo(map);
+    if (!showDevices && map.hasLayer(markerLayer)) map.removeLayer(markerLayer);
+    const controlsKey = JSON.stringify([view.id, view.layerIds.map(id => [id, layerEntries.get(id).title])]);
+    if (layerControls.dataset.catalog !== controlsKey) {
+      layerControls.dataset.catalog = controlsKey;
+      layerControls.replaceChildren(...view.layerIds.map(id => {
+        const label = document.createElement("label");
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = !hidden.has(id);
+        input.addEventListener("change", () => {
+          if (input.checked) hidden.delete(id);
+          else hidden.add(id);
+          showSelectedLayers();
+        });
+        label.append(input, document.createTextNode(layerEntries.get(id).title));
+        return label;
+      }));
+    }
+    return view.layerIds;
   }
 
   async function loadSelectedLayers() {
-    showSelectedLayers();
-    const active = new Set(selectedView().layerIds);
-    for (const [id, entry] of layerEntries) {
-      if (active.has(id)) await reloadLayer(entry);
-    }
+    const ids = showSelectedLayers();
+    await Promise.all(ids.map(id => reloadLayer(layerEntries.get(id))));
   }
 
   async function doRefresh() {
@@ -630,11 +763,21 @@ export function createMapView(options) {
     try {
       const devices = await options.loadDevices();
       if (!Array.isArray(devices)) throw new Error("Device data is unavailable.");
-      renderDevices(devices);
+      if (!closed) renderDevices(devices);
     } catch (error) {
       status.textContent = error && error.message
         ? error.message
         : "Device data is unavailable.";
+    }
+    if (closed) return;
+    if (typeof options.loadCatalog === "function") {
+      try {
+        const catalog = await options.loadCatalog();
+        if (closed) return;
+        configureCatalog(catalog);
+      } catch (_error) {
+        status.textContent += " · Layers unavailable";
+      }
     }
     await loadSelectedLayers();
   }
@@ -694,7 +837,17 @@ export function createMapView(options) {
       : "devices";
     selectedViewId = next;
     viewSelect.value = next;
-    loadSelectedLayers();
+    showSelectedLayers();
+    if (current) again = true;
+    else {
+      current = loadSelectedLayers().finally(() => {
+        current = null;
+        if (again && !closed) {
+          again = false;
+          return refresh();
+        }
+      });
+    }
   });
   auto.addEventListener("change", () => {
     if (auto.checked) startTimer();
