@@ -29,6 +29,15 @@ For one analysis candidate, load stored Events that share a member or the same
 
 `analysis_ref` is the transient `cand-` or `event-` id from the current run.
 It is recorded for diagnosis. It is not the persistent Event id.
+
+`provenance.source_hub_id` is the source installation. `device_id` stays the
+existing Local device id and is unique within that installation. The same
+device id string from another installation is not rewritten into a new
+identifier.
+
+This match-then-POST/PUT sequence does not lock the destination. Two
+overlapping executions can both observe no Event and both create one.
+Sequential manual publication is the supported execution model.
 """
 
 from __future__ import annotations
@@ -110,11 +119,13 @@ def _members(candidate: Any) -> list[dict[str, str]]:
     return members
 
 
-def records_from_result(result: Any, *, published_at: datetime) -> list[dict[str, Any]]:
+def records_from_result(result: Any, *, source_hub_id: str) -> list[dict[str, Any]]:
     """Open candidates and promoted Events from one CorrelationResult."""
     correlation = result.correlation
     if correlation is None:
         return []
+    if not isinstance(source_hub_id, str) or not source_hub_id.strip():
+        raise ValueError("source_hub_id is required")
     promoted_at = {
         event.event_id: event.promoted_at
         for event in correlation.events
@@ -122,7 +133,7 @@ def records_from_result(result: Any, *, published_at: datetime) -> list[dict[str
     }
     snapshot = result.snapshot
     provenance = {
-        "published_at": _iso(published_at),
+        "source_hub_id": source_hub_id.strip(),
         "snapshot_id": snapshot.snapshot_id,
         "complete_snapshot": (snapshot.fetch_meta or {}).get("complete_snapshot"),
         "parameters": dict(getattr(correlation, "parameters", {}) or {}),

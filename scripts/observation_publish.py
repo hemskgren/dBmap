@@ -546,16 +546,33 @@ def _related_events(
     return list(found.values())
 
 
+def source_installation_id(base_url: str, ca_file: str, token: str) -> str:
+    """Read the source Hub's configured installation id."""
+    status = request_json(base_url, ca_file, token, "GET", "/api/v1/hub/status")
+    hub_id = status.get("hub_id") if isinstance(status, dict) else None
+    if not isinstance(hub_id, str) or not hub_id.strip():
+        raise MapAnalysisError("source Hub status did not include hub_id")
+    return hub_id.strip()
+
+
+def _publication_connection(
+    base_url: str, ca_file: str, token: str, args: argparse.Namespace,
+) -> tuple[str, str, str]:
+    return getattr(args, "publish_connection", None) or (base_url, ca_file, token)
+
+
 def cmd_publish_events(base_url: str, ca_file: str, token: str, args: argparse.Namespace) -> int:
-    published_at = datetime.now(UTC)
     result, _fetch_meta, summary = fetch_and_analyze(base_url, ca_file, token, args)
+    destination = _publication_connection(base_url, ca_file, token, args)
+    source_hub_id = source_installation_id(base_url, ca_file, token)
     print("Hub → analyze() summary")
     for line in summary:
         print(f"  {line}")
     if getattr(args, "last", None):
         print(f"  window_utc={args.since} to {args.until}")
-    records = records_from_result(result, published_at=published_at)
-    known = _related_events(base_url, ca_file, token, records)
+    print(f"  source_hub_id={source_hub_id}")
+    records = records_from_result(result, source_hub_id=source_hub_id)
+    known = _related_events(*destination, records)
     outcomes: list[dict[str, str]] = []
     for record in records:
         decision = match_publication(record, known)
@@ -576,10 +593,10 @@ def cmd_publish_events(base_url: str, ca_file: str, token: str, args: argparse.N
             })
             continue
         if decision.action == "create":
-            written = request_json(base_url, ca_file, token, "POST", "/api/v1/events", record)
+            written = request_json(*destination, "POST", "/api/v1/events", record)
         else:
             written = request_json(
-                base_url, ca_file, token, "PUT",
+                *destination, "PUT",
                 f"/api/v1/events/{decision.event_id}", record,
             )
         if not isinstance(written, dict) or not isinstance(written.get("event"), dict):
@@ -733,6 +750,10 @@ def build_parser() -> argparse.ArgumentParser:
     events_parser = destinations.add_parser(
         "events",
         help="Publish open candidates and promoted Events through the Events API",
+    )
+    events_parser.add_argument(
+        "--publish-target", choices=("local", "regional"),
+        help="Destination Hub (defaults to the analysis source selected by --target)",
     )
     add_shared_analysis_arguments(events_parser)
     events_parser.add_argument(

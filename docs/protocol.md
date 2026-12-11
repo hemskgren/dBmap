@@ -703,15 +703,21 @@ Pass `pagination.snapshot_id` from the first page on later requests so concurren
 
 `event_id` is assigned when an Event is created and does not change when membership grows or the state moves from `candidate` to `promoted`. `analysis_ref` stores the current analysis candidate or promoted id. Those analysis ids are not stable across snapshots, so they are not the persistent identity.
 
-`scripts/observation_publish.py publish events` matches each analysis result to stored Events:
+`scripts/observation_publish.py publish events` reads Observations from the analysis source and writes Events to the publication destination. `--target` selects the source. `--publish-target` selects the destination and defaults to the source. See [Observation publishing](observation-publish.md).
 
-- Members are the existing device id and Observation id. dBmap passes the analysis `node_id` through as `device_id` because that is the Local device id. Observation reports are not copied.
+The script matches each analysis result to stored Events on the destination:
+
+- Members are the existing device id and Observation id. dBmap passes the analysis `node_id` through as `device_id` because that is the Local device id. `provenance.source_hub_id` records the source installation. The same device id string from another installation is a different device; the script does not invent a second device identifier. Observation reports are not copied.
 - No intersecting Event and an unused analysis reference creates an Event.
 - The same members, or stored members that are a subset of the new members, update that Event. A promoted Event is left unchanged when a later result is only a candidate.
 - A shorter window whose members are a subset of a stored Event does not remove members, demote the Event, or delete anything.
 - A partial member overlap, a match against more than one Event, or an analysis reference that points at a different Event is reported as a conflict. The script does not merge or create another Event for that result.
 
 Repeating the same analysis therefore updates or leaves the same Event. It does not replace the whole table.
+
+Matching is a read followed by one POST or PUT. It does not lock the destination. Two overlapping publisher executions can both see no matching Event and both create one. Sequential manual publication is the supported execution model. There is no general reconciliation or processing engine.
+
+An Event list snapshot fixes which `events.id` values are included. It does not freeze the later contents of those rows. A revision of an included Event remains visible. An Event created after the snapshot starts is excluded. An interval filter omits an Event that has no endpoint when that bound is set.
 
 The local web UI accepts an admin or viewer bearer token. Viewer access is
 limited to session, Hub status, device summaries, device details, and
@@ -720,7 +726,7 @@ is derived from the most recent Hub keepalive: online within `DBMAP_DEVICE_ONLIN
 otherwise offline. See the [local deployment guide](./local-deployment.md)
 for configuring the two local tokens.
 
-Event and track APIs, a general node polling endpoint, and configuration
+Track APIs, a general node polling endpoint, and configuration
 delivery are not implemented.
 
 ### EAR runtime diagnostic snapshot

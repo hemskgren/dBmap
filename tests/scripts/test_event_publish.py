@@ -111,7 +111,32 @@ def test_parser_rejects_last_with_absolute_bounds():
     ])
     with pytest.raises(SystemExit):
         publish._validate_shared_args(parser, conflicting)
-    assert getattr(args, "publish_target", None) is None
+
+
+def test_events_publish_target_is_independent_of_the_source(monkeypatch):
+    monkeypatch.setenv("REGIONAL_ACCESS_TOKEN", "regional-session")
+    parser = publish.build_parser()
+    args = parser.parse_args([
+        "--target", "local",
+        "--hub-host", "hub.local",
+        "--ca", "local.crt",
+        "--regional-url", "https://regional.test/",
+        "--regional-ca", "regional.crt",
+        "publish", "events",
+        "--publish-target", "regional",
+        "--last", "15m",
+    ])
+    assert args.destination == "events"
+    assert args.publish_target == "regional"
+    monkeypatch.setattr(
+        publish, "validate_hub_connection", lambda *_: ("https://hub.local:8443", "local-token"),
+    )
+    assert publish.connection_for_target(args, parser, args.target) == (
+        "https://hub.local:8443", "local.crt", "local-token",
+    )
+    assert publish.connection_for_target(args, parser, args.publish_target) == (
+        "https://regional.test", "regional.crt", "regional-session",
+    )
 
 
 def test_records_include_candidates_without_position():
@@ -130,8 +155,10 @@ def test_records_include_candidates_without_position():
         correlation=SimpleNamespace(candidates=[candidate], events=[], parameters={}),
         snapshot=SimpleNamespace(snapshot_id=7, fetch_meta={"complete_snapshot": True}),
     )
-    records = records_from_result(result, published_at=datetime(2026, 5, 1, tzinfo=UTC))
+    records = records_from_result(result, source_hub_id="se-sth-01")
     assert records[0]["state"] == "candidate"
     assert records[0]["members"] == [{"device_id": "EAR-1", "observation_id": "obs-1"}]
+    assert records[0]["analysis"]["provenance"]["source_hub_id"] == "se-sth-01"
+    assert "published_at" not in records[0]["analysis"]["provenance"]
     assert "localization" not in records[0]["analysis"]
     assert "payload" not in records[0]["analysis"]
