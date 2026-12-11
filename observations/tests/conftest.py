@@ -7,6 +7,7 @@ from app import policy
 from app.config import settings
 
 settings.database_url = "sqlite:///" + str(Path("/tmp/dbmap-observations-test.db"))
+settings.mqtt_enabled = False
 settings.admin_token = "test-admin-token-analysis-0001"
 settings.viewer_token = "test-viewer-token-analysis-0001"
 os.environ["DBMAP_ADMIN_TOKEN"] = settings.admin_token

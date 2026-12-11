@@ -2,6 +2,11 @@ FROM python:3.14-slim
 
 WORKDIR /app
 COPY . /app
+COPY --from=sp_packages sp-observation-web/src/lifecycle.js /tmp/sp-observation-lifecycle.js
+COPY --from=sp_packages sp-observation-web/src/tab.js /tmp/sp-observation-tab.js
+RUN cat /tmp/sp-observation-lifecycle.js /tmp/sp-observation-tab.js /app/observation-lifecycle.js > /tmp/observation-lifecycle.js \
+    && mv /tmp/observation-lifecycle.js /app/observation-lifecycle.js \
+    && rm /tmp/sp-observation-lifecycle.js /tmp/sp-observation-tab.js
 
 COPY --from=sp_packages sp-security-web/stamp.py /tmp/sp-security-stamp.py
 COPY --from=sp_packages sp-security-web/src/security.js /tmp/security.js

@@ -25,6 +25,14 @@ def active_broker() -> BrokerTelemetry | None:
     return broker
 
 
+def _committed_reference(username: str) -> str | None:
+    with SessionLocal() as db:
+        row = db.scalar(select(NodeCredential).where(NodeCredential.mqtt_username == username))
+        if row is None or row.issued_at is None:
+            return None
+        return f"{row.mqtt_username}/{row.issued_at.isoformat()}"
+
+
 def _credential_for(username: str, reference: str) -> str | None:
     with SessionLocal() as db:
         row = db.scalar(select(NodeCredential).where(NodeCredential.mqtt_username == username))
@@ -99,7 +107,7 @@ def start_mqtt_telemetry() -> None:
     )
     try:
         channel.start()
-        channel.recover(_command)
+        channel.recover(_command, _committed_reference)
         _publish_known(channel)
         channel.exclude(_configured_exclusions())
     except (OSError, MqttSecurityError):
@@ -108,6 +116,9 @@ def start_mqtt_telemetry() -> None:
     broker = channel
 
 
-def finish_rotation(username: str) -> None:
-    if broker is not None:
-        broker.finish(username)
+def finish_rotation(username: str) -> bool:
+    if broker is None:
+        return True
+    from app.mqtt_security import _command
+
+    return broker.resolve_prepared_client(_command, username, _committed_reference(username))

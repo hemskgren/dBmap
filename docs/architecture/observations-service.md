@@ -78,3 +78,35 @@ An optional extra such as `sp-security[mqtt]` is one possible shape. It is not a
 This is a separate SP change. It is a prerequisite that must be finished before O3, or approved explicitly as part of starting O3. O1 does not change the SP Security dependencies, MQTT modules, or instrumentation.
 
 Generic transport, reception, identity, security, deduplication, persistence, retention, and provenance stay candidates for later SP reuse. dBmap observation schemas, acoustic algorithms, scoring, localization, Candidate promotion, Event correlation, and Track processing stay product functionality. No new SP package is created for this target.
+
+## Database names for the planned clean deployment
+
+Use service-based SQLite filenames consistently in Local and Regional
+installations: `hub.db` for Hub, `observations.db` for Observations, and
+`operations.db` for Operations. Existing installations retain
+`bootstrap.db` until the clean deployment. Moving report ownership does
+not require a Hub database rename.
+
+## Local report intake
+
+Hub controls registration and lifecycle. Its broker account provisions a
+read-only Observations credential with subscription and delivery permission
+for `esp-ear/local/+/observation`. A device credential grants publication
+only to its own literal topic when it is an active Ear. Deactivation
+removes its ACL and disables the broker client, closing existing sessions.
+Hub startup reconciles the broker permissions against persisted lifecycle.
+
+Observations receives traffic through the existing broker over authenticated
+TLS and matches the normalized payload device ID to the delivered topic.
+Reports delivered before deactivation were admitted by the broker at the
+time of publication. Device administration requires a working Hub; the
+existing broker permissions continue to govern publication while Hub is
+unavailable.
+
+For the Local cutover, configure a distinct
+`DBMAP_OBSERVATIONS_MQTT_PASSWORD` and enable
+`DBMAP_OBSERVATIONS_MQTT_ENABLED=true`. The Local Compose configuration
+uses the same flag to suppress the legacy Hub report listener. Public list
+and count routes go directly to Observations; Hub reads the current
+admission counters from Observations while keeping device-reported
+telemetry in Hub. Clear and prune operate on the Observations report store.

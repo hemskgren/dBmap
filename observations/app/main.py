@@ -1,5 +1,5 @@
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import Depends, FastAPI, HTTPException
 from sensor_platform.security.instrumentation import note_audit
@@ -7,6 +7,7 @@ from sensor_platform.security.source import CaptureOriginalPeer
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.api import Principal, require_policy, router
+from app.config import settings
 from app.db import init_db
 from app.sp_security import inventory, require_security_identity, security
 
@@ -25,7 +26,12 @@ def require_security_admin(
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    with security.run():
+    transport = nullcontext()
+    if settings.mqtt_enabled:
+        from app.mqtt_reports import report_subscriber
+
+        transport = report_subscriber()
+    with security.run(), transport:
         yield
 
 

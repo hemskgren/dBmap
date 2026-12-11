@@ -5,11 +5,18 @@ from pathlib import Path
 from typing import Any
 
 from sensor_platform.device_monitor.api import DeviceMonitoringAPI
-from sqlalchemy import delete, func, or_, select
+from sensor_platform.observation import ReportStore
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import device_diag, device_monitor, firmware_catalog, observation_stats
+from app import (
+    device_diag,
+    device_monitor,
+    firmware_catalog,
+    observation_stats,
+    observations_client,
+)
 from app.config import settings
 from app.db import lock_device_writes
 from app.device_route import resolve_external_device_route
@@ -24,7 +31,6 @@ from app.pagination import (
     max_sqlite_rowid,
     page_offset,
     resolve_snapshot_id,
-    validate_page_params,
 )
 
 monitoring_api = DeviceMonitoringAPI(prefix="/api/v1/nodes")
@@ -69,6 +75,7 @@ from app.mqtt_security import (
     MqttSecurityError,
     broker_lifecycle_matches,
     ensure_node_security,
+    prepare_node_security,
     remove_node_security,
     restore_node_security,
     set_node_security_active,
@@ -301,14 +308,8 @@ def rotate_pending_bootstrap_token(db: Session, node_id: str) -> str:
     return token
 
 
-def provision(db: Session, body: ProvisionRequest) -> ProvisionResponse:
-    external_route = None
-    if body.mqtt_profile == "external":
-        external_route = resolve_external_device_route(settings)
-        if external_route is None:
-            raise ValueError("external call-home route is not configured")
-    lock_device_writes(db)
-    row = db.get(BootstrapToken, token_hash(body.bootstrap_token))
+def _provisioning_state(db: Session, bootstrap_hash: str) -> tuple[BootstrapToken, Node, bool]:
+    row = db.get(BootstrapToken, bootstrap_hash)
     if row is None or row.consumed_at is not None:
         raise ValueError("invalid or consumed bootstrap token")
 
@@ -326,39 +327,75 @@ def provision(db: Session, body: ProvisionRequest) -> ProvisionResponse:
     if not initial and not recovery:
         raise AlreadyProvisioned("device is already provisioned")
 
-    password = new_token()
-    username = node.node_id.lower()
-    cred = db.get(NodeCredential, node.node_id)
-    if cred is None:
-        cred = NodeCredential(node_id=node.node_id, mqtt_username=username)
-        db.add(cred)
-    cred.mqtt_username = username
-    cred.issued_at = datetime.now(UTC)
-    device_api_token = _store_device_api_token(cred)
-    if settings.mqtt_enabled:
-        ensure_node_security(
-            node.node_type, node.node_id, password,
-            reference=f"{username}/{cred.issued_at.isoformat()}",
-        )
+    return row, node, initial
 
-    if initial:
-        node.provisioning_state = "provisioned"
-    node.recovery_opened_at = None
-    node.hardware_revision = body.hardware_revision
-    node.availability = "RECOVERING"
 
-    reported = db.get(ReportedState, node.node_id)
-    if reported is None:
-        reported = ReportedState(node_id=node.node_id)
-        db.add(reported)
-    reported.hardware_revision = body.hardware_revision
-    reported.firmware_version = body.firmware_version
+def _finalize_provisioning_rotation(finalize, username: str) -> None:
+    try:
+        if not finalize(username):
+            log.warning("MQTT rotation for %s awaits broker reconciliation", username)
+    except Exception:
+        log.exception("Could not reconcile durable MQTT rotation for %s", username)
 
-    row.consumed_at = datetime.now(UTC)
-    db.commit()
+
+def provision(db: Session, body: ProvisionRequest) -> ProvisionResponse:
+    external_route = None
+    if body.mqtt_profile == "external":
+        external_route = resolve_external_device_route(settings)
+        if external_route is None:
+            raise ValueError("external call-home route is not configured")
     from app.mqtt_telemetry import finish_rotation
 
-    finish_rotation(username)
+    bootstrap_hash = token_hash(body.bootstrap_token)
+    _, candidate, _ = _provisioning_state(db, bootstrap_hash)
+    node_id = candidate.node_id
+    username = node_id.lower()
+    # SQLite stores a naive UTC timestamp. Use its persisted representation in
+    # the journal and on the broker so startup can recognize a completed commit.
+    issued_at = datetime.now(UTC).replace(tzinfo=None)
+    db.rollback()
+    intent = prepare_node_security(node_id, f"{username}/{issued_at.isoformat()}") if settings.mqtt_enabled else None
+    try:
+        lock_device_writes(db)
+        row, node, initial = _provisioning_state(db, bootstrap_hash)
+        if node.node_id != node_id:
+            raise ValueError("bootstrap token device changed")
+        password = new_token()
+        cred = db.get(NodeCredential, node.node_id)
+        if cred is None:
+            cred = NodeCredential(node_id=node.node_id, mqtt_username=username)
+            db.add(cred)
+        cred.mqtt_username = username
+        cred.issued_at = issued_at
+        device_api_token = _store_device_api_token(cred)
+        if settings.mqtt_enabled:
+            ensure_node_security(
+                node.node_type, node.node_id, password,
+                intent=intent,
+            )
+
+        if initial:
+            node.provisioning_state = "provisioned"
+        node.recovery_opened_at = None
+        node.hardware_revision = body.hardware_revision
+        node.availability = "RECOVERING"
+
+        reported = db.get(ReportedState, node.node_id)
+        if reported is None:
+            reported = ReportedState(node_id=node.node_id)
+            db.add(reported)
+        reported.hardware_revision = body.hardware_revision
+        reported.firmware_version = body.firmware_version
+
+        row.consumed_at = datetime.now(UTC)
+        db.commit()
+    except Exception:
+        db.rollback()
+        if intent is not None:
+            _finalize_provisioning_rotation(finish_rotation, username)
+        raise
+    if intent is not None:
+        _finalize_provisioning_rotation(finish_rotation, username)
 
     t = topics_for(node.node_type, node.node_id)
     return ProvisionResponse(
@@ -777,6 +814,12 @@ def reconcile_broker_lifecycle(db: Session) -> list[dict[str, Any]]:
     is not treated as a successful restore.
     """
     nodes = db.scalars(select(Node).order_by(Node.node_id)).all()
+    from app.mqtt_telemetry import active_broker
+
+    broker = active_broker()
+    if broker is not None:
+        pending = {row["username"] for row in broker.rotations.rows()}
+        nodes = [node for node in nodes if node.node_id.lower() not in pending or node.lifecycle_state != "active"]
     return reconcile_administrative_lifecycle(
         nodes,
         matches=broker_lifecycle_matches,
@@ -842,38 +885,20 @@ def ingest_observation(
         raise ValueError("node is deactivated")
     body.identity.node_id = node_id
 
-    observation_id = str(body.identity.observation_id)
-    sequence_number = body.identity.sequence_number
-    existing = db.scalars(
-        select(Observation).where(
-            Observation.node_id == node_id,
-            Observation.sequence_number == sequence_number,
-        )
-    ).first()
-    if existing is not None:
-        if existing.observation_id != observation_id:
-            raise ValueError(
-                "sequence_number already registered with a different observation_id"
-            )
-        if received_at is not None:
-            observation_stats.record_hub(db, node_id, "duplicates", received_at)
-            db.commit()
-        return False
-
-    db.add(
-        Observation(
-            observation_id=observation_id,
-            node_id=node_id,
-            sequence_number=sequence_number,
-            event_time_utc=body.context.event_time_utc,
-            payload_json=observation_payload_json(body),
-            received_time_utc=received_at or datetime.now(UTC),
-        )
+    inserted = observation_store.append(
+        db,
+        node_id=node_id,
+        observation_id=str(body.identity.observation_id),
+        sequence_number=body.identity.sequence_number,
+        event_time_utc=body.context.event_time_utc,
+        received_time_utc=received_at or datetime.now(UTC),
+        payload_json=observation_payload_json(body),
     )
     if received_at is not None:
-        observation_stats.record_hub(db, node_id, "accepted", received_at)
-    db.commit()
-    return True
+        observation_stats.record_hub(db, node_id, "accepted" if inserted else "duplicates", received_at)
+    if inserted or received_at is not None:
+        db.commit()
+    return inserted
 
 
 ObservationListOrder = ListOrder
@@ -882,20 +907,7 @@ MAX_OBSERVATION_PAGE_SIZE = MAX_PAGE_SIZE
 ObservationListResult = PageResult[ObservationView]
 
 
-def _observation_filter_clause(
-    *,
-    node_id: str | None,
-    observation_id: str | None,
-    snapshot_id: int | None,
-):
-    clauses = []
-    if node_id is not None:
-        clauses.append(Observation.node_id == node_id.upper())
-    if observation_id is not None:
-        clauses.append(Observation.observation_id == observation_id)
-    if snapshot_id is not None:
-        clauses.append(Observation.id <= snapshot_id)
-    return clauses
+observation_store = ReportStore(Observation)
 
 
 def list_observations_page(
@@ -910,80 +922,24 @@ def list_observations_page(
     received_from: datetime | None = None,
     received_before: datetime | None = None,
 ) -> ObservationListResult:
-    """
-    Return one page of observation reports.
-
-    Filters are applied before count and pagination. Ordering is deterministic
-    with unique ``id`` as tie-breaker. Snapshot freezes on Observation.id
-    (autoincrement integer).
-    """
-    order = validate_page_params(page, page_size, order)
-
-    base_filters = _observation_filter_clause(
-        node_id=node_id,
-        observation_id=observation_id,
-        snapshot_id=None,
+    result = observation_store.page(
+        db, node_id=node_id.upper() if node_id is not None else None,
+        observation_id=observation_id, page=page, page_size=page_size, order=order,
+        snapshot_id=snapshot_id, received_from=received_from, received_before=received_before,
     )
-    if (
-        received_from is not None
-        and received_before is not None
-        and received_from >= received_before
-    ):
-        raise ValueError("received_from must precede received_before")
-    if received_from is not None:
-        base_filters.append(Observation.received_time_utc >= received_from.astimezone(UTC))
-    if received_before is not None:
-        base_filters.append(Observation.received_time_utc < received_before.astimezone(UTC))
-    max_id_stmt = select(func.max(Observation.id))
-    for clause in base_filters:
-        max_id_stmt = max_id_stmt.where(clause)
-    current_max_id = db.scalar(max_id_stmt)
-    if current_max_id is not None:
-        current_max_id = int(current_max_id)
-    effective_snapshot = resolve_snapshot_id(snapshot_id, current_max_id)
-
-    filters = base_filters
-    if effective_snapshot is not None:
-        filters.append(Observation.id <= effective_snapshot)
-    count_stmt = select(func.count()).select_from(Observation)
-    for clause in filters:
-        count_stmt = count_stmt.where(clause)
-    total = int(db.scalar(count_stmt) or 0)
-    total_pages = compute_total_pages(total, page_size)
-
-    statement = select(Observation)
-    for clause in filters:
-        statement = statement.where(clause)
-    if order == "newest":
-        statement = statement.order_by(
-            Observation.received_time_utc.desc(),
-            Observation.id.desc(),
+    items = [
+        ObservationView(
+            **json.loads(row.payload_json),
+            received_time_utc=(
+                row.received_time_utc if row.received_time_utc.tzinfo is not None
+                else row.received_time_utc.replace(tzinfo=UTC)
+            ),
         )
-    else:
-        statement = statement.order_by(
-            Observation.received_time_utc.asc(),
-            Observation.id.asc(),
-        )
-    rows = db.scalars(
-        statement.offset(page_offset(page, page_size)).limit(page_size)
-    ).all()
-
-    items: list[ObservationView] = []
-    for row in rows:
-        payload = json.loads(row.payload_json)
-        received_at = row.received_time_utc
-        if received_at.tzinfo is None:
-            received_at = received_at.replace(tzinfo=UTC)
-        items.append(ObservationView(**payload, received_time_utc=received_at))
-
+        for row in result.items
+    ]
     return PageResult(
-        items=items,
-        total=total,
-        page=page,
-        page_size=page_size,
-        total_pages=total_pages,
-        order=order,
-        snapshot_id=effective_snapshot,
+        items=items, total=result.total, page=result.page, page_size=result.page_size,
+        total_pages=result.total_pages, order=result.order, snapshot_id=result.snapshot_id,
     )
 
 
@@ -1013,14 +969,9 @@ def count_observations(
     *,
     observation_id: str | None = None,
 ) -> int:
-    statement = select(func.count()).select_from(Observation)
-    for clause in _observation_filter_clause(
-        node_id=node_id,
-        observation_id=observation_id,
-        snapshot_id=None,
-    ):
-        statement = statement.where(clause)
-    return int(db.scalar(statement) or 0)
+    return observation_store.count(
+        db, node_id=node_id.upper() if node_id is not None else None, observation_id=observation_id,
+    )
 
 
 def latest_observation_received_at(
@@ -1029,16 +980,9 @@ def latest_observation_received_at(
     *,
     observation_id: str | None = None,
 ) -> datetime | None:
-    """Newest observation receive timestamp without loading observation rows."""
-    statement = select(func.max(Observation.received_time_utc))
-    for clause in _observation_filter_clause(
-        node_id=node_id,
-        observation_id=observation_id,
-        snapshot_id=None,
-    ):
-        statement = statement.where(clause)
-    value = db.scalar(statement)
-    return value if isinstance(value, datetime) else None
+    return observation_store.latest(
+        db, node_id=node_id.upper() if node_id is not None else None, observation_id=observation_id,
+    )
 
 
 def count_unique_observations(
@@ -1047,14 +991,10 @@ def count_unique_observations(
     *,
     observation_id: str | None = None,
 ) -> int:
-    statement = select(func.count(func.distinct(Observation.observation_id)))
-    for clause in _observation_filter_clause(
-        node_id=node_id,
-        observation_id=observation_id,
-        snapshot_id=None,
-    ):
-        statement = statement.where(clause)
-    return int(db.scalar(statement) or 0)
+    return observation_store.count_unique(
+        db, node_id=node_id.upper() if node_id is not None else None,
+        observation_id=observation_id, per_device=False,
+    )
 
 
 def apply_reported(
@@ -1201,6 +1141,11 @@ def node_view(
                 "phase": "D0",
                 "error": "monitoring summary unavailable",
             }
+    report_statistics = None
+    if include_monitoring and node.node_type == "ear":
+        report_statistics = observation_stats.device_view(db, node.node_id)
+        if settings.observations_owns_reports:
+            report_statistics = observations_client.combine_admissions(report_statistics, node.node_id)
     return NodeView(
         node_id=node.node_id,
         node_type=node.node_type,
@@ -1221,8 +1166,7 @@ def node_view(
         created_at=isoformat(node.created_at),
         first_installation_completed_at=isoformat(installation.first_completed_at) if installation else None,
         installation_updated_at=isoformat(installation.updated_at) if installation else None,
-        observation_statistics=observation_stats.device_view(db, node.node_id)
-        if include_monitoring and node.node_type == "ear" else None,
+        observation_statistics=report_statistics,
         owner_type=owner[0] if owner else None,
         owner_id=owner[1] if owner else None,
         owner_display_name=owner[2] if owner else None,

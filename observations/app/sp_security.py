@@ -101,6 +101,11 @@ def policies():
             predicate="Authenticated administrator",
             enforcement="enforced",
         )
+    for role, predicate in (("admin", "Authenticated administrator"), ("viewer", "Authenticated viewer")):
+        yield PolicyDescription(
+            id=f"{role}/observations.read", layer="policy", action="observations.read",
+            predicate=predicate, enforcement="enforced",
+        )
     yield PolicyDescription(
         id="viewer/map_objects.read",
         layer="policy",

@@ -109,3 +109,24 @@ def test_prune_does_not_delete_fresh_rows_with_space_separated_timestamps() -> N
 
     doomed = hub_observations_db.prune_observation_ids(rows, cutoff=cutoff)
     assert doomed == ["old"]
+
+
+def test_clear_can_target_one_device_observation(monkeypatch) -> None:
+    calls = []
+
+    def run(service, code):
+        calls.append((service, code))
+        return '{"deleted": 2, "remaining": 0}'
+
+    monkeypatch.setattr(hub_observations_db, "_run_python_in_service", run)
+    assert hub_observations_db.clear_all_observations(node_id="sim-ear", observation_id="fixture") == {
+        "deleted": 2, "remaining": 0,
+    }
+    assert calls[0][0] == "observations"
+    assert "node_id = 'SIM-EAR'" in calls[0][1]
+    assert "Observation.observation_id == observation_id" in calls[0][1]
+    with pytest.raises(ValueError, match="provide both"):
+        hub_observations_db.clear_all_observations(node_id="sim-ear")
+    with pytest.raises(ValueError, match="provide both"):
+        hub_observations_db.clear_all_observations(observation_id="fixture")
+    assert len(calls) == 1

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import IntegrityError
 
 from .source import canonical_address
 from .usage import Failure, UsageCollector, Use
@@ -408,6 +409,77 @@ class BrokerTelemetry:
                 continue
             self.publish(username, "", STATE_EXCLUDED)
 
+    def prepare_client(self, command: Command, *, username: str, new_reference: str) -> dict:
+        """Reserve a credential change durably before the host obtains its write lock."""
+        if self.rotations.get(username) is not None:
+            raise RuntimeError("a rotation is already open for this username")
+        if self.rotations.open_count() >= OPEN_ROTATIONS:
+            raise RuntimeError("too many open MQTT rotations")
+        current = command({"command": "getClient", "username": username})
+        previous = installed_reference(current)
+        if previous is None:
+            raise RuntimeError("could not inspect the current broker credential")
+        try:
+            self.rotations.insert(username, previous, new_reference)
+        except IntegrityError as exc:
+            raise RuntimeError("a rotation is already open for this username") from exc
+        self.publish(username, "", STATE_ROTATING)
+        return {
+            "username": username, "previous_reference": previous, "new_reference": new_reference,
+            "create": current.get("error") == "Client not found",
+        }
+
+    def apply_prepared_client(
+        self, command: Command, *, intent: dict, password: str, roles: list[dict[str, Any]],
+    ) -> str:
+        """Change the broker while the host transaction is open, without writing the journal."""
+        username = intent["username"]
+        previous = intent["previous_reference"]
+        new_reference = intent["new_reference"]
+        command({
+            "command": "createClient" if intent["create"] else "modifyClient",
+            "username": username,
+            "password": password,
+            "textdescription": new_reference,
+            "roles": roles,
+        })
+        installed = installed_reference(command({"command": "getClient", "username": username}))
+        if installed == new_reference:
+            return "installed"
+        return "unchanged" if installed == previous else "unknown"
+
+    def resolve_prepared_client(self, command: Command, username: str, committed_reference: str | None) -> bool:
+        """Reconcile intent, host commit, and broker after the host releases its lock.
+
+        An uncommitted password cannot be rolled back because it is never stored.
+        Revoke that broker client so the original bootstrap or recovery flow can
+        issue another credential. Leave an unverifiable intent open.
+        """
+        row = self.rotations.get(username)
+        if row is None:
+            return True
+        installed = installed_reference(command({"command": "getClient", "username": username}))
+        previous = row["previous_reference"]
+        target = row["new_reference"]
+        if installed is None:
+            return False
+        if installed == target and committed_reference == target:
+            self.rotations.mark_installed(username)
+            self.finish(username)
+            return True
+        if installed == target:
+            command({"command": "deleteClient", "username": username})
+            read_back = command({"command": "getClient", "username": username})
+            if read_back.get("error") != "Client not found":
+                return False
+            installed = ""
+        elif installed not in ("", previous):
+            return False
+        tracked = installed if installed == committed_reference else ""
+        self.publish(username, tracked, STATE_STABLE if tracked else STATE_EMPTY)
+        self.rotations.delete(username)
+        return True
+
     def install_client(
         self,
         command: Command,
@@ -417,43 +489,14 @@ class BrokerTelemetry:
         roles: list[dict[str, Any]],
         new_reference: str,
     ) -> str:
-        """Install one password. Return ``installed``, ``unchanged``, or ``unknown``.
-
-        The password stays in this call. A second password command is not sent.
-        """
-        if self.rotations.get(username) is not None:
-            raise RuntimeError("a rotation is already open for this username")
-        if self.rotations.open_count() >= OPEN_ROTATIONS:
-            raise RuntimeError("too many open MQTT rotations")
-        current = command({"command": "getClient", "username": username})
-        previous = installed_reference(current)
-        if previous is None:
-            self.publish(username, "", STATE_ROTATING)
-            return "unknown"
-        self.rotations.insert(username, previous, new_reference)
-        self.publish(username, "", STATE_ROTATING)
-        body = {
-            "command": "createClient" if previous == "" else "modifyClient",
-            "username": username,
-            "password": password,
-            "textdescription": new_reference,
-            "roles": roles,
-        }
-        result = command(body)
-        if result.get("error") and previous == "":
-            self.rotations.delete(username)
-            self.publish(username, "", STATE_EMPTY)
-            raise RuntimeError("broker client was not created")
-        read_back = command({"command": "getClient", "username": username})
-        installed = installed_reference(read_back)
-        if installed is None:
-            return "unknown"
-        if installed != new_reference:
-            self.rotations.delete(username)
-            self.publish(username, previous, STATE_STABLE if previous else STATE_EMPTY)
-            return "unchanged"
-        self.rotations.mark_installed(username)
-        return "installed"
+        """Install when no separate host transaction is active."""
+        intent = self.prepare_client(command, username=username, new_reference=new_reference)
+        outcome = self.apply_prepared_client(command, intent=intent, password=password, roles=roles)
+        if outcome == "installed":
+            self.rotations.mark_installed(username)
+        elif outcome == "unchanged":
+            self.resolve_prepared_client(command, username, intent["previous_reference"])
+        return outcome
 
     def finish(self, username: str) -> None:
         row = self.rotations.get(username)
@@ -462,8 +505,12 @@ class BrokerTelemetry:
         self.publish(username, row["new_reference"], STATE_STABLE)
         self.rotations.delete(username)
 
-    def recover(self, command: Command) -> None:
+    def recover(self, command: Command, committed_reference=None) -> None:
         for row in self.rotations.rows():
+            if committed_reference is not None:
+                self.publish(row["username"], "", STATE_ROTATING)
+                self.resolve_prepared_client(command, row["username"], committed_reference(row["username"]))
+                continue
             installed = installed_reference(command({"command": "getClient", "username": row["username"]}))
             if installed is None:
                 self.publish(row["username"], "", STATE_ROTATING)

@@ -104,8 +104,11 @@ def _hub_bootstrap_running() -> bool:
     return bool(result.stdout.strip())
 
 
-def _run_python_in_hub(code: str, *, require_stopped: bool = False) -> str:
-    if require_stopped and _hub_bootstrap_running():
+def _run_python_in_service(service: str, code: str, *, require_stopped: bool = False) -> str:
+    running = _hub_bootstrap_running() if service == "hub" else bool(
+        _compose("ps", "-q", service, check=False).stdout.strip()
+    )
+    if require_stopped and running:
         raise RuntimeError(
             "hub is still running; stop it before wipe-device-data"
         )
@@ -117,8 +120,8 @@ def _run_python_in_hub(code: str, *, require_stopped: bool = False) -> str:
         "--project-directory",
         str(REPO_ROOT),
     ]
-    if _hub_bootstrap_running():
-        command = [*project, "exec", "-T", "hub", "python", "-c", code]
+    if running:
+        command = [*project, "exec", "-T", service, "python", "-c", code]
     else:
         command = [
             *project,
@@ -127,7 +130,7 @@ def _run_python_in_hub(code: str, *, require_stopped: bool = False) -> str:
             "--no-deps",
             "--entrypoint",
             "python",
-            "hub",
+            service,
             "-c",
             code,
         ]
@@ -144,21 +147,34 @@ def _run_python_in_hub(code: str, *, require_stopped: bool = False) -> str:
     return (result.stdout or "").strip()
 
 
-def clear_all_observations() -> dict[str, int]:
-    code = r"""
-import json, os, sqlite3
-p = "/data/bootstrap.db"
-assert os.path.isfile(p), "Hub database not found"
-db = sqlite3.connect(p)
-before = db.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
-db.execute("BEGIN IMMEDIATE")
-db.execute("DELETE FROM observations")
-db.commit()
-after = db.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
-db.close()
-print(json.dumps({"deleted": before - after, "remaining": after}))
+def _run_python_in_hub(code: str, *, require_stopped: bool = False) -> str:
+    return _run_python_in_service("hub", code, require_stopped=require_stopped)
+
+
+def clear_all_observations(
+    *, node_id: str | None = None, observation_id: str | None = None,
+) -> dict[str, int]:
+    if (node_id is None) != (observation_id is None):
+        raise ValueError("provide both --node-id and --observation-id for a scoped clear")
+    if node_id is not None and (not node_id.strip() or not observation_id.strip()):
+        raise ValueError("scoped clear selectors must be nonempty")
+    code = f"""
+import json
+from sqlalchemy import delete
+from app.db import SessionLocal
+from app.models import Observation
+from app.reports import store
+node_id = {node_id.upper() if node_id else None!r}
+observation_id = {observation_id!r}
+statement = delete(Observation)
+if node_id is not None:
+    statement = statement.where(Observation.node_id == node_id, Observation.observation_id == observation_id)
+with SessionLocal.begin() as db:
+    deleted = db.execute(statement).rowcount
+    remaining = store.count(db, node_id=node_id, observation_id=observation_id)
+print(json.dumps({{"deleted": deleted, "remaining": remaining}}))
 """
-    return json.loads(_run_python_in_hub(code))
+    return json.loads(_run_python_in_service("observations", code))
 
 
 def parse_stored_utc(value: str) -> datetime:
@@ -215,57 +231,21 @@ def prune_observations(*, older_than_hours: float) -> dict[str, int | float]:
             "cutoff_utc": "all",
         }
     code = f"""
-import json, os, sqlite3
+import json
 from datetime import datetime, timedelta, timezone
-
-def parse_stored_utc(value: str) -> datetime:
-    text = value.strip()
-    if " " in text and "T" not in text[:11]:
-        text = text.replace(" ", "T", 1)
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    parsed = datetime.fromisoformat(text)
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
-
-p = "/data/bootstrap.db"
-assert os.path.isfile(p), "Hub database not found"
+from app.db import SessionLocal
+from app.reports import store
 hours = {older_than_hours!r}
 cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
-db = sqlite3.connect(p)
-before = db.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
-rows = db.execute(
-    "SELECT observation_id, received_time_utc FROM observations"
-).fetchall()
-doomed = []
-for observation_id, received in rows:
-    try:
-        received_at = parse_stored_utc(str(received))
-    except ValueError:
-        doomed.append(observation_id)
-        continue
-    if received_at < cutoff:
-        doomed.append(observation_id)
-db.execute("BEGIN IMMEDIATE")
-deleted = 0
-if doomed:
-    deleted = db.execute(
-        "DELETE FROM observations WHERE observation_id IN (%s)"
-        % (",".join("?" for _ in doomed)),
-        doomed,
-    ).rowcount
-db.commit()
-after = db.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
-db.close()
+with SessionLocal.begin() as db:
+    deleted = store.prune(db, received_before=cutoff)
+    remaining = store.count(db)
 print(json.dumps({{
-    "deleted": deleted if deleted is not None else before - after,
-    "remaining": after,
-    "older_than_hours": hours,
-    "cutoff_utc": cutoff.isoformat(timespec="seconds"),
+    "deleted": deleted, "remaining": remaining,
+    "older_than_hours": hours, "cutoff_utc": cutoff.isoformat(),
 }}))
 """
-    return json.loads(_run_python_in_hub(code))
+    return json.loads(_run_python_in_service("observations", code))
 
 
 def wipe_device_data() -> dict[str, int]:
@@ -299,16 +279,18 @@ print(json.dumps(counts))
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Maintain Hub observation rows in the Compose SQLite volume. "
-            "clear/prune keep nodes; wipe-device-data removes all device tables."
+            "Maintain report rows in the Observations Compose SQLite volume. "
+            "clear/prune keep devices; wipe-device-data targets the legacy Hub device tables."
         )
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    commands.add_parser(
+    clear = commands.add_parser(
         "clear",
-        help="Delete every observation (nodes/installations stay)",
+        help="Delete reports. Specify both selectors to clear just one device's Observation.",
     )
+    clear.add_argument("--node-id")
+    clear.add_argument("--observation-id")
     prune = commands.add_parser(
         "prune",
         help=(
@@ -353,7 +335,7 @@ def main() -> int:
     print(f"Compose project: {_compose_project_name()}")
     try:
         if args.command == "clear":
-            result = clear_all_observations()
+            result = clear_all_observations(node_id=args.node_id, observation_id=args.observation_id)
             cleared_at = format_display_now()
             print(
                 f"Cleared observations at {cleared_at}: "

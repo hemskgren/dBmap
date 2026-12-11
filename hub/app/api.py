@@ -1070,9 +1070,16 @@ def _hub_addresses() -> dict:
 def get_hub_status(db: Session = Depends(get_db)) -> dict:
     db.execute(text("SELECT 1"))
     nodes = service.list_nodes(db)
-    # Exact totals — do not load observation rows just for count/latest.
-    observation_count = service.count_observations(db)
-    latest_observation = service.latest_observation_received_at(db)
+    if settings.observations_owns_reports:
+        from app import observations_client
+
+        obs_summary = observations_client.summary()
+        observation_count = obs_summary.get("observation_count")
+        latest_observation_at = obs_summary.get("latest_observation_at")
+    else:
+        observation_count = service.count_observations(db)
+        latest = service.latest_observation_received_at(db)
+        latest_observation_at = latest.isoformat() if latest is not None else None
     if not settings.mqtt_enabled:
         mqtt_status = "disabled"
     else:
@@ -1100,9 +1107,7 @@ def get_hub_status(db: Session = Depends(get_db)) -> dict:
             "installation_completed_count": installation_completed_count,
             "installation_incomplete_count": len(nodes) - installation_completed_count,
             "observation_count": observation_count,
-            "latest_observation_at": (
-                latest_observation.isoformat() if latest_observation is not None else None
-            ),
+            "latest_observation_at": latest_observation_at,
         },
     }
 
@@ -1613,6 +1618,8 @@ def count_observations(
     observation_id: str | None = None,
     db: Session = Depends(get_db),
 ) -> ObservationCountView:
+    if settings.observations_owns_reports:
+        raise HTTPException(status_code=404, detail="report API is owned by Observations")
     return ObservationCountView(
         total=service.count_observations(
             db, node_id, observation_id=observation_id
@@ -1661,6 +1668,8 @@ def list_observations(
     db: Session = Depends(get_db),
 ) -> ObservationListEnvelope:
     """List observation reports with a JSON pagination envelope."""
+    if settings.observations_owns_reports:
+        raise HTTPException(status_code=404, detail="report API is owned by Observations")
     try:
         result = service.list_observations_page(
             db,

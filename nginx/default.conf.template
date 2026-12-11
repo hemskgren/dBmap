@@ -177,6 +177,21 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
     }
 
+    # Public Observation reports and count. Component endpoints remain private.
+    location ~ ^(?<reports_request_base>/[^/]+(?:/[^/]+)*)?(?<reports_api_uri>/api/v1/observations(?:/count)?)$ {
+        if ($reports_request_base != $dbmap_public_base_path) { return 404; }
+        error_page 502 503 504 = @map_objects_unavailable;
+        proxy_pass https://$observations_upstream$reports_api_uri$is_args$args;
+        proxy_ssl_server_name on;
+        proxy_ssl_name observations;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /certs/ca.crt;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
     # Map Objects API, served by the observations service. Must stay above the Hub /api catch-all.
     location ~ ^(?<map_objects_request_base>/[^/]+(?:/[^/]+)*)?(?<map_objects_api_uri>/api/v1/map-objects(?:/.*)?)$ {
         if ($map_objects_request_base != $dbmap_public_base_path) { return 404; }

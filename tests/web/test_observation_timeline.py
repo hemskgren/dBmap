@@ -25,18 +25,15 @@ def test_observation_timeline_in_browser(tmp_path, width):
     def block(start, end):
         return script.split(start, 1)[1].split(end, 1)[0]
 
+    root = INDEX.parents[1]
+    lifecycle = (root / "packages/sp-observation-web/src/lifecycle.js").read_text()
+    tab = (root / "packages/sp-observation-web/src/tab.js").read_text()
+    adapter = (INDEX.parent / "observation-lifecycle.js").read_text()
     production = (
-        "async function fetchAllListItems("
-        + block("async function fetchAllListItems(", "async function fetchAllObservationReportsSnapshot")
-        + "function el(" + block("function el(", "function renderObservationStatistics(")
-        + "async function refreshObservations("
-        + block("async function refreshObservations(", "function formatCounts(")
+        lifecycle + tab + adapter
+        + "async function fetchAllListItems("
+        + block("async function fetchAllListItems(", "function formatCounts(")
         + "function showStatus(" + block("function showStatus(", "let createOwnersReady")
-        + "document.getElementById('observation-filter-node').addEventListener"
-        + block(
-            "document.getElementById('observation-filter-node').addEventListener",
-            "document.getElementById('refresh-users')",
-        )
     )
 
     checks = r"""
@@ -90,6 +87,8 @@ def test_observation_timeline_in_browser(tmp_path, width):
       Object.defineProperty(navigator, 'clipboard', {
         value: { writeText: async (value) => copied.push(value) },
       });
+      const component = createDBMapObservationTab(get('tab-observations'));
+      const refreshObservations = component.refresh;
       const node = get('observation-filter-node');
       const ids = get('observation-filter-observation');
       const draft = get('observation-id-input');
@@ -130,7 +129,7 @@ def test_observation_timeline_in_browser(tmp_path, width):
           get('hub-observation-unique-total').textContent === '3', 'database totals appear in cards');
         const columns = [...document.querySelectorAll('.observation-table th')];
         expect(columns.map((th) => th.textContent).join('|') ===
-          'Acoustic time|Node|Observation ID|Report|Assessment', 'column order');
+          'Time|Device|Observation ID|Emission / Sequence|Assessment', 'column order');
         expect(getComputedStyle(columns[0].closest('table')).tableLayout === 'fixed', 'stable layout');
         expect(new Set(rows().map((row) => row.cells[2].getBoundingClientRect().width)).size === 1,
           'consistent ID widths');
@@ -153,12 +152,14 @@ def test_observation_timeline_in_browser(tmp_path, width):
             {from_ms: -1000, duration_ms: 1000, rms_dbfs: -42, quality: 'degraded'},
           ],
         } };
-        const chartFixture = document.createElement('div');
-        const timeline = buildObservationSlots([lateStart]);
-        renderObservationSlotChart(chartFixture, timeline.slots, timeline.slotMs, timeline.samples, () => {});
-        expect(chartFixture.querySelectorAll('.obs-candidate-sample').length === 2, 'sparse lead-in samples');
-        expect(timeline.slots.flatMap((slot) => slot.items).length === 1, 'lead-in does not add reports');
-
+        const previousReports = reports;
+        reports = [lateStart];
+        await refreshObservations({ force: true });
+        expect(get('observation-chart').querySelectorAll('.obs-candidate-sample').length === 2,
+          'sparse lead-in samples');
+        expect(rows().length === 1, 'lead-in does not add reports');
+        reports = previousReports;
+        await refreshObservations({ force: true });
 
         choose(node, ['EAR-A', 'EAR-B']);
         expect([...ids.options].find((option) => option.value === c).parentElement.label === 'Other nodes',

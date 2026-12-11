@@ -127,6 +127,9 @@ def ensure_broker_security() -> None:
         )
     ensure_role(_command, "dbmap-hub", hub_acls)
     ensure_client(_command, settings.mqtt_username, settings.mqtt_password, "dbmap-hub")
+    if settings.observations_mqtt_password:
+        ensure_observations_reader(_command, settings.observations_mqtt_password)
+
 
     democlient = _command({"command": "deleteClient", "username": "democlient"})
     if democlient.get("error") not in (None, "Client not found"):
@@ -136,28 +139,47 @@ def ensure_broker_security() -> None:
         raise MqttSecurityError("could not remove the default Mosquitto user")
 
 
+def ensure_observations_reader(command, password: str) -> None:
+    topic = "esp-ear/local/+/observation"
+    role = "dbmap-observations"
+    acls = [
+        {"acltype": rule, "topic": topic, "allow": True}
+        for rule in ("subscribePattern", "publishClientReceive")
+    ]
+    ensure_role(command, role, acls)
+    ensure_client(command, "observations", password, role)
+
+
+def prepare_node_security(node_id: str, reference: str) -> dict | None:
+    from app.mqtt_telemetry import active_broker
+
+    channel = active_broker()
+    if channel is None:
+        return None
+    try:
+        return channel.prepare_client(_command, username=node_id.lower(), new_reference=reference)
+    except RuntimeError as exc:
+        raise MqttSecurityError("could not prepare broker credential") from exc
+
+
 def ensure_node_security(
-    node_type: str, node_id: str, password: str, *, reference: str | None = None,
+    node_type: str, node_id: str, password: str, *, intent: dict | None = None,
 ) -> None:
     role = _role_name(node_id)
     ensure_role(_command, role, _node_acls(node_type, node_id))
     from app.mqtt_telemetry import active_broker
 
     channel = active_broker()
-    if channel is None or not reference:
+    if channel is None or intent is None:
         ensure_client(_command, node_id.lower(), password, role)
         return
     try:
-        outcome = channel.install_client(
-            _command,
-            username=node_id.lower(),
-            password=password,
-            roles=[{"rolename": role, "priority": 1}],
-            new_reference=reference,
+        outcome = channel.apply_prepared_client(
+            _command, intent=intent, password=password, roles=[{"rolename": role, "priority": 1}],
         )
     except RuntimeError as exc:
         raise MqttSecurityError("could not configure broker client") from exc
-    if outcome == "unknown":
+    if outcome != "installed":
         raise MqttSecurityError("could not confirm the broker client")
 
 

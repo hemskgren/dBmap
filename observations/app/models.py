@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from sensor_platform.observation import ReportColumns
+from sensor_platform.observation.counters import AdmissionBucket, AdmissionTotals
 from sqlalchemy import DateTime, Index, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -25,3 +27,15 @@ class MapObject(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
     created_role: Mapped[str] = mapped_column(String(16), nullable=False)
+
+
+class Observation(ReportColumns, Base):
+    """An authenticated and validated dBmap report."""
+
+
+class ObservationAdmissionTotals(AdmissionTotals, Base):
+    pass
+
+
+class ObservationAdmissionBucket(AdmissionBucket, Base):
+    pass

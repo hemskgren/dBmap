@@ -228,7 +228,7 @@ def policies():
     for action in (
         "session.read", "devices.list_summary", "nodes.read_detail", "nodes.lookup_chip",
         "hub.status.read", "operations.status.read", "operations.events.read",
-        "operations.details.read", "operations.logs.read", "observations.read",
+        "operations.details.read", "operations.logs.read",
         "users.read", "groups.read", "firmware.catalog.read",
     ):
         yield PolicyDescription(

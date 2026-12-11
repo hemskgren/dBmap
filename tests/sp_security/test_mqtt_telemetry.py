@@ -496,3 +496,82 @@ def test_detail_keeps_broker_fields_off_the_list(tmp_path):
         assert overview["broker_tracking"] == "available"
     finally:
         channel.stop()
+
+
+@pytest.mark.parametrize("host_commits", [False, True])
+def test_prepared_rotation_recovers_on_either_side_of_host_commit(tmp_path, host_commits):
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+    client = {"reference": "ear-1/old"}
+    with engine.begin() as db:
+        db.execute(text("CREATE TABLE fixture_host_credential (reference TEXT)"))
+        db.execute(text("INSERT INTO fixture_host_credential VALUES ('ear-1/old')"))
+
+    def command(body):
+        name = body["command"]
+        if name == "getClient":
+            if client["reference"] is None:
+                return {"error": "Client not found"}
+            return {"data": {"client": {"textdescription": client["reference"]}}}
+        if name in ("modifyClient", "createClient"):
+            client["reference"] = body["textdescription"]
+        elif name == "deleteClient":
+            client["reference"] = None
+        return {}
+
+    def committed_reference(_username):
+        with engine.connect() as db:
+            return db.scalar(text("SELECT reference FROM fixture_host_credential"))
+
+    try:
+        # Prepare before the real SQLite writer acquires its lock; apply cannot use a second writer.
+        intent = channel.prepare_client(command, username="ear-1", new_reference="ear-1/new")
+        with pytest.raises(RuntimeError, match="already open"):
+            channel.prepare_client(command, username="ear-1", new_reference="ear-1/other")
+        with engine.connect() as host:
+            host.execute(text("BEGIN IMMEDIATE"))
+            assert channel.apply_prepared_client(
+                command, intent=intent, password="synthetic", roles=[],
+            ) == "installed"
+            assert channel.rotations.get("ear-1")["phase"] == "open"
+            host.execute(text("UPDATE fixture_host_credential SET reference='ear-1/new'"))
+            if host_commits:
+                host.commit()
+            else:
+                host.rollback()
+        # Simulate restart without finalization. Recovery must use the persisted product reference.
+        channel.recover(command, committed_reference)
+        assert channel.rotations.get("ear-1") is None
+        if host_commits:
+            assert client["reference"] == "ear-1/new"
+            assert channel.snapshot.read("ear-1") == (STATE_STABLE, "ear-1/new")
+        else:
+            assert client["reference"] is None
+            assert channel.snapshot.read("ear-1") == (STATE_EMPTY, "")
+            retry = channel.prepare_client(command, username="ear-1", new_reference="ear-1/retry")
+            assert retry["previous_reference"] == ""
+            assert channel.apply_prepared_client(command, intent=retry, password="another", roles=[]) == "installed"
+    finally:
+        channel.stop()
+
+
+def test_prepared_rotation_updates_existing_client_without_a_reference(tmp_path):
+    engine, collector = _collector(tmp_path)
+    channel = _telemetry(tmp_path, collector, engine)
+    client = {}
+
+    def command(body):
+        if body["command"] == "getClient":
+            return {"data": {"client": client}}
+        assert body["command"] == "modifyClient"
+        client["textdescription"] = body["textdescription"]
+        return {}
+
+    try:
+        intent = channel.prepare_client(command, username="ear-1", new_reference="ear-1/current")
+        assert channel.apply_prepared_client(
+            command, intent=intent, password="synthetic", roles=[],
+        ) == "installed"
+        assert channel.resolve_prepared_client(command, "ear-1", "ear-1/current")
+    finally:
+        channel.stop()

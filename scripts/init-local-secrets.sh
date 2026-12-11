@@ -21,6 +21,7 @@ DBMAP_HUB_ID=local-01
 DBMAP_ADMIN_TOKEN=$(openssl rand -hex 32)
 DBMAP_VIEWER_TOKEN=$(openssl rand -hex 32)
 DBMAP_MQTT_HUB_PASSWORD=$(openssl rand -hex 32)
+DBMAP_OBSERVATIONS_MQTT_PASSWORD=$(openssl rand -hex 32)
 DBMAP_DYNSEC_ADMIN_PASSWORD=$(openssl rand -hex 32)
 DBMAP_PUBLIC_MQTT_HOST=hub.local
 DBMAP_PUBLIC_MQTT_PORT=8883
