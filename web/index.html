@@ -1049,6 +1049,9 @@
         document.write(`<script src="${join('/display-config.js')}"><\/script>`);
         document.write(`<script src="${join('/map/open-window.js')}"><\/script>`);
         document.write(`<script src="${join('/display-time.js')}"><\/script>`);
+        document.write(`<script src="${join('/sp-device-counter-stats.js')}"><\/script>`);
+        document.write(`<script src="${join('/sp-observation-admission.js')}"><\/script>`);
+        document.write(`<script src="${join('/device-observation-statistics.js')}"><\/script>`);
         document.write(`<script src="${join('/observation-lifecycle.js')}"><\/script>`);
       })();
     </script>
@@ -2892,11 +2895,29 @@
         monitoringSection.append(el('h3', 'Health and availability'));
         renderDeviceMonitoring(monitoringSection, device);
         if (device.observation_statistics) {
-          const statistics = el('details');
-          statistics.append(el('summary', 'Observation statistics'),
-            el('p', 'Device-reported counters are approximate and may lose unreported increments when the device restarts. Hub-measured traffic is counted independently.', 'notice'),
-            el('pre', JSON.stringify(device.observation_statistics, null, 2)));
-          monitoringSection.append(statistics);
+          const mountStatistics = window.mountDBMapDeviceObservationStatistics;
+          if (typeof mountStatistics !== 'function') {
+            monitoringSection.append(el(
+              'p',
+              'Observation statistics unavailable: presentation script did not load.',
+              'notice error',
+            ));
+          } else {
+            try {
+              mountStatistics({
+                root: monitoringSection,
+                deviceId: device.device_id,
+                statistics: device.observation_statistics,
+                request: api,
+              });
+            } catch (error) {
+              monitoringSection.append(el(
+                'p',
+                `Observation statistics unavailable: ${error.message}`,
+                'notice error',
+              ));
+            }
+          }
         }
         grid.append(monitoringSection);
 

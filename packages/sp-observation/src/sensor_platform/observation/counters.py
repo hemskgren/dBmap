@@ -97,12 +97,12 @@ class AdmissionStore:
                 "retention_seconds": seconds * slots,
                 "buckets": [{
                     "start": datetime.fromtimestamp(item.bucket * seconds, UTC).isoformat(),
-                    "counts": {name: getattr(item, name) for name in FIELDS},
+                    "server_measured": {name: getattr(item, name) for name in FIELDS},
                 } for item in rows],
             })
         return {
             "started_at": _timestamp(row.started_at) if row else None,
             "updated_at": _timestamp(row.updated_at) if row else None,
-            "totals": {name: getattr(row, name) for name in FIELDS} if row else None,
+            "server_measured": {name: getattr(row, name) for name in FIELDS} if row else None,
             "aggregations": aggregations,
         }

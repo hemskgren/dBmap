@@ -1,18 +1,26 @@
 # Observations service
 
-**Status.** O1 source is accepted and is not yet the running deployment. Hub still receives, stores, and serves device observation reports. This document records the target that later work packages implement. It does not add MQTT reception, move observation storage, or change the SP Security package.
+**Status.** Local report ownership has been cut over to Observations. This document records the current Local boundary and the independent Regional configuration; it does not activate Regional Observations.
 
 **Decisions.** [ADR 0001](../adr/0001-sensor-platform-architecture.md) and [ADR 0004](../adr/0004-sensor-platform-server-architecture.md).
 
 ## Current boundary
 
-The Local Observations process is an independent service. It has its own database, `SecurityHost`, usage collector, and API. Its database file is `/data/observations.db` on the `observations-data` volume. Map Objects are available at `/api/v1/map-objects`. Its Security API is `/api/v1/security/observations`.
+The Local Observations process is an independent service. It has its own database, `SecurityHost`, usage collector, and API. Its database file is `/data/observations.db` on the `observations-data` volume. When `DBMAP_OBSERVATIONS_MQTT_ENABLED=true`, it also subscribes to Local EAR Observation reports and owns report admission, storage, and reads. Map Objects are available at `/api/v1/map-objects`. Its Security API is `/api/v1/security/observations`.
 
-Hub remains the current owner of device identity, installation metadata, device lifecycle, device MQTT, and the existing observation storage and query APIs, including `/api/v1/observations`. Observations does not subscribe to MQTT and does not import an MQTT client. The installed `sp-security` package still declares `paho-mqtt`; that dependency is recorded below and is not removed in O1.
+Hub owns device identity, installation metadata, lifecycle, device health/keepalive MQTT, and device APIs. The Local `/api/v1/observations` list/count routes go directly to Observations through Nginx.
+
+Device details identify the configured admission owner with
+`observation_statistics.server_measured_source`. In Hub-owned mode, the Hub
+detail response exposes its own retained counts as `server_measured` and the
+browser does not request Observations for admission. After the Local cutover,
+the source is `observations`; the browser requests the admission endpoint
+directly. If that request is unavailable, the UI reports it as unavailable and
+does not substitute Hub history.
 
 Regional does not run Observations.
 
-## Target — independent MQTT consumers
+## Local implementation — independent MQTT consumers
 
 Hub does not forward observation reports to Observations.
 
@@ -27,7 +35,9 @@ A Hub outage must not stop Observations from receiving and storing reports while
 
 Hub stays the only owner of the device registry and installation metadata. Observations does not copy that registry. How a report is validated while Hub is unavailable is an O3 design. That design must not call Hub synchronously for every report.
 
-O3 includes an explicit ownership cutover. Hub and Observations must not keep ingesting, storing, and processing the same reports in parallel after that cutover.
+The ownership cutover is implemented: Hub and Observations do not ingest,
+store, and process the same report traffic in parallel when the Local ownership
+flag is enabled.
 
 ## Two transport options
 
@@ -107,6 +117,32 @@ For the Local cutover, configure a distinct
 `DBMAP_OBSERVATIONS_MQTT_PASSWORD` and enable
 `DBMAP_OBSERVATIONS_MQTT_ENABLED=true`. The Local Compose configuration
 uses the same flag to suppress the legacy Hub report listener. Public list
-and count routes go directly to Observations; Hub reads the current
-admission counters from Observations while keeping device-reported
-telemetry in Hub. Clear and prune operate on the Observations report store.
+and count routes go directly to Observations. For Devices details, the browser
+reads device-reported counters from Hub and admission totals from
+`GET /api/v1/observations/components/reports/{node_id}/admission` directly
+through Nginx; Hub does not make that per-device request. Admission counters
+remain independent of report retention. Clear and prune operate on the
+Observations report store and do not clear admission counters.
+
+## Admission statistics API
+
+The existing protected component endpoint is exposed to Local Web through
+Nginx:
+
+```text
+GET /api/v1/observations/components/reports/{node_id}/admission
+```
+
+It uses the existing `observations.read` OPA action, so both local admin and
+viewer bearer tokens may read it. Its response includes nullable lifetime
+`server_measured` totals and `aggregations[].buckets[].server_measured` counts.
+The hourly and daily windows are 48 and 30 UTC buckets. A null totals group
+means no admissions have been recorded; an unavailable service is an HTTP
+error and is presented as unavailable, never as zero or as historical Hub
+measurements.
+
+For Devices details, the browser makes this request independently from the
+Hub device-detail request. Hub supplies only device-reported counters in its
+active `observation_statistics` response. The retired Hub-to-Observations
+per-device composition is not used. O5 retains the separately agreed cleanup
+of legacy Hub report storage, statistics columns, and cutover fallback code.

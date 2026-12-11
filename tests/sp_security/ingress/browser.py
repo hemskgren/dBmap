@@ -103,6 +103,18 @@ def verify(kind, origin):
         if kind == "local":
             (content / "display-config.js").write_text("")
             shutil.copyfile(shell / "display-time.js", content / "display-time.js")
+            shutil.copyfile(
+                ROOT / "packages/sp-device-monitor/web/counter-stats.js",
+                content / "sp-device-counter-stats.js",
+            )
+            shutil.copyfile(
+                ROOT / "packages/sp-observation-web/src/admission.js",
+                content / "sp-observation-admission.js",
+            )
+            shutil.copyfile(
+                shell / "device-observation-statistics.js",
+                content / "device-observation-statistics.js",
+            )
             (content / "observation-lifecycle.js").write_bytes(
                 (ROOT / "packages/sp-observation-web/src/lifecycle.js").read_bytes()
                 + (ROOT / "packages/sp-observation-web/src/tab.js").read_bytes()

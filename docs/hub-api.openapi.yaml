@@ -3694,6 +3694,7 @@ components:
           nullable: true
         observation_statistics:
           title: Observation Statistics
+          description: "Device-reported counters and rolling buckets. Server-measured admission includes its configured owner and source: Hub in Hub-owned mode, or Observations after the Local report-ownership cutover."
           additionalProperties: true
           type: object
           nullable: true
@@ -4383,6 +4384,7 @@ components:
           nullable: true
         observation_statistics:
           title: Observation Statistics
+          description: "Device-reported counters and rolling buckets. Server-measured admission includes its configured owner and source: Hub in Hub-owned mode, or Observations after the Local report-ownership cutover."
           additionalProperties: true
           type: object
           nullable: true
@@ -6654,12 +6656,13 @@ components:
           type: integer
         observation_count:
           type: integer
-          description: Exact observation row count (not capped by a list page size).
+          nullable: true
+          description: "Exact retained report count in Hub-owned mode, not capped by a list page size. Null when Observations owns reports; Hub does not fetch report totals."
         latest_observation_at:
           type: string
           format: date-time
           nullable: true
-          description: "Newest observation received_time_utc, or null when empty."
+          description: Newest report received_time_utc in Hub-owned mode. Null when Observations owns reports or no reports are retained.
     HubStatus:
       type: object
       required:

@@ -15,7 +15,6 @@ from app import (
     device_monitor,
     firmware_catalog,
     observation_stats,
-    observations_client,
 )
 from app.config import settings
 from app.db import lock_device_writes
@@ -1145,7 +1144,11 @@ def node_view(
     if include_monitoring and node.node_type == "ear":
         report_statistics = observation_stats.device_view(db, node.node_id)
         if settings.observations_owns_reports:
-            report_statistics = observations_client.combine_admissions(report_statistics, node.node_id)
+            report_statistics = observation_stats.device_reported_view(report_statistics)
+            report_statistics["server_measured_source"] = "observations"
+        else:
+            report_statistics = observation_stats.server_measured_view(report_statistics)
+            report_statistics["server_measured_source"] = "hub"
     return NodeView(
         node_id=node.node_id,
         node_type=node.node_type,

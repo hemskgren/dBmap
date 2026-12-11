@@ -71,7 +71,9 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations(mon
     observation_path = f"/api/v1/observations?node_id={node_id}"
     before = client.get(observation_path, headers=admin).json()
     assert before["pagination"]["total_count"] == 1
-    assert client.get(detail_path, headers=admin).json()["observation_statistics"]["hub_measured"]["accepted"] == 1
+    details = client.get(detail_path, headers=admin).json()
+    assert details["observation_statistics"]["server_measured"]["accepted"] == 1
+    assert details["observation_statistics"]["server_measured_source"] == "hub"
 
     deactivated = client.put(detail_path + "/lifecycle", json={"lifecycle_state": "deactivated"}, headers=admin)
     assert deactivated.status_code == 200, deactivated.text

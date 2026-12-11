@@ -8,7 +8,7 @@ import pytest
 from app.config import settings
 from app.db import SessionLocal
 from app.main import create_app
-from app.reports import accept_report
+from app.reports import accept_report, admissions
 from fastapi.testclient import TestClient
 
 TOPIC = "esp-ear/local/ear-001/observation"
@@ -139,3 +139,29 @@ def test_acceptance_and_paginated_views() -> None:
             "received_from": (begin + timedelta(seconds=501)).isoformat(),
             "received_before": (begin + timedelta(seconds=502)).isoformat(),
         }).json()["pagination"]["total_count"] == 1
+
+
+def test_admission_statistics_endpoint_is_readable_by_admin_and_viewer() -> None:
+    node_id = f"EAR-ADMISSION-{uuid4().hex[:8].upper()}"
+    now = datetime.now(UTC)
+    with SessionLocal.begin() as db:
+        admissions.record(db, node_id, "accepted", now)
+        admissions.record(db, node_id, "duplicates", now + timedelta(seconds=1))
+        admissions.record(db, node_id, "rejected", now + timedelta(seconds=2))
+
+    with TestClient(create_app()) as client:
+        endpoint = f"/api/v1/observations/components/reports/{node_id}/admission"
+        admin = {"Authorization": f"Bearer {settings.admin_token}"}
+        viewer = {"Authorization": f"Bearer {settings.viewer_token}"}
+        assert client.get(endpoint).status_code == 401
+        for headers in (admin, viewer):
+            response = client.get(endpoint, headers=headers)
+            assert response.status_code == 200
+            body = response.json()
+            assert body["server_measured"] == {
+                "received": 3,
+                "accepted": 1,
+                "rejected": 1,
+                "duplicates": 1,
+            }
+            assert body["aggregations"][0]["buckets"][0]["server_measured"] == body["server_measured"]

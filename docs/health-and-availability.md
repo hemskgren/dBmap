@@ -492,55 +492,96 @@ The first installation timestamp is populated for new installations. For
 older installations whose first completion was unrecorded, it stays null.
 The existing installation update time is preserved.
 
-Ear details include `observation_statistics` with UTC `started_at` and
-`updated_at`, `hub_measured` and `device_reported` lifetime counters, and
-`aggregations`. A null counter group means that source has supplied no usable
-samples. A populated group with zero counters represents an observed zero.
-Empty aggregation slots are omitted. The two resolutions overlap and should
-be compared separately.
+For an EAR, the browser loads two sources independently:
 
-- Hub measurements count broker deliveries on the registered Ear's
-  observation topic. The broker's per-device topic ACL supplies attribution.
-  The Hub cannot see attempts the broker rejected before delivery. Received
-  messages are classified as accepted report rows, rejected validation or
-  retained deliveries, or duplicate report deliveries. Duplicates use the
-  existing ingest identity and retained-row check. These are message counts,
-  not distinct observation lifecycles.
-- Ear device measurements reuse the Sensor Platform health/keepalive payload
-  and the Audio Engine observation manager diagnostics. `created` counts
-  allocated observation episodes, including pending candidates that were
-  subsequently allocated. `published` counts accepted START, PERIODIC, and
-  END publish calls. `publish_failures` counts failed publish attempts,
-  including pre-MQTT failures such as disconnected attempts. Retries can
-  contribute more than one attempt. Neither result confirms Hub persistence.
-  Raw Audio Engine jobs, Candidate Engine candidates, queue high-water marks
-  and evidence-drop counters are different units and are not added to these
-  totals. Legacy firmware and builds without this diagnostic path have no
-  device-reported statistics.
-- The first valid device report and a recognized new boot contribute their
-  current cumulative values. Later reports contribute deltas. The last
-  snapshot sequence, boot marker, and raw counters are saved with the totals
-  in the same transaction. Duplicate and older snapshots are ignored.
-  Recent retired boot markers are remembered in a fixed window. For older
-  markers the Hub estimates boot time from arrival and reported uptime.
-  Device counters are approximate, and unreported increments can be lost on
-  restart. Device deltas are assigned to the bucket in which the report
-  arrives. Saturating counters stay at their ceiling, and the wrapping
-  allocation counter supports uint32 rollover.
+- `GET /api/v1/devices/{device_id}` on Hub returns `observation_statistics`
+  containing device-reported totals and buckets only.
+- `GET /api/v1/observations/components/reports/{node_id}/admission` on
+  Observations returns `server_measured` totals and buckets. Nginx routes this
+  request directly to Observations. Hub does not fetch or compose per-device
+  admission statistics.
 
-The Hub replaces fixed UTC ring slots in SQLite. It writes a maximum of 48
-hourly buckets and 30 daily buckets per reporting device plus a lifetime row.
-The two buckets are upserted together. Accepted-message statistics share the
-observation ingest transaction. The device snapshot shares the existing
-reported-state transaction. There is no per-observation statistics table
-insert or additional retention worker. Observation TTL and selective
-observation deletion leave these counters intact. The existing full
-`wipe-device-data` operation includes the device statistics tables.
+The Hub detail request is not delayed by Observations. If the admission request
+fails, Local Web explicitly displays that admission statistics are unavailable;
+it does not show zeroes or substitute legacy Hub measurements. A `null`
+`device_reported` or `server_measured` group means that source has supplied no
+usable samples. A populated group containing zero is an observed zero. Empty
+bucket slots are omitted. The hourly and daily windows overlap and should be
+compared separately.
 
-Incremental SQLite file measurements for fully populated synthetic rings
-with representative integer counts and a 300-byte baseline follow. This
-includes table and primary-key index pages and excludes observation payloads
-and transient SQLite journals.
+### Device-reported counters
+
+The Local Web explanation is:
+
+> Derived from cumulative device diagnostic counters received through MQTT health and keepalive messages. Unreported increments may be lost on device restart. Published reports represent MQTT client acceptance, not confirmed broker delivery.
+
+The EAR supplies diagnostic snapshots in its health/keepalive payload. `created`
+maps to the Observation Manager promotion/commit counter. `published` sums
+accepted START, PERIODIC, and END publish calls. `publish_failures` sums MQTT
+publish failures and failures before the MQTT SDK is called. Retries can count
+as multiple attempts. Raw Audio Engine jobs, Candidate Engine candidates,
+queue high-water marks, and evidence-drop counters have different units and
+are not included. Legacy firmware without this diagnostic path supplies no
+device counters.
+
+Hub accepts the first valid snapshot and recognized new-boot snapshots as
+cumulative deltas; same-boot snapshots are differenced. Duplicate and outdated
+sequence numbers are ignored. Recent retired boot markers are remembered; for
+older markers, boot time is estimated from report arrival and uptime. Device
+counters can lose unreported increments on restart. Deltas are assigned to the
+bucket when the snapshot arrives. Totals saturate at the storage ceiling, and
+the allocation counter supports uint32 wraparound.
+
+Hub stores device-reported totals and their baseline in
+`device_observation_stats`, with recent buckets in
+`device_observation_buckets`. The first accepted snapshot establishes the
+lifetime row; values accumulate across recognized restarts. Deleting the Hub
+device row or wiping Hub device data resets these Hub-owned counters. Device
+deactivation does not reset them. The response `updated_at` is the latest
+accepted device snapshot. `started_at` is the first device snapshot tracked by
+the current baseline format; it remains null for older baselines that do not
+record that source-specific timestamp, rather than borrowing a Hub measurement
+time.
+
+### Server-measured admission
+
+The Local Web explanation is:
+
+> Measured independently by the Observations MQTT subscriber. Received reports are classified as accepted, duplicate or rejected. Admission counters are independent of report retention.
+
+Observations counts reports delivered to its subscriber that can be attributed
+to a valid device topic. `received` counts those deliveries; `accepted` counts
+new report rows, `duplicates` counts repeated report identities, and `rejected`
+counts delivered reports rejected by validation or retention rules. These are
+delivery/admission counts, not unique observation lifecycles. The broker's
+per-device topic ACL supplies attribution; attempts rejected before delivery
+are not visible to the subscriber.
+
+Observations owns `observation_admission_totals` and
+`observation_admission_buckets` in `/data/observations.db`. The endpoint
+returns `server_measured` and per-bucket `server_measured` counts. Admission
+totals are separate from the `observations` report table and are not cleared
+by report retention or selective report deletion. They persist until the
+Observations database is reset. Hub's old report-count columns and intake
+fallback remain for the separately scoped O5 cleanup; they are not used as a
+fallback for unavailable Observations admissions.
+
+Device Details uses the owner declared by
+`observation_statistics.server_measured_source`: Hub-owned values are shown
+only while Hub owns report intake; after the Local cutover, admission is read
+directly from Observations. An unavailable Observations request remains
+unavailable rather than displaying retained Hub measurements.
+
+Both services use fixed UTC rings of up to 48 hourly and 30 daily buckets per
+device, plus source-owned lifetime totals. The window is based on receipt time.
+There is no per-report statistics table insert beyond the Observations
+admission tables, and no new retention worker is needed for these rings.
+
+Incremental Hub SQLite file measurements for fully populated synthetic
+device-counter rings with representative integer counts and a 300-byte
+baseline follow. This includes table and primary-key index pages and excludes
+Observation payloads and transient SQLite journals. These figures do not
+include Observations-owned admission tables.
 
 | Devices | Maximum statistic rows | Estimated additional file size |
 | ---: | ---: | ---: |

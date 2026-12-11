@@ -1,8 +1,14 @@
 # SP Device Monitor
 
 The monitor provides connectivity, availability windows, history, and recent
-events. The event feed merges monitor transitions with diagnostic events
-supplied by the host, including OTA and MQTT reconnect events.
+events. It also exposes reusable cumulative-counter snapshot and fixed UTC
+bucket helpers. Hosts retain ownership of their counter models, source-specific
+field mappings, database sessions, and diagnostic telemetry bindings.
+The Web counter renderer provides generic device-counter explanation text;
+consumers supply product-specific sources and publish outcomes.
+
+The event feed merges monitor transitions with diagnostic events supplied by
+the host, including OTA and MQTT reconnect events.
 
 Install the existing runtime bindings for the host's persistence and device
 telemetry. Mount `DeviceMonitoringAPI(prefix=...).router(...)` under the
@@ -18,5 +24,8 @@ defaults to 30 entries and accepts limits from 1 through 50. Hosts can embed
 `events_endpoint` uses the same prefix and route definition as the router.
 
 The host owns authorization policy, database sessions and device records,
-and the diagnostic telemetry bindings. Acoustic observations, events,
-tracks, and observation statistics are outside this package.
+and diagnostic telemetry bindings. The snapshot helper validates cumulative
+uint32 counters against boot and sequence markers, calculates deltas, and
+supports configured wrapping fields. The bucket helper updates host-owned
+fixed UTC rings with saturating totals. Product-specific counters and acoustic
+semantics remain outside this package.

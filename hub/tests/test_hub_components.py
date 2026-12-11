@@ -87,6 +87,7 @@ def test_hub_status_lists_web_nginx_and_firmware_builder(monkeypatch) -> None:
 
 
 def test_hub_status_uses_observation_aggregates_not_capped_list(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "observations_owns_reports", False)
     calls = {"list": 0, "count": 0, "latest": 0}
     original_list = service.list_observations
     original_count = service.count_observations
@@ -128,6 +129,27 @@ def test_hub_status_uses_observation_aggregates_not_capped_list(monkeypatch) -> 
     assert "latest_observation_at" in summary
     assert "observation_limit" not in summary
     assert calls == {"list": 0, "count": 1, "latest": 1}
+
+
+def test_hub_status_skips_observation_queries_when_observations_owns_reports(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "observations_owns_reports", True)
+
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("Hub status must not query Observation statistics")
+
+    monkeypatch.setattr(service, "count_observations", fail_if_called)
+    monkeypatch.setattr(service, "latest_observation_received_at", fail_if_called)
+    response = TestClient(create_app()).get(
+        "/api/v1/hub/status",
+        headers={"Authorization": f"Bearer {settings.admin_token}"},
+    )
+
+    assert response.status_code == 200, response.text
+    summary = response.json()["summary"]
+    assert summary["observation_count"] is None
+    assert summary["latest_observation_at"] is None
 
 
 def test_hub_component_details_remain_available_to_operations(monkeypatch) -> None:

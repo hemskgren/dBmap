@@ -21,6 +21,7 @@ from app.database_status import database_status
 from app.db import get_db
 from app.policy import PolicyUnavailable
 from app.report_schema import (
+    ObservationAdmissionView,
     ObservationCountView,
     ObservationListEnvelope,
     PaginationMeta,
@@ -341,7 +342,10 @@ def report_summary(db: Session = Depends(get_db)) -> dict:
 
 @router.get(
     "/api/v1/observations/components/reports/{node_id}/admission",
+    response_model=ObservationAdmissionView,
+    summary="Read server-measured report admission statistics",
     dependencies=[Depends(require_policy("observations.read", "observations"))],
 )
-def report_admission(node_id: str, db: Session = Depends(get_db)) -> dict:
+def report_admission(node_id: str, db: Session = Depends(get_db)) -> ObservationAdmissionView:
+    """Return admission totals and rolling buckets independently of report retention."""
     return admissions.view(db, node_id.upper(), datetime.now(UTC))

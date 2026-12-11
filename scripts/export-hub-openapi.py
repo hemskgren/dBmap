@@ -795,8 +795,11 @@ EXTRA_SCHEMAS = {
             "installation_incomplete_count": {"type": "integer"},
             "observation_count": {
                 "type": "integer",
+                "nullable": True,
                 "description": (
-                    "Exact observation row count (not capped by a list page size)."
+                    "Exact retained report count in Hub-owned mode, not capped by "
+                    "a list page size. Null when Observations owns reports; Hub "
+                    "does not fetch report totals."
                 ),
             },
             "latest_observation_at": {
@@ -804,7 +807,8 @@ EXTRA_SCHEMAS = {
                 "format": "date-time",
                 "nullable": True,
                 "description": (
-                    "Newest observation received_time_utc, or null when empty."
+                    "Newest report received_time_utc in Hub-owned mode. Null when "
+                    "Observations owns reports or no reports are retained."
                 ),
             },
         },
