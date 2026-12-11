@@ -18,7 +18,7 @@ Message fields are in the [protocol reference](./protocol.md). Authorization act
 | `opa` | `hub`, `observations`, and optional `operations` on `opa-private` | HTTPS | `8181` | No host port. Decision URL `POST /v1/data/dbmap/authz/allow`. |
 | `mosquitto` | Devices, simulator, `hub`, and the LAN | MQTT 3.1.1 over TLS | `${DBMAP_LAN_IP}:8883` | Username and password. Server certificate only; clients do not present a certificate. |
 | `firmware-builder` | `nginx` on `firmware-private` | HTTPS | `8443` | Optional `firmware-build` profile. No host port. |
-| `observations` | `nginx` on the Compose network | HTTPS | `8443` | Default Compose service. No host port. Serves `/api/v1/analysis/*` and `/api/v1/security/observations`. Own SQLite. |
+| `observations` | `nginx` on the Compose network | HTTPS | `8443` | Default Compose service. No host port. Serves `/api/v1/map-objects` and `/api/v1/security/observations`. Own SQLite. |
 | `operations` | `nginx` on the Compose network; OPA on `opa-private` | HTTPS | `8443` | Optional `operations` profile. No host port. Own SQLite. |
 | SQLite | The `hub` process | File | none | `sqlite:////data/bootstrap.db` |
 | Observations SQLite | The `observations` process | File | none | `sqlite:////data/observations.db` on `observations-data` |

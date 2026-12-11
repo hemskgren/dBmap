@@ -26,6 +26,9 @@ def test_security_requires_administrator_and_records_existing_session(monkeypatc
         assert response.headers["cache-control"] == "no-store"
         assert settings.admin_token not in response.text
         credential = next(row for row in response.json()["items"] if row["principal_id"] == "local-admin")
+        catalog = client.get("/api/v1/security/policies?page_size=500", headers=headers)
+        assert catalog.status_code == 200
+        assert all(not row["action"].startswith("map_objects.") for row in catalog.json()["items"])
     assert security.collector.store.get(credential["id"])["last_success"] is not None
 
 

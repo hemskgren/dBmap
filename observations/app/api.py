@@ -15,11 +15,12 @@ from app.db import get_db
 from app.policy import PolicyUnavailable
 from app.schemas import (
     NAMESPACE_PATTERN,
-    ScratchCreateBody,
-    ScratchDeleteResult,
-    ScratchListView,
-    ScratchObjectView,
-    ScratchUpdateBody,
+    MapObjectCreateBody,
+    MapObjectDeleteResult,
+    MapObjectListView,
+    MapObjectReplacementView,
+    MapObjectUpdateBody,
+    MapObjectView,
 )
 from app.sp_security import security, track_configured
 
@@ -71,7 +72,7 @@ def _authenticate(authorization: str | None) -> Principal:
     raise HTTPException(status_code=401, detail="valid local access token required")
 
 
-def require_policy(action: str, resource_type: str = "analysis_scratch"):
+def require_policy(action: str, resource_type: str = "map_objects"):
     def dependency(
         request: Request,
         authorization: str | None = Header(default=None),
@@ -132,8 +133,8 @@ def _optional_namespace(namespace: str | None) -> str | None:
     return namespace
 
 
-@router.get("/api/v1/analysis/scratch", response_model=ScratchListView)
-def list_scratch_objects(
+@router.get("/api/v1/map-objects", response_model=MapObjectListView)
+def list_map_objects(
     namespace: str | None = Query(default=None),
     include_content: bool = Query(
         default=True,
@@ -142,24 +143,24 @@ def list_scratch_objects(
             "(for map dataset discovery)."
         ),
     ),
-    _: Principal = Depends(require_policy("analysis.scratch.read")),
+    _: Principal = Depends(require_policy("map_objects.read")),
     db: Session = Depends(get_db),
-) -> ScratchListView:
-    objects = service.list_scratch(
+) -> MapObjectListView:
+    objects = service.list_map_objects(
         db,
         namespace=_optional_namespace(namespace),
         include_content=include_content,
     )
-    return ScratchListView(objects=objects, count=len(objects))
+    return MapObjectListView(objects=objects, count=len(objects))
 
 
-@router.post("/api/v1/analysis/scratch", response_model=ScratchObjectView)
-def create_scratch_object(
-    body: ScratchCreateBody,
-    principal: Principal = Depends(require_policy("analysis.scratch.write")),
+@router.post("/api/v1/map-objects", response_model=MapObjectView)
+def create_map_object(
+    body: MapObjectCreateBody,
+    principal: Principal = Depends(require_policy("map_objects.write")),
     db: Session = Depends(get_db),
-) -> ScratchObjectView:
-    return service.create_scratch(
+) -> MapObjectView:
+    return service.create_map_object(
         db,
         namespace=body.namespace,
         content=body.content,
@@ -169,23 +170,40 @@ def create_scratch_object(
     )
 
 
-@router.get("/api/v1/analysis/scratch/{object_id}", response_model=ScratchObjectView)
-def get_scratch_object(
-    object_id: str,
-    _: Principal = Depends(require_policy("analysis.scratch.read")),
+@router.put(
+    "/api/v1/map-objects",
+    response_model=MapObjectReplacementView,
+    dependencies=[Depends(require_policy("map_objects.delete"))],
+)
+def replace_map_layer(
+    body: MapObjectCreateBody,
+    principal: Principal = Depends(require_policy("map_objects.write")),
     db: Session = Depends(get_db),
-) -> ScratchObjectView:
-    return service.get_scratch(db, object_id)
+) -> MapObjectReplacementView:
+    """Atomically replace a layer within its namespace and dataset."""
+    return service.replace_map_layer(
+        db, namespace=body.namespace, content=body.content, ttl_seconds=body.ttl_seconds,
+        created_by=principal.subject_id, created_role=principal.role,
+    )
 
 
-@router.put("/api/v1/analysis/scratch/{object_id}", response_model=ScratchObjectView)
-def update_scratch_object(
+@router.get("/api/v1/map-objects/{object_id}", response_model=MapObjectView)
+def get_map_object(
     object_id: str,
-    body: ScratchUpdateBody,
-    _: Principal = Depends(require_policy("analysis.scratch.write")),
+    _: Principal = Depends(require_policy("map_objects.read")),
     db: Session = Depends(get_db),
-) -> ScratchObjectView:
-    return service.update_scratch(
+) -> MapObjectView:
+    return service.get_map_object(db, object_id)
+
+
+@router.put("/api/v1/map-objects/{object_id}", response_model=MapObjectView)
+def update_map_object(
+    object_id: str,
+    body: MapObjectUpdateBody,
+    _: Principal = Depends(require_policy("map_objects.write")),
+    db: Session = Depends(get_db),
+) -> MapObjectView:
+    return service.update_map_object(
         db,
         object_id,
         content=body.content,
@@ -194,22 +212,22 @@ def update_scratch_object(
 
 
 @router.delete(
-    "/api/v1/analysis/scratch/{object_id}", response_model=ScratchDeleteResult
+    "/api/v1/map-objects/{object_id}", response_model=MapObjectDeleteResult
 )
-def delete_scratch_object(
+def delete_map_object(
     object_id: str,
-    _: Principal = Depends(require_policy("analysis.scratch.delete")),
+    _: Principal = Depends(require_policy("map_objects.delete")),
     db: Session = Depends(get_db),
-) -> ScratchDeleteResult:
-    return ScratchDeleteResult(deleted=service.delete_scratch(db, object_id))
+) -> MapObjectDeleteResult:
+    return MapObjectDeleteResult(deleted=service.delete_map_object(db, object_id))
 
 
-@router.delete("/api/v1/analysis/scratch", response_model=ScratchDeleteResult)
-def clear_scratch_objects(
+@router.delete("/api/v1/map-objects", response_model=MapObjectDeleteResult)
+def clear_map_objects(
     namespace: str | None = Query(default=None),
-    _: Principal = Depends(require_policy("analysis.scratch.delete")),
+    _: Principal = Depends(require_policy("map_objects.delete")),
     db: Session = Depends(get_db),
-) -> ScratchDeleteResult:
-    return ScratchDeleteResult(
-        deleted=service.clear_scratch(db, namespace=_optional_namespace(namespace))
+) -> MapObjectDeleteResult:
+    return MapObjectDeleteResult(
+        deleted=service.clear_map_objects(db, namespace=_optional_namespace(namespace))
     )

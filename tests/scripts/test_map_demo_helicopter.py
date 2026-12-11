@@ -1,4 +1,4 @@
-"""Helicopter map-demo script: two Analysis scratch objects, shared namespace."""
+"""Helicopter map-demo script: two Map Objects objects, shared namespace."""
 
 from __future__ import annotations
 
@@ -38,13 +38,13 @@ def test_demo_payloads_are_two_related_map_layers() -> None:
     assert analysis["localizations"]
 
 
-def test_upload_creates_exactly_two_scratch_objects_via_api() -> None:
+def test_upload_creates_exactly_two_map_objects_via_api() -> None:
     calls: list[tuple[str, str, dict | None]] = []
 
     def fake_request(base_url, ca_file, token, method, path, payload=None):
         calls.append((method, path, payload))
         assert method == "POST"
-        assert path == "/api/v1/analysis/scratch"
+        assert path == "/api/v1/map-objects"
         assert payload is not None
         assert payload["namespace"] == "map-demo"
         assert payload["content"]["dataset"] == "helicopter"

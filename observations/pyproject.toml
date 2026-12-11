@@ -1,7 +1,7 @@
 [project]
 name = "dbmap-analysis"
 version = "0.1.0"
-description = "dBmap analysis: optional scratch store and future analysis APIs"
+description = "dBmap Observations service and Map Objects API"
 requires-python = ">=3.11"
 dependencies = [
     "sp-security>=0.1,<0.2",

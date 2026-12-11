@@ -1,4 +1,4 @@
-"""CLI tests for hub_map_analysis (mocked Hub/Analysis HTTP)."""
+"""Observation publishing CLI tests with mocked Hub and Map Objects HTTP."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 SPEC = importlib.util.spec_from_file_location(
-    "hub_map_analysis", SCRIPTS / "hub_map_analysis.py"
+    "observation_publish", SCRIPTS / "observation_publish.py"
 )
 assert SPEC is not None and SPEC.loader is not None
 hma = importlib.util.module_from_spec(SPEC)
@@ -60,7 +60,7 @@ def test_parser_allow_long_range_sim_ears_defaults_false() -> None:
     args = parser.parse_args(["analyze"])
     assert args.allow_long_range_sim_ears is False
     assert args.detailed is False
-    publish_args = parser.parse_args(["publish", "--dataset", "x"])
+    publish_args = parser.parse_args(["publish", "map", "--dataset", "x"])
     assert publish_args.allow_long_range_sim_ears is False
     assert not hasattr(publish_args, "detailed")
 
@@ -243,130 +243,33 @@ def test_fetch_and_analyze_refuses_incomplete_snapshot() -> None:
         )
 
 
-def test_replace_dataset_analysis_layer_deletes_only_matching_dataset() -> None:
-    calls: list[tuple[str, str, dict | None]] = []
-
-    def fake_request(base_url, ca_file, token, method, path, payload=None):
-        calls.append((method, path, payload))
-        if method == "GET":
-            # First list: prior objects; second list: after create
-            get_calls = [c for c in calls if c[0] == "GET"]
-            if len(get_calls) == 1:
-                return {
-                    "objects": [
-                        {
-                            "id": "old-target",
-                            "metadata": {"dataset": "target", "kind": "map-layer"},
-                        },
-                        {
-                            "id": "keep-heli",
-                            "metadata": {"dataset": "helicopter", "kind": "map-layer"},
-                        },
-                        {
-                            "id": "old-target-2",
-                            "metadata": {"dataset": "target", "layer": "analysis"},
-                        },
-                    ],
-                    "count": 3,
-                }
-            return {
-                "objects": [
-                    {
-                        "id": "keep-heli",
-                        "metadata": {"dataset": "helicopter", "kind": "map-layer"},
-                    },
-                    {
-                        "id": "new-id",
-                        "metadata": {"dataset": "target", "layer": "analysis"},
-                    },
-                ],
-                "count": 2,
-            }
-        if method == "DELETE":
-            return {"deleted": 1}
-        if method == "POST":
-            assert payload is not None
-            assert payload["namespace"] == "map-demo"
-            assert payload["content"]["dataset"] == "target"
-            assert payload["content"]["layer"] == "analysis"
-            assert payload["content"]["role"] == "analysis"
-            assert "points" not in payload["content"]
-            return {
-                "id": "new-id",
-                "ttl_remaining_s": 3600,
-                "expires_at": "2026-11-07T14:00:00+00:00",
-            }
-        raise AssertionError(f"unexpected {method} {path}")
-
-    content = {
-        "kind": "map-layer",
-        "dataset": "target",
-        "dataset_title": "Target",
-        "layer": "analysis",
-        "role": "analysis",
-        "observations": [],
-        "events": [],
-        "localizations": [],
-        "provenance": {"run_id": "r1"},
-    }
-    with patch.object(hma, "request_json", side_effect=fake_request):
+def test_publish_uses_atomic_map_layer_replacement() -> None:
+    content = {"dataset": "target", "layer": "analysis"}
+    response = {"created": {"id": "new"}, "deleted_prior_ids": ["old"]}
+    with patch.object(hma, "request_json", return_value=response) as request:
         result = hma.replace_dataset_analysis_layer(
-            "https://hub.test",
-            "ca.crt",
-            "token",
-            content=content,
-            ttl_seconds=3600,
+            "https://hub.test", "ca.crt", "token", content=content, ttl_seconds=300,
         )
+    request.assert_called_once_with(
+        "https://hub.test", "ca.crt", "token", "PUT", "/api/v1/map-objects",
+        {"namespace": "map-demo", "content": content, "ttl_seconds": 300},
+    )
+    assert result == {**response, "namespace": "map-demo", "dataset": "target"}
 
-    delete_paths = [path for method, path, _ in calls if method == "DELETE"]
-    assert delete_paths == [
-        "/api/v1/analysis/scratch/old-target",
-        "/api/v1/analysis/scratch/old-target-2",
-    ]
-    assert "keep-heli" not in "".join(delete_paths)
-    assert result["created"]["id"] == "new-id"
-    assert result["deleted_prior_ids"] == ["old-target", "old-target-2"]
-    # Namespace-wide clear must never be used.
-    assert not any(
-        method == "DELETE" and path.startswith("/api/v1/analysis/scratch?")
-        for method, path, _ in calls
+
+def test_regional_target_uses_regional_endpoint_and_access_token(monkeypatch) -> None:
+    monkeypatch.setenv("REGIONAL_ACCESS_TOKEN", "regional-session")
+    parser = hma.build_parser()
+    args = parser.parse_args([
+        "--target", "regional", "--regional-url", "https://regional.test/",
+        "--regional-ca", "regional.crt", "analyze",
+    ])
+    assert hma.connection_for_target(args, parser, args.target) == (
+        "https://regional.test", "regional.crt", "regional-session",
     )
 
 
-def test_replace_dataset_rejects_duplicate_after_publish() -> None:
-    def fake_request(base_url, ca_file, token, method, path, payload=None):
-        if method == "GET":
-            return {
-                "objects": [
-                    {"id": "new-id", "metadata": {"dataset": "target"}},
-                    {"id": "dup", "metadata": {"dataset": "target"}},
-                ],
-                "count": 2,
-            }
-        if method == "POST":
-            return {"id": "new-id", "ttl_remaining_s": 10}
-        if method == "DELETE":
-            return {"deleted": 1}
-        raise AssertionError(method)
-
-    with (
-        patch.object(hma, "request_json", side_effect=fake_request),
-        pytest.raises(hma.MapAnalysisError, match="unexpected scratch objects"),
-    ):
-        hma.replace_dataset_analysis_layer(
-            "https://hub.test",
-            "ca.crt",
-            "token",
-            content={
-                "dataset": "target",
-                "layer": "analysis",
-                "role": "analysis",
-            },
-            ttl_seconds=60,
-        )
-
-
-def test_cmd_publish_wires_serializer_and_replace() -> None:
+def test_cmd_publish_wires_serializer_and_independent_destination() -> None:
     from hub_event_track import AnalysisConfig, AnalysisSnapshot
     from lib.cross_ear_event_correlation import CorrelationResult
 
@@ -413,10 +316,11 @@ def test_cmd_publish_wires_serializer_and_replace() -> None:
             },
         ) as replace,
     ):
-        code = hma.cmd_publish(
-            "https://hub.test", "ca.crt", "token", _args(dataset="live-run")
-        )
+        destination = ("https://regional.test", "regional.crt", "regional-session")
+        args = _args(dataset="live-run", publish_connection=destination)
+        code = hma.cmd_publish_map("https://hub.test", "ca.crt", "token", args)
     assert code == 0
+    assert replace.call_args.args == destination
     content = replace.call_args.kwargs["content"]
     assert content["layer"] == "analysis"
     assert content["role"] == "analysis"

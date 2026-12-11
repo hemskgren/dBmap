@@ -12,8 +12,8 @@ from app.db import engine
 
 SECURITY_BASE_PATH = "/api/v1/security/observations"
 SERVICE_ID = "observations"
-# Same dbmap.authz digest the Hub adapter describes. Observations does not own the policy.
-POLICY_DIGEST = "4337ec8148cbfb85d9f15b0c5e921915aca1af08e1b567ad9b5b5ff550aac2ff"
+# Both Local participants use the deployment's shared dbmap.authz module.
+POLICY_DIGEST = "c045e8cf1601cc466315bf6fd5e3034d141b0c1253899ce9c2130186e8f64ad7"
 
 security = SecurityHost(engine, application_revision=os.getenv("SP_APPLICATION_REVISION"))
 
@@ -90,9 +90,9 @@ def policies():
         enforcement="enforced",
     )
     for action in (
-        "analysis.scratch.read",
-        "analysis.scratch.write",
-        "analysis.scratch.delete",
+        "map_objects.read",
+        "map_objects.write",
+        "map_objects.delete",
     ):
         yield PolicyDescription(
             id=f"admin/{action}",
@@ -102,9 +102,9 @@ def policies():
             enforcement="enforced",
         )
     yield PolicyDescription(
-        id="viewer/analysis.scratch.read",
+        id="viewer/map_objects.read",
         layer="policy",
-        action="analysis.scratch.read",
+        action="map_objects.read",
         predicate="Authenticated viewer",
         enforcement="enforced",
     )

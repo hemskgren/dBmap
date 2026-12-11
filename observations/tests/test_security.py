@@ -21,7 +21,7 @@ def test_empty_legacy_file_is_left_in_place(tmp_path: Path) -> None:
     current.write_bytes(b"")
     connection = sqlite3.connect(legacy)
     connection.execute(
-        "CREATE TABLE scratch_objects (id TEXT PRIMARY KEY)"
+        "CREATE TABLE map_objects (id TEXT PRIMARY KEY)"
     )
     connection.commit()
     connection.close()
@@ -34,8 +34,8 @@ def test_legacy_rows_stop_startup_without_deletion(tmp_path: Path) -> None:
     current = tmp_path / "observations.db"
     legacy = tmp_path / "analysis.db"
     connection = sqlite3.connect(legacy)
-    connection.execute("CREATE TABLE scratch_objects (id TEXT PRIMARY KEY)")
-    connection.execute("INSERT INTO scratch_objects (id) VALUES ('kept')")
+    connection.execute("CREATE TABLE map_objects (id TEXT PRIMARY KEY)")
+    connection.execute("INSERT INTO map_objects (id) VALUES ('kept')")
     connection.commit()
     connection.close()
     with pytest.raises(RuntimeError, match="does not import analysis.db"):
@@ -43,7 +43,7 @@ def test_legacy_rows_stop_startup_without_deletion(tmp_path: Path) -> None:
     assert legacy.is_file()
     left = sqlite3.connect(f"{legacy.resolve().as_uri()}?mode=ro", uri=True)
     try:
-        assert left.execute("SELECT id FROM scratch_objects").fetchone()[0] == "kept"
+        assert left.execute("SELECT id FROM map_objects").fetchone()[0] == "kept"
     finally:
         left.close()
 
@@ -82,6 +82,18 @@ def test_security_is_a_separate_observations_participant(monkeypatch) -> None:
             }
         ]
         assert "test-admin-token-analysis-0001" not in admin.text
+        policies = "/api/v1/security/observations/policies"
+        assert client.get(policies, headers={
+            "Authorization": "Bearer test-viewer-token-analysis-0001",
+        }).status_code == 403
+        catalog = client.get(policies, headers=admin_headers)
+        assert catalog.status_code == 200
+        assert {
+            row["id"] for row in catalog.json()["items"] if row["action"].startswith("map_objects.")
+        } == {
+            "admin/map_objects.read", "admin/map_objects.write", "admin/map_objects.delete",
+            "viewer/map_objects.read",
+        }
         listed = client.get(
             "/api/v1/security/observations/credentials", headers=admin_headers
         )
@@ -112,7 +124,7 @@ def test_security_is_a_separate_observations_participant(monkeypatch) -> None:
         present = {
             row[0] for row in connection.execute(text("SELECT name FROM sqlite_master"))
         }
-    assert "scratch_objects" in present
+    assert "map_objects" in present
     assert "sp_security_usage" in present
     assert "sp_security_audit" in present
     assert "sp_security_key" in present
@@ -126,7 +138,7 @@ def test_policy_failure_stays_closed(monkeypatch) -> None:
     monkeypatch.setattr("app.policy.evaluate", unavailable)
     with TestClient(create_app()) as client:
         response = client.get(
-            "/api/v1/analysis/scratch",
+            "/api/v1/map-objects",
             headers={"Authorization": "Bearer test-admin-token-analysis-0001"},
         )
     assert response.status_code == 503

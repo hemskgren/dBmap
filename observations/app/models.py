@@ -8,13 +8,13 @@ class Base(DeclarativeBase):
     pass
 
 
-class ScratchObject(Base):
+class MapObject(Base):
     """Ephemeral script-uploaded data. Not used for persistent analysis records."""
 
-    __tablename__ = "scratch_objects"
+    __tablename__ = "map_objects"
     __table_args__ = (
-        Index("ix_scratch_objects_expires_at", "expires_at"),
-        Index("ix_scratch_objects_namespace", "namespace"),
+        Index("ix_map_objects_expires_at", "expires_at"),
+        Index("ix_map_objects_namespace", "namespace"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)

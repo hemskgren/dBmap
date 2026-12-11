@@ -163,7 +163,7 @@ server {
     # Capture names stay within PCRE2's 32-character limit.
     location ~ ^(?<obs_sec_base>/[^/]+(?:/[^/]+)*)?(?<obs_sec_uri>/api/v1/security/observations(?:/.*)?)$ {
         if ($obs_sec_base != $dbmap_public_base_path) { return 404; }
-        error_page 502 503 504 = @analysis_unavailable;
+        error_page 502 503 504 = @map_objects_unavailable;
         proxy_pass https://$observations_upstream$obs_sec_uri$is_args$args;
         proxy_ssl_server_name on;
         proxy_ssl_name observations;
@@ -177,11 +177,11 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
     }
 
-    # Analysis scratch API, served by the observations service. Must stay above the Hub /api catch-all.
-    location ~ ^(?<analysis_request_base>/[^/]+(?:/[^/]+)*)?(?<analysis_api_uri>/api/v1/analysis(?:/.*)?)$ {
-        if ($analysis_request_base != $dbmap_public_base_path) { return 404; }
-        error_page 502 503 504 = @analysis_unavailable;
-        proxy_pass https://$observations_upstream$analysis_api_uri$is_args$args;
+    # Map Objects API, served by the observations service. Must stay above the Hub /api catch-all.
+    location ~ ^(?<map_objects_request_base>/[^/]+(?:/[^/]+)*)?(?<map_objects_api_uri>/api/v1/map-objects(?:/.*)?)$ {
+        if ($map_objects_request_base != $dbmap_public_base_path) { return 404; }
+        error_page 502 503 504 = @map_objects_unavailable;
+        proxy_pass https://$observations_upstream$map_objects_api_uri$is_args$args;
         proxy_ssl_server_name on;
         proxy_ssl_name observations;
         proxy_ssl_verify on;
@@ -192,7 +192,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
     }
 
-    location @analysis_unavailable {
+    location @map_objects_unavailable {
         default_type application/json;
         add_header Cache-Control "no-store" always;
         return 503 '{"detail":"Observations service is unavailable. Run docker compose up -d observations nginx."}';

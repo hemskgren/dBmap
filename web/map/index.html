@@ -1006,7 +1006,7 @@
         return typeof stamp === 'string' && stamp ? stamp : '';
       }
 
-      function datasetsFromScratchList(objects) {
+      function datasetsFromMapObjectList(objects) {
         const byDataset = new Map();
         for (const item of objects) {
           if (!item || typeof item !== 'object') continue;
@@ -1066,12 +1066,12 @@
       async function discoverDatasets() {
         try {
           const body = await fetchJson(
-            `/api/v1/analysis/scratch?namespace=${encodeURIComponent(MAP_DEMO_NAMESPACE)}&include_content=false`,
+            `/api/v1/map-objects?namespace=${encodeURIComponent(MAP_DEMO_NAMESPACE)}&include_content=false`,
           );
           if (!body || typeof body !== 'object' || !Array.isArray(body.objects)) {
-            throw new Error('invalid scratch list');
+            throw new Error('invalid map object list');
           }
-          const datasets = datasetsFromScratchList(body.objects);
+          const datasets = datasetsFromMapObjectList(body.objects);
           syncViewSelector(datasets, {
             notice: datasets.length ? '' : 'No layers found',
           });
@@ -1106,7 +1106,7 @@
           const payloads = await Promise.all(
             dataset.layers.map(async (layer) => {
               const body = await fetchJson(
-                `/api/v1/analysis/scratch/${encodeURIComponent(layer.objectId)}`,
+                `/api/v1/map-objects/${encodeURIComponent(layer.objectId)}`,
               );
               return { layer: layer.layer, content: body && body.content };
             }),

@@ -1,0 +1,123 @@
+# Observation publishing CLI
+
+Laptop / Hub-host tool that runs the existing Cross-EAR `analyze()` pipeline on a
+**complete** Hub Observation snapshot and optionally publishes an
+**analysis-only** overlay to Map Objects for the Hub map dataset selector.
+
+Map Objects are temporary and expire at their configured TTL. Durable Event history is outside this API.
+
+## Prerequisites
+
+- Hub reachable over HTTPS with project `.env` (`DBMAP_LAN_IP`, `DBMAP_ADMIN_TOKEN`, CA).
+- Observations service running (it starts with the default Compose project) for `publish map`.
+- Ears (or SIM-EAR) must have already ingested Observation reports into Hub.
+
+## Read-only analysis
+
+```bash
+uv run python scripts/observation_publish.py analyze
+uv run python scripts/observation_publish.py analyze --detailed
+uv run python scripts/hub_event_track.py brief
+```
+
+`analyze` is compact by default; `--detailed` retains the full diagnostic
+report. Both commands use the same inclusive, timezone-required ISO datetime
+format and filter report `event_time_utc` after fetching a complete Hub snapshot:
+
+```bash
+uv run python scripts/observation_publish.py analyze \
+  --node-id EAR-001 --node-id EAR-002 \
+  --since 2026-11-07T10:00:00+00:00 \
+  --until 2026-11-07T12:00:00+00:00
+
+uv run python scripts/hub_event_track.py brief \
+  --node-id EAR-001 --observation-id 11111111-1111-4111-8111-111111111111 \
+  --since 2026-11-07T10:00:00+00:00 \
+  --until 2026-11-07T12:00:00+00:00
+```
+
+Time-filtered Event Track briefs require complete pagination. Filtering is
+report-level: the selected window may contain partial observation lifecycles,
+which can affect association and promotion. Output shows fetched/matched counts,
+the retained event-time span, and reports excluded for missing or invalid event
+times. Map analysis also refuses incomplete snapshots and summarizes lifecycle,
+association, localization, site, and weather context without listing every
+assembled observation or rejected association.
+
+## Publish to the map
+
+Publishes **one analysis-only** map object in namespace `map-demo`. Re-running
+with the same `--dataset` atomically replaces the previous analysis layer.
+Layers with another name, dataset, or namespace remain available.
+
+```bash
+./scripts/observation_publish.py publish map \
+  --dataset live-site-a \
+  --dataset-title "Live site A" \
+  --ttl-seconds 3600
+```
+
+Publication stores the layer for a map consumer. Live SP Map integration is deferred.
+
+### Map semantics
+
+| Marker | Coordinates |
+| --- | --- |
+| Observation | EAR **installation** lat/lon only (skipped if missing) |
+| Event / Localization | Published `LocalizationResult` only |
+| Ground-truth route | **Never** published by this tool |
+
+Withheld or missing localizations do not get map coordinates. Confidence is
+omitted unless a calibrated uncertainty model is present (today: never).
+
+`allow_long_range_sim_ears` defaults to **false**. Use
+`--allow-long-range-sim-ears` only for sparse SIM-EAR baselines.
+
+## Safety notes
+
+- Uses Hub and Map Objects **HTTPS APIs** only — never Hub SQLite.
+- Incomplete snapshots block both `analyze` and `publish`.
+- Dataset replacement is scoped by namespace, dataset, and layer; the tool never issues a
+  namespace-wide clear.
+- Observation retrieval stays on the observation source and Map Objects publication goes to the selected destination.
+
+
+## Targets
+
+The default source is Local and uses the normal Hub configuration. Pass
+`--target regional` before the command to select the configured Regional
+source. Set `REGIONAL_HUB_URL`, `REGIONAL_ACCESS_TOKEN` (a user session bearer
+token), and `DBMAP_REGIONAL_CA_FILE` or pass `--regional-ca`.
+For publication, `publish map --publish-target regional` selects a Regional
+destination independently of the source. It uses the same Map Objects API
+and requires Regional Observations to be available. That service is not
+activated by O2-E1, so Regional end-to-end execution is deferred.
+Deploy the Regional route and authorization policy when Regional Observations is activated.
+
+## Map Objects HTTP API
+
+All routes below are under `/api/v1/map-objects` and owned by Observations.
+
+| Method and suffix | Behavior |
+|---|---|
+| GET collection | Returns `{objects, count}` in newest creation order. Optional `namespace` filters the list. Use `include_content=false` for metadata discovery. |
+| POST collection | Creates an object from `namespace`, JSON `content`, and optional `ttl_seconds`. |
+| PUT collection | Takes the same request as creation. Requires nonblank `content.dataset` and `content.layer`. Atomically replaces matching objects in that namespace. Returns `{created, deleted_prior_ids}`. |
+| GET /{object_id} | Returns a single unexpired object or HTTP 404. |
+| PUT /{object_id} | Updates content, expiry, or both. Omitting TTL preserves the expiry. A supplied TTL starts from the update time. |
+| DELETE /{object_id} | Removes a single object and returns `{deleted}`. |
+| DELETE collection | Clears all objects, optionally limited by `namespace`, and returns `{deleted}`. |
+
+The viewer can read. The administrator can read, write, and delete. Layer
+replacement requires write and delete authorization. The namespace is a
+grouping key. Object responses include ID, namespace, content, payload size,
+creation and expiry timestamps, creator, remaining TTL, and discovery
+metadata. Expired objects are purged on access. The default TTL is 3,600
+seconds and the configured maximum defaults to 7,200 seconds. Excess payload
+size returns HTTP 413, exhausted capacity returns HTTP 409, and invalid input
+returns HTTP 422.
+
+The table is `map_objects` in the existing Observations database. Existing
+temporary objects are not copied into it. Configuration uses
+`DBMAP_MAP_OBJECT_DEFAULT_TTL_S`, `DBMAP_MAP_OBJECT_MAX_TTL_S`,
+`DBMAP_MAP_OBJECT_MAX_PAYLOAD_BYTES`, and `DBMAP_MAP_OBJECT_MAX_OBJECTS`.

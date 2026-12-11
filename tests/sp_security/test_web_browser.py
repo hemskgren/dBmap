@@ -505,6 +505,14 @@ const request = async (path) => {{
     return {{items: [{{credential_id: 'alpha.usage', generation: 1, epoch: 'epoch-a', binding_state: 'established', correlation: 'unverified', last_success: null}}]}};
   }}
   if (path.endsWith('/telemetry?page=1&page_size=20')) return {{items: []}};
+  if (path === '/api/v1/security/policies?page=1') return {{items: [{{action: 'alpha.read'}}]}};
+  if (path === '/api/v1/beta/security/policies?page=1') return {{
+    items: [{{action: 'beta.read'}}], pagination: {{total_pages: 2, snapshot_id: 'beta-snapshot'}},
+  }};
+  if (path === '/api/v1/beta/security/policies?page=2&snapshot_id=beta-snapshot') return {{
+    items: [{{action: 'beta.write'}}], pagination: {{total_pages: 2, snapshot_id: 'beta-snapshot'}},
+  }};
+  if (path === '/api/v1/gamma/security/policies?page=1') fail(403);
   return {{items: [], pagination: {{total_pages: 0}}}};
 }};
 const view = createSecurityView({{root: document.getElementById('tab-security'), request}});
@@ -547,6 +555,18 @@ if (selected() !== 'Services') throw Error('services tab');
 if (panel.querySelector('h3')?.textContent !== 'Services') throw Error('services panel');
 if (!section('alpha').textContent.includes('alpha.usage')) throw Error('alpha usage');
 if (section('beta').textContent.includes('alpha.usage')) throw Error('usage copied');
+const policies = [...panel.querySelectorAll('button')].find((node) => node.textContent === 'Policies');
+policies.click();
+await new Promise((resolve) => setTimeout(resolve, 50));
+if (!section('alpha').textContent.includes('alpha.read')) throw Error('alpha policy');
+if (!section('beta').textContent.includes('beta.read')) throw Error('beta policy');
+if (section('alpha').textContent.includes('beta.read')) throw Error('beta policy copied');
+if (section('gamma').dataset.spState !== 'unauthorized') throw Error('gamma policy status');
+if (calls.some((path) => path.startsWith('/api/v1/delta/security/policies'))) throw Error('unavailable policy request');
+section('beta').querySelector('button').click();
+await new Promise((resolve) => setTimeout(resolve, 50));
+if (!section('beta').textContent.includes('beta.write')) throw Error('beta policy pagination');
+if (!section('alpha').textContent.includes('alpha.read')) throw Error('alpha policy changed');
 const audit = [...panel.querySelectorAll('button')].find((node) => node.textContent === 'Audit');
 audit.click();
 await new Promise((resolve) => setTimeout(resolve, 50));

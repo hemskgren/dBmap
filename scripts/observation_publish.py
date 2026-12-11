@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Fetch Hub Observations, run analyze(), optionally publish analysis-only map layers.
 
-Uses the public Hub and Analysis HTTPS APIs only (no SQLite). Scratch uploads are
+Uses the public Hub and Map Objects HTTPS APIs only (no SQLite). Map object uploads are
 ephemeral Analysis overlays — not durable Event history.
 
 Commands:
   analyze  — complete snapshot → AnalysisSnapshot → analyze() → print summary
-  publish  — same, then replace the prior scratch object for --dataset
+  publish map — same, then replace the prior analysis layer for --dataset
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import ssl
 import sys
 import urllib.error
@@ -62,7 +63,6 @@ from lib.map_analysis_layer import (
     counts_from_result,
     format_run_counts,
     require_complete_snapshot,
-    scratch_object_ids_for_dataset,
     serialize_analysis_map_layer,
 )
 
@@ -103,7 +103,7 @@ def request_json(
             format_hub_http_error(exc.code, exc.read(2048), path=path)
         ) from exc
     except urllib.error.URLError as exc:
-        raise MapAnalysisError(f"could not reach Hub/Analysis API: {exc.reason}") from exc
+        raise MapAnalysisError(f"could not reach Hub or Map Objects API: {exc.reason}") from exc
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise MapAnalysisError(f"invalid JSON for {path}") from exc
 
@@ -387,43 +387,6 @@ def _compact_map_summary_lines(
     return lines
 
 
-def list_scratch_metadata(
-    base_url: str,
-    ca_file: str,
-    token: str,
-    *,
-    namespace: str = MAP_DEMO_NAMESPACE,
-) -> list[dict[str, Any]]:
-    path = (
-        "/api/v1/analysis/scratch?"
-        + urllib.parse.urlencode(
-            {"namespace": namespace, "include_content": "false"}
-        )
-    )
-    body = request_json(base_url, ca_file, token, "GET", path)
-    if not isinstance(body, dict):
-        raise MapAnalysisError("scratch list response must be an object")
-    objects = body.get("objects")
-    if not isinstance(objects, list):
-        raise MapAnalysisError("scratch list response missing objects array")
-    return [item for item in objects if isinstance(item, dict)]
-
-
-def delete_scratch_object(
-    base_url: str,
-    ca_file: str,
-    token: str,
-    object_id: str,
-) -> None:
-    request_json(
-        base_url,
-        ca_file,
-        token,
-        "DELETE",
-        f"/api/v1/analysis/scratch/{urllib.parse.quote(object_id, safe='')}",
-    )
-
-
 def replace_dataset_analysis_layer(
     base_url: str,
     ca_file: str,
@@ -433,47 +396,19 @@ def replace_dataset_analysis_layer(
     ttl_seconds: int,
     namespace: str = MAP_DEMO_NAMESPACE,
 ) -> dict[str, Any]:
-    """Delete prior objects for content['dataset'], then POST the new analysis layer."""
-    dataset = content.get("dataset")
-    if not isinstance(dataset, str) or not dataset:
-        raise MapAnalysisError("content.dataset is required for publish")
-
-    existing = list_scratch_metadata(
-        base_url, ca_file, token, namespace=namespace
+    """Publish one layer and replace its earlier versions in the same dataset."""
+    result = request_json(
+        base_url, ca_file, token, "PUT", "/api/v1/map-objects",
+        {"namespace": namespace, "content": content, "ttl_seconds": ttl_seconds},
     )
-    prior_ids = scratch_object_ids_for_dataset(existing, dataset)
-    for object_id in prior_ids:
-        delete_scratch_object(base_url, ca_file, token, object_id)
-
-    created = request_json(
-        base_url,
-        ca_file,
-        token,
-        "POST",
-        "/api/v1/analysis/scratch",
-        {
-            "namespace": namespace,
-            "content": content,
-            "ttl_seconds": ttl_seconds,
-        },
-    )
-    if not isinstance(created, dict) or "id" not in created:
-        raise MapAnalysisError("unexpected scratch create response")
-
-    # Verify no duplicate dataset layers remain after replace.
-    after = list_scratch_metadata(base_url, ca_file, token, namespace=namespace)
-    remaining = scratch_object_ids_for_dataset(after, dataset)
-    if remaining != [created["id"]]:
-        raise MapAnalysisError(
-            f"dataset {dataset!r} has unexpected scratch objects after replace: "
-            f"{remaining!r} (created={created['id']!r})"
-        )
-    return {
-        "deleted_prior_ids": prior_ids,
-        "created": created,
-        "namespace": namespace,
-        "dataset": dataset,
-    }
+    if (
+        not isinstance(result, dict)
+        or not isinstance(result.get("created"), dict)
+        or not isinstance(result["created"].get("id"), str)
+        or not isinstance(result.get("deleted_prior_ids"), list)
+    ):
+        raise MapAnalysisError("unexpected Map Objects replacement response")
+    return {**result, "namespace": namespace, "dataset": content["dataset"]}
 
 
 def cmd_analyze(base_url: str, ca_file: str, token: str, args: argparse.Namespace) -> int:
@@ -496,7 +431,7 @@ def cmd_analyze(base_url: str, ca_file: str, token: str, args: argparse.Namespac
     return 0
 
 
-def cmd_publish(base_url: str, ca_file: str, token: str, args: argparse.Namespace) -> int:
+def cmd_publish_map(base_url: str, ca_file: str, token: str, args: argparse.Namespace) -> int:
     result, _fetch_meta, summary = fetch_and_analyze(base_url, ca_file, token, args)
     print("Hub → analyze() summary")
     for line in summary:
@@ -512,17 +447,16 @@ def cmd_publish(base_url: str, ca_file: str, token: str, args: argparse.Namespac
         run_id=run_id,
         run_timestamp=run_timestamp,
     )
+    destination = getattr(args, "publish_connection", None) or (base_url, ca_file, token)
     publish_result = replace_dataset_analysis_layer(
-        base_url,
-        ca_file,
-        token,
+        *destination,
         content=content,
         ttl_seconds=args.ttl_seconds,
     )
     created = publish_result["created"]
     print()
     print(
-        f"published analysis-only scratch layer "
+        f"published analysis map layer "
         f"namespace={publish_result['namespace']!r} "
         f"dataset={publish_result['dataset']!r} "
         f"id={created['id']} "
@@ -530,17 +464,14 @@ def cmd_publish(base_url: str, ca_file: str, token: str, args: argparse.Namespac
         f"ttl_remaining_s={created.get('ttl_remaining_s')} "
         f"run_id={run_id}"
     )
-    print(
-        "Temporary Analysis scratch data — not durable Event history. "
-        f"Select dataset {dataset_title!r} on the Hub map."
-    )
+    print("The published map layer expires according to its TTL.")
     print(
         json.dumps(
             {
                 "namespace": publish_result["namespace"],
                 "dataset": publish_result["dataset"],
                 "run_id": run_id,
-                "scratch_id": created["id"],
+                "map_object_id": created["id"],
                 "deleted_prior_ids": publish_result["deleted_prior_ids"],
                 "provenance": content["provenance"],
                 "localizations": len(content["localizations"]),
@@ -629,18 +560,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Run Cross-EAR analyze() on a complete Hub Observation snapshot and "
-            "optionally publish an analysis-only map overlay to Analysis scratch "
-            f"(namespace {MAP_DEMO_NAMESPACE}). Scratch data is temporary."
+            "optionally publish an analysis-only map overlay to Map Objects "
+            f"(namespace {MAP_DEMO_NAMESPACE}). Map object data is temporary."
         )
     )
     add_hub_connection_arguments(parser)
+    parser.add_argument("--target", choices=("local", "regional"), default="local")
+    parser.add_argument("--regional-url", default=os.environ.get("REGIONAL_HUB_URL"))
+    parser.add_argument(
+        "--regional-ca", default=os.environ.get("DBMAP_REGIONAL_CA_FILE", "regional/shared/trust/ca.crt"),
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     analyze_parser = sub.add_parser(
         "analyze",
         help=(
             "Fetch complete snapshot and analyze (compact output by default; "
-            "no scratch write)"
+            "no map object write)"
         ),
     )
     add_shared_analysis_arguments(analyze_parser)
@@ -650,12 +586,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print the full diagnostic analysis report",
     )
 
-    publish_parser = sub.add_parser(
-        "publish",
-        help=(
-            "Analyze then replace the prior analysis-only scratch object for "
-            "--dataset (never clears unrelated map-demo objects)"
-        ),
+    publish = sub.add_parser("publish", help="Analyze and publish to a destination")
+    destinations = publish.add_subparsers(dest="destination", required=True)
+    publish_parser = destinations.add_parser(
+        "map", help="Replace the analysis layer within the selected map dataset",
+    )
+    publish_parser.add_argument(
+        "--publish-target", choices=("local", "regional"),
+        help="Destination Hub (defaults to the analysis source selected by --target)",
     )
     add_shared_analysis_arguments(publish_parser)
     publish_parser.add_argument(
@@ -671,7 +609,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--ttl-seconds",
         type=int,
         default=DEFAULT_TTL_S,
-        help=f"Scratch TTL seconds (default {DEFAULT_TTL_S}, max {MAX_TTL_S})",
+        help=f"Map object TTL seconds (default {DEFAULT_TTL_S}, max {MAX_TTL_S})",
     )
     return parser
 
@@ -699,6 +637,23 @@ def _validate_shared_args(
             parser.error("--dataset must be non-empty")
 
 
+def connection_for_target(
+    args: argparse.Namespace, parser: argparse.ArgumentParser, target: str,
+) -> tuple[str, str, str]:
+    if target == "local":
+        base_url, token = validate_hub_connection(args, parser)
+        return base_url, args.ca, token
+
+    url = urllib.parse.urlsplit(args.regional_url or "")
+    if (url.scheme != "https" or not url.hostname or url.username or url.password
+            or url.query or url.fragment):
+        parser.error("--regional-url must be an HTTPS base URL without credentials, query, or fragment")
+    token = os.environ.get("REGIONAL_ACCESS_TOKEN", "").strip()
+    if not token:
+        parser.error("set REGIONAL_ACCESS_TOKEN to a Regional user access token")
+    return args.regional_url.rstrip("/"), args.regional_ca, token
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         load_project_env()
@@ -710,12 +665,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     args = parser.parse_args(argv)
     _validate_shared_args(parser, args)
-    base_url, token = validate_hub_connection(args, parser)
+    base_url, ca_file, token = connection_for_target(args, parser, args.target)
+    if args.command == "publish" and args.publish_target:
+        args.publish_connection = connection_for_target(args, parser, args.publish_target)
     try:
         if args.command == "analyze":
-            return cmd_analyze(base_url, args.ca, token, args)
+            return cmd_analyze(base_url, ca_file, token, args)
         if args.command == "publish":
-            return cmd_publish(base_url, args.ca, token, args)
+            return cmd_publish_map(base_url, ca_file, token, args)
         parser.error(f"unknown command {args.command}")
     except IncompleteSnapshotError as exc:
         print(str(exc), file=sys.stderr)

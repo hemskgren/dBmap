@@ -63,7 +63,7 @@ def _test_policy(input_data: dict) -> bool:
     if subject.get("role") == "admin":
         return True
     return subject.get("role") == "viewer" and input_data.get("action") in {
-        "analysis.scratch.read",
+        "map_objects.read",
         "observations.read",
     }
 

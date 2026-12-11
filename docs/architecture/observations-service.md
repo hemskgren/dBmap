@@ -6,7 +6,7 @@
 
 ## Current boundary
 
-The Local Observations process is an independent service. It has its own database, `SecurityHost`, usage collector, and API. Its database file is `/data/observations.db` on the `observations-data` volume. Scratch remains `/api/v1/analysis/*`. Its Security API is `/api/v1/security/observations`.
+The Local Observations process is an independent service. It has its own database, `SecurityHost`, usage collector, and API. Its database file is `/data/observations.db` on the `observations-data` volume. Map Objects are available at `/api/v1/map-objects`. Its Security API is `/api/v1/security/observations`.
 
 Hub remains the current owner of device identity, installation metadata, device lifecycle, device MQTT, and the existing observation storage and query APIs, including `/api/v1/observations`. Observations does not subscribe to MQTT and does not import an MQTT client. The installed `sp-security` package still declares `paho-mqtt`; that dependency is recorded below and is not removed in O1.
 

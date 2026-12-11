@@ -40,7 +40,7 @@ test_viewer_can_read_hub_status if {
 }
 
 test_viewer_reads_observations_through_existing_actions if {
-	every action in {"observations.read", "analysis.scratch.read"} {
+	every action in {"observations.read", "map_objects.read"} {
 		authz.allow with input as {
 			"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
 			"action": action,
@@ -56,8 +56,8 @@ test_viewer_reads_observations_through_existing_actions if {
 		"observations.tracks.read",
 		"events.read",
 		"tracks.read",
-		"analysis.scratch.write",
-		"analysis.scratch.delete",
+		"map_objects.write",
+		"map_objects.delete",
 	} {
 		not authz.allow with input as {
 			"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
@@ -320,38 +320,38 @@ test_unauthenticated_subject_is_denied if {
 	}
 }
 
-test_viewer_can_read_analysis_scratch_but_not_write_or_delete if {
+test_viewer_can_read_map_object_but_not_write_or_delete if {
 	authz.allow with input as {
 		"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
-		"action": "analysis.scratch.read",
-		"resource": {"type": "analysis_scratch"},
+		"action": "map_objects.read",
+		"resource": {"type": "map_objects"},
 		"context": {},
 	}
 	not authz.allow with input as {
 		"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
-		"action": "analysis.scratch.write",
-		"resource": {"type": "analysis_scratch"},
+		"action": "map_objects.write",
+		"resource": {"type": "map_objects"},
 		"context": {},
 	}
 	not authz.allow with input as {
 		"subject": {"id": "local-viewer", "role": "viewer", "authenticated": true},
-		"action": "analysis.scratch.delete",
-		"resource": {"type": "analysis_scratch", "id": "obj-1"},
+		"action": "map_objects.delete",
+		"resource": {"type": "map_objects", "id": "obj-1"},
 		"context": {},
 	}
 }
 
-test_admin_can_write_and_delete_analysis_scratch if {
+test_admin_can_write_and_delete_map_objects if {
 	authz.allow with input as {
 		"subject": {"id": "local-admin", "role": "admin", "authenticated": true},
-		"action": "analysis.scratch.write",
-		"resource": {"type": "analysis_scratch"},
+		"action": "map_objects.write",
+		"resource": {"type": "map_objects"},
 		"context": {},
 	}
 	authz.allow with input as {
 		"subject": {"id": "local-admin", "role": "admin", "authenticated": true},
-		"action": "analysis.scratch.delete",
-		"resource": {"type": "analysis_scratch", "id": "obj-1"},
+		"action": "map_objects.delete",
+		"resource": {"type": "map_objects", "id": "obj-1"},
 		"context": {},
 	}
 }

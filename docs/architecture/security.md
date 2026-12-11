@@ -27,6 +27,8 @@ The Web module reads every configured participant through its same-origin `base_
 
 Each participating application service hosts its own `SecurityHost`. Observations hosts one on `observations.db`. Operations does not host one yet. The Hub does not collect Observations telemetry.
 
+With multiple participants, Policies also reads each service's catalog from its own `base_path`. Each catalog retains its own pagination, snapshot, and authorization. Observations describes Map Objects actions, while the Local OPA policy supplies the authorization decisions.
+
 Mosquitto is an integration exception inside the Local Hub credential authority. It is not a participant and it does not host a collector. The broker process is the event origin. The Local Hub remains the credential authority, the collector, and the storage owner for device MQTT credentials. Those rows keep `service_id` `hub` and `protocol` `mqtt`. The distinction is recorded in [MQTT credential visibility](./security-mqtt.md). Regional omits broker fields. This exception is not the pattern for Observations, Operations, or any other independent service. A later Local Observations MQTT client uses its own SecurityHost. Making that MQTT support optional in `sp-security` is a separate package change and is not part of the current Observations deployment.
 
 ## Identity
