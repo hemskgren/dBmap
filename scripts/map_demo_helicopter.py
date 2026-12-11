@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upload or clear the Helicopter map-demo scratch layers via the Analysis API."""
+"""Upload or clear the Helicopter demo layers via the Map Objects API."""
 
 from __future__ import annotations
 
@@ -206,7 +206,7 @@ def cmd_upload(base_url: str, ca_file: str, token: str, ttl_seconds: int) -> int
             ca_file,
             token,
             "POST",
-            "/api/v1/analysis/scratch",
+            "/api/v1/map-objects",
             {
                 "namespace": NAMESPACE,
                 "content": content,
@@ -230,12 +230,9 @@ def cmd_upload(base_url: str, ca_file: str, token: str, ttl_seconds: int) -> int
         )
 
     if len(created) != 2:
-        raise DemoError("expected exactly two scratch objects")
+        raise DemoError("expected exactly two map objects")
     print(json.dumps({"namespace": NAMESPACE, "dataset": DATASET, "objects": created}, indent=2))
-    print(
-        "Select dataset 'Helicopter' on the Hub map. "
-        f"Clear with: uv run python scripts/{Path(__file__).name} clear"
-    )
+    print(f"Clear the dataset with uv run python scripts/{Path(__file__).name} clear")
     return 0
 
 
@@ -245,7 +242,7 @@ def cmd_clear(base_url: str, ca_file: str, token: str) -> int:
         ca_file,
         token,
         "DELETE",
-        f"/api/v1/analysis/scratch?{urllib.parse.urlencode({'namespace': NAMESPACE})}",
+        f"/api/v1/map-objects?{urllib.parse.urlencode({'namespace': NAMESPACE})}",
     )
     deleted = result.get("deleted") if isinstance(result, dict) else None
     print(f"cleared namespace {NAMESPACE!r}: deleted={deleted}")
@@ -258,7 +255,7 @@ def cmd_list(base_url: str, ca_file: str, token: str) -> int:
         ca_file,
         token,
         "GET",
-        "/api/v1/analysis/scratch?"
+        "/api/v1/map-objects?"
         + urllib.parse.urlencode(
             {"namespace": NAMESPACE, "include_content": "false"}
         ),
@@ -270,7 +267,7 @@ def cmd_list(base_url: str, ca_file: str, token: str) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Create or clear the Helicopter map-demo Analysis scratch layers "
+            "Create or clear the Helicopter map-demo Map Objects layers "
             f"(namespace {NAMESPACE})."
         )
     )
@@ -279,12 +276,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--ttl-seconds",
         type=int,
         default=DEFAULT_TTL_S,
-        help=f"Scratch TTL in seconds (default {DEFAULT_TTL_S}, max 7200)",
+        help=f"Map object TTL in seconds (default {DEFAULT_TTL_S}, max 7200)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("upload", help="Create the two Helicopter scratch objects")
-    sub.add_parser("clear", help=f"Delete all scratch objects in namespace {NAMESPACE}")
-    sub.add_parser("list", help="List map-demo scratch metadata (no content bodies)")
+    sub.add_parser("upload", help="Create the two Helicopter map objects")
+    sub.add_parser("clear", help=f"Delete all map objects in namespace {NAMESPACE}")
+    sub.add_parser("list", help="List map-demo map object metadata (no content bodies)")
     return parser
 
 

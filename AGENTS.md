@@ -32,7 +32,7 @@ Start here, then go deeper only as needed:
 4. `docs/protocol.md` — message and Hub list/pagination contracts
 5. `docs/hub-api.openapi.yaml` — HTTP API shapes
 6. `docs/authorization.md`, `docs/identity-and-operating-modes.md`, `SECURITY.md`
-7. Domain docs as relevant (`docs/ear-test-runner.md`, `docs/hub-map-analysis.md`,
+7. Domain docs as relevant (`docs/ear-test-runner.md`, `docs/observation-publish.md`,
    `docs/simulator.md`, `docs/health-and-availability.md`, ADRs under `docs/adr/`,
    `docs/sensor-platform-architecture.md`)
 8. `docs/ear-usb-console.md` — EAR USB UART logs; always use an explicit
@@ -86,12 +86,12 @@ from the user when more than one device may be connected; never guess among
 ## Data-access decision procedure (mandatory)
 
 When a task needs project data (observations, nodes, health, users, firmware,
-analysis scratch, etc.), choose the **lowest** numbered option that works:
+Map Objects, etc.), choose the **lowest** numbered option that works:
 
 ### 1. Documented APIs and supported application interfaces
 
 - Hub HTTPS API via Nginx (`/api/v1/...`), as in OpenAPI + `docs/protocol.md`.
-- Observations service (`/api/v1/analysis/...`). It starts with the default Compose project.
+- Observations service (`/api/v1/map-objects`). It starts with the default Compose project.
 - Hub Web UI only when the task is explicitly UI work; for data investigation prefer API/CLI.
 - MQTT is for devices/simulators and Hub ingest — not a substitute for admin data queries
   unless the task is about messaging itself.
@@ -105,7 +105,7 @@ Prefer `scripts/*.py` and `scripts/lib/` that already speak the API with project
 
 - `hub_summary.py`, `hub_admin.py` — Hub/node status
 - `hub_event_track.py` — observation list/watch/**summary** (retained-history lifecycle stats)
-- `hub_map_analysis.py`, `map_demo_helicopter.py` — analysis/map scratch flows
+- `observation_publish.py`, `map_demo_helicopter.py` — analysis/map object publication
 - `ear_audio_compare.py`, `ear_test_runner.py` (HTTP collection paths), `homeassistant.py`
 - `hub_firmware.py` — firmware catalog/ops via API
 

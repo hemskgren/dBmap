@@ -11,7 +11,7 @@ if (!artifact || !vendorDir) {
 }
 
 const source = readFileSync(artifact, "utf8");
-for (const forbidden of ["dBFS", "observation", "node_type", "scratch", "/api/"]) {
+for (const forbidden of ["dBFS", "observation", "node_type", "map-objects", "/api/"]) {
   if (source.includes(forbidden)) fail(`product term in map artifact: ${forbidden}`);
 }
 const license = readFileSync(`${vendorDir}/LICENSE`, "utf8");

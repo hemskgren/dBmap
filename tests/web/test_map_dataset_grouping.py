@@ -1,9 +1,9 @@
-"""Mirror map dataset discovery grouping (scratch metadata → Helicopter option)."""
+"""Mirror map dataset discovery grouping (map object metadata → Helicopter option)."""
 
 from __future__ import annotations
 
 
-def datasets_from_scratch_list(objects: list[dict]) -> list[dict]:
+def datasets_from_map_object_list(objects: list[dict]) -> list[dict]:
     by_dataset: dict[str, dict] = {}
     for item in objects:
         meta = item.get("metadata") or {}
@@ -31,7 +31,7 @@ def datasets_from_scratch_list(objects: list[dict]) -> list[dict]:
 
 
 def test_helicopter_layers_group_into_one_dataset() -> None:
-    datasets = datasets_from_scratch_list(
+    datasets = datasets_from_map_object_list(
         [
             {
                 "id": "route-id",
@@ -63,9 +63,9 @@ def test_helicopter_layers_group_into_one_dataset() -> None:
 
 
 def test_expired_or_unrelated_objects_are_ignored() -> None:
-    assert datasets_from_scratch_list([]) == []
+    assert datasets_from_map_object_list([]) == []
     assert (
-        datasets_from_scratch_list(
+        datasets_from_map_object_list(
             [{"id": "x", "metadata": {"kind": "other", "dataset": "helicopter"}}]
         )
         == []

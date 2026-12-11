@@ -12,10 +12,10 @@ This repository is **work in progress**. The local Hub stack runs today; the pro
 - **Ear** and **Output** firmware that share the same client path: Wi-Fi, TLS, provisioning, and MQTT call-home.
 - USB-first registration and configuration from the Hub UI, plus a firmware catalog and optional on-Hub builder.
 - Device connectivity and health history in the Hub; optional Operations infrastructure monitoring and availability history.
-- Observation ingest and persistence in the Hub, with derived Event/Track analysis in scripts and optional Analysis scratch APIs.
+- Observation ingest and persistence in the Hub, with derived Event/Track analysis in scripts and optional Map Objects APIs.
 - Local admin and viewer access; simulators and scripts for Hub and Ear flows without hardware.
 
-Hub-persisted Event/Track services, richer map/rules, and regional Hub pieces are planned, not finished. Event/Track analysis is currently script-based; the optional Analysis API provides scratch/map-analysis endpoints, not separate Observation or Devices services. See the working/todo table in [Local deployment](docs/local-deployment.md#working-today--still-to-do) and [Sensor Platform architecture](docs/sensor-platform-architecture.md).
+Hub-persisted Event/Track services, richer map/rules, and regional Hub pieces are planned, not finished. Event/Track analysis is currently script-based; the Observations service provides the Map Objects API while the Hub still owns Observation ingest and device APIs. See the working/todo table in [Local deployment](docs/local-deployment.md#working-today--still-to-do) and [Sensor Platform architecture](docs/sensor-platform-architecture.md).
 
 ## What to do next
 
@@ -41,7 +41,7 @@ See the [Regional Hub README](regional/README.md) for deployment and scope.
 ```text
 hub          Hub API, device management, Observation ingest, Device Monitor
 operations/            Optional infrastructure monitoring and diagnostics API
-observations/         Observations service and analysis scratch persistence
+observations/         Observations service and Map Objects persistence
 mqtt                   Broker config and TLS
 nginx/                 HTTPS gateway and API routing
 web/                   Hub UI, including optional Operations views

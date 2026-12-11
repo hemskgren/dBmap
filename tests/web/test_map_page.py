@@ -35,7 +35,7 @@ def test_map_page_uses_vendored_leaflet_and_devices_api() -> None:
     assert "mapWasDisabled" in html
 
 
-def test_map_page_optionally_loads_analysis_scratch_datasets() -> None:
+def test_map_page_optionally_loads_map_object_datasets() -> None:
     html = MAP_INDEX.read_text(encoding="utf-8")
     assert 'id="view-select"' in html
     assert 'id="view-meta"' in html
@@ -57,7 +57,7 @@ def test_map_page_optionally_loads_analysis_scratch_datasets() -> None:
     # Hub counts stay in #status; dataset title/time live in #view-meta.
     assert "syncViewMetaFromSelection" in html
     assert "analysisNotice" not in html
-    assert "/api/v1/analysis/scratch" in html
+    assert "/api/v1/map-objects" in html
     assert "include_content=false" in html
     assert "discoverDatasets" in html
     assert "loadSelectedDataset" in html

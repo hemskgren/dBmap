@@ -26,7 +26,6 @@ from lib.map_analysis_layer import (
     localization_evidence_fields,
     localization_is_published,
     require_complete_snapshot,
-    scratch_object_ids_for_dataset,
     serialize_analysis_map_layer,
 )
 
@@ -519,7 +518,7 @@ def test_provenance_identifies_snapshot_and_config() -> None:
     assert provenance["complete_snapshot"] is True
     assert provenance["fetched_report_count"] == 3
     assert provenance["analysis_config"]["allow_long_range_sim_ears"] is False
-    assert provenance["scratch_ephemeral"] is True
+    assert provenance["map_object_ephemeral"] is True
     assert provenance["not_durable_event_history"] is True
     assert provenance["run_timestamp_utc"] == "2026-11-07T13:00:00Z"
 
@@ -535,19 +534,6 @@ def test_require_complete_snapshot_blocks_incomplete() -> None:
             }
         )
     require_complete_snapshot({"complete_snapshot": True})
-
-
-def test_scratch_object_ids_for_dataset_scopes_deletion() -> None:
-    objects = [
-        {"id": "a", "metadata": {"dataset": "keep-me", "kind": "map-layer"}},
-        {"id": "b", "metadata": {"dataset": "target", "kind": "map-layer"}},
-        {"id": "c", "metadata": {"dataset": "target", "layer": "analysis"}},
-        {"id": "d", "metadata": {"dataset": "other"}},
-        {"id": "e", "metadata": {}},
-        {"id": "f"},
-    ]
-    assert scratch_object_ids_for_dataset(objects, "target") == ["b", "c"]
-    assert scratch_object_ids_for_dataset(objects, "missing") == []
 
 
 def test_real_data_config_defaults_disable_long_range_sim() -> None:

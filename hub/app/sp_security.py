@@ -229,7 +229,7 @@ def policies():
         "session.read", "devices.list_summary", "nodes.read_detail", "nodes.lookup_chip",
         "hub.status.read", "operations.status.read", "operations.events.read",
         "operations.details.read", "operations.logs.read", "observations.read",
-        "users.read", "groups.read", "firmware.catalog.read", "analysis.scratch.read",
+        "users.read", "groups.read", "firmware.catalog.read",
     ):
         yield PolicyDescription(
             id=f"viewer/{action}", layer="policy", action=action,
@@ -286,7 +286,7 @@ def conditions():
 def policy_revision():
     return read_policy_revision(
         settings.opa_decision_url, settings.opa_ca_file, settings.opa_timeout_s,
-        "dbmap.authz", "4337ec8148cbfb85d9f15b0c5e921915aca1af08e1b567ad9b5b5ff550aac2ff",
+        "dbmap.authz", "c045e8cf1601cc466315bf6fd5e3034d141b0c1253899ce9c2130186e8f64ad7",
     )
 
 

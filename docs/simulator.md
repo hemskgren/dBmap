@@ -422,9 +422,9 @@ Default `--mode scripted` keeps the authored observation list (reproducible base
 # Hub analysis after the MQTT run
 uv run python scripts/hub_event_track.py list --allow-long-range-sim-ears
 
-# Map overlay (ephemeral Analysis scratch)
-uv run python scripts/hub_map_analysis.py analyze --allow-long-range-sim-ears
-uv run python scripts/hub_map_analysis.py publish \
+# Map overlay (ephemeral Map Objects)
+uv run python scripts/observation_publish.py analyze --allow-long-range-sim-ears
+uv run python scripts/observation_publish.py publish \
   --dataset helicopter-abde-one-missing-bearing \
   --dataset-title "ABDE one missing bearing" \
   --allow-long-range-sim-ears
@@ -452,8 +452,8 @@ uv run python scripts/hub_map_analysis.py publish \
 uv run python scripts/hub_event_track.py list --allow-long-range-sim-ears
 
 # Optional map overlay after analysis (do not publish from automation)
-uv run python scripts/hub_map_analysis.py analyze --allow-long-range-sim-ears
-uv run python scripts/hub_map_analysis.py publish \
+uv run python scripts/observation_publish.py analyze --allow-long-range-sim-ears
+uv run python scripts/observation_publish.py publish \
   --dataset helicopter-abde-b-bias-p10 \
   --dataset-title "ABDE B bearing bias +10" \
   --allow-long-range-sim-ears
@@ -475,8 +475,8 @@ uv run python scripts/hub_map_analysis.py publish \
 uv run python scripts/hub_event_track.py list --allow-long-range-sim-ears
 
 # Optional map overlay (not automated)
-uv run python scripts/hub_map_analysis.py analyze --allow-long-range-sim-ears
-uv run python scripts/hub_map_analysis.py publish \
+uv run python scripts/observation_publish.py analyze --allow-long-range-sim-ears
+uv run python scripts/observation_publish.py publish \
   --dataset helicopter-abde-b-bias-time-varying \
   --dataset-title "ABDE B bearing bias time-varying" \
   --allow-long-range-sim-ears

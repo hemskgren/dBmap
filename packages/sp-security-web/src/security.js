@@ -481,6 +481,7 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
   function showSection(content, section, page = 1, snapshot = null) {
     if (section[1] === 'audit') return renderAudit(content, section, page, snapshot);
     const [label, path, fields] = section;
+    if (path === 'policies' && participants.length > 1) return renderPolicies(content, fields);
     if (path === 'overview' || path === 'services') {
       const current = ++generation;
       content.replaceChildren();
@@ -510,23 +511,27 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
           path === 'credentials' ? (id) => credentialDetail(content, id) : null,
         );
       }
-      const pagination = data.pagination || {};
-      const totalPages = pagination.total_pages;
-      const snapshotId = pagination.snapshot_id;
-      if (!(totalPages > 1)) return;
-      const pager = add(content, 'div', undefined, 'sp-security-pager');
-      if (page > 1) {
-        const previous = add(pager, 'button', 'Previous');
-        previous.type = 'button';
-        previous.addEventListener('click', () => showSection(content, section, page - 1, snapshotId));
-      }
-      add(pager, 'span', `Page ${page} of ${totalPages}`);
-      if (page < totalPages) {
-        const next = add(pager, 'button', 'Next');
-        next.type = 'button';
-        next.addEventListener('click', () => showSection(content, section, page + 1, snapshotId));
-      }
+      renderPager(content, data.pagination, page, (next, snapshotId) => (
+        showSection(content, section, next, snapshotId)
+      ));
     });
+  }
+
+  function renderPager(content, pagination, page, navigate) {
+    const totalPages = pagination?.total_pages;
+    if (!(totalPages > 1)) return;
+    const pager = add(content, 'div', undefined, 'sp-security-pager');
+    if (page > 1) {
+      const previous = add(pager, 'button', 'Previous');
+      previous.type = 'button';
+      previous.addEventListener('click', () => navigate(page - 1, pagination.snapshot_id));
+    }
+    add(pager, 'span', `Page ${page} of ${totalPages}`);
+    if (page < totalPages) {
+      const next = add(pager, 'button', 'Next');
+      next.type = 'button';
+      next.addEventListener('click', () => navigate(page + 1, pagination.snapshot_id));
+    }
   }
 
   function participantState(error) {
@@ -593,6 +598,43 @@ export function createSecurityView({root, request, formatTime, timeZone}) {
 
   function stateClass(state) {
     return state === 'unauthorized' || state === 'unsupported' ? 'sp-security-bad' : 'sp-security-warn';
+  }
+
+  async function renderPolicies(content, fields) {
+    const current = ++generation;
+    content.replaceChildren();
+    add(content, 'h3', 'Policies');
+    const views = await ensureParticipants();
+    if (current !== generation) return;
+    await Promise.all(views.map(async (view) => {
+      const section = participantSection(content, view);
+      add(section, 'h4', participantTitle(view));
+      if (view.state !== 'ready') {
+        add(section, 'p', view.state, stateClass(view.state));
+        return;
+      }
+      const entries = add(section, 'div');
+      async function load(page, snapshotId) {
+        const query = new URLSearchParams({page: String(page)});
+        if (snapshotId) query.set('snapshot_id', snapshotId);
+        entries.replaceChildren();
+        try {
+          const data = await request(servicePath(view.participant, `policies?${query}`));
+          if (current !== generation) return;
+          section.dataset.spState = 'ready';
+          if (data.items.length) renderTable(entries, data.items, fields);
+          else add(entries, 'p', 'No entries.', 'sp-security-empty');
+          renderPager(entries, data.pagination, page, load);
+          noteRefresh();
+        } catch (error) {
+          if (current !== generation) return;
+          const state = participantState(error);
+          section.dataset.spState = state;
+          add(entries, 'p', state, stateClass(state));
+        }
+      }
+      await load(1);
+    }));
   }
 
   function renderParticipantStatus(section, view) {

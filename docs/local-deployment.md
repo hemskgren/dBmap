@@ -95,7 +95,7 @@ Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key on
 
 - Optional path prefix: `DBMAP_PUBLIC_BASE_PATH=/dbmap` (or empty for `/`).
 - OPA is HTTPS-only on a private network; policy lives in `policy/` and reloads on change. Policy unit tests: `sh scripts/test-policy.sh`.
-- Observations service: part of the default Compose project. Own SQLite volume `observations-data`, database file `/data/observations.db`, the existing `/api/v1/analysis/*` routes, and its Security API at `/api/v1/security/observations`. EAR ingest and Hub Observation APIs stay on `hub` until the O3 cutover. The target, including independent Local MQTT clients and a Regional deployment without MQTT, is [Observations service](./architecture/observations-service.md).
+- Observations service: part of the default Compose project. Own SQLite volume `observations-data`, database file `/data/observations.db`, the `/api/v1/map-objects` routes, and its Security API at `/api/v1/security/observations`. EAR ingest and Hub Observation APIs stay on `hub` until the O3 cutover. The target, including independent Local MQTT clients and a Regional deployment without MQTT, is [Observations service](./architecture/observations-service.md).
 - Optional Operations service: Compose profile `operations`; it is the sole active owner of infrastructure monitoring and Docker runtime diagnostics. Put `operations` in `COMPOSE_PROFILES` in `.env`, then `./scripts/dbmap-compose.sh local-01 up -d --build hub nginx opa operations web mosquitto`. Operations requires OPA for authorization. If viewer requests receive `access denied by policy`, verify the mounted `policy/authz.rego` includes the `operations.*.read` actions and restart OPA with `./scripts/dbmap-compose.sh local-01 restart opa`. Hub does not depend on Operations and does not mount the Docker socket.
 - Optional firmware builder: Compose profile `firmware-build` (not required for normal Hub use; heavy ESP-IDF image). Enable with `COMPOSE_PROFILES=firmware-build` in `.env`, then `./scripts/dbmap-compose.sh local-01 up -d firmware-builder nginx`.
 - Trust `shared/trust/ca.crt` in browsers/OS clients that talk to the Hub; CLI tools use `--cacert shared/trust/ca.crt`.
@@ -276,11 +276,11 @@ All `scripts/hub_*.py` tools read Hub address and `DBMAP_ADMIN_TOKEN` from `.env
 uv run python scripts/hub_summary.py list          # Hub overview / component snapshot (not Operations history)
 uv run python scripts/hub_admin.py list            # Nodes (summary table)
 uv run python scripts/hub_admin.py list --detail   # Summary + reported state + Hub installation
-uv run python scripts/map_demo_helicopter.py upload  # Temporary Helicopter map layers (analysis scratch on the observations service)
-uv run python scripts/map_demo_helicopter.py clear   # Remove map-demo scratch objects
-uv run python scripts/hub_map_analysis.py analyze  # Compact complete-snapshot analysis (see docs/hub-map-analysis.md)
-uv run python scripts/hub_map_analysis.py analyze --detailed  # Full diagnostics
-uv run python scripts/hub_map_analysis.py publish --dataset live-site-a  # Analysis-only map overlay (scratch; ephemeral)
+uv run python scripts/map_demo_helicopter.py upload  # Temporary Helicopter map layers (Map Objects on the observations service)
+uv run python scripts/map_demo_helicopter.py clear   # Remove map-demo map objects
+uv run python scripts/observation_publish.py analyze  # Compact complete-snapshot analysis (see docs/observation-publish.md)
+uv run python scripts/observation_publish.py analyze --detailed  # Full diagnostics
+uv run python scripts/observation_publish.py publish map --dataset live-site-a  # Analysis-only map overlay (ephemeral Map Objects)
 uv run python scripts/hub_event_track.py summary   # Operational overview (per-device activity)
 uv run python scripts/hub_event_track.py brief     # Analytical findings (default investigation view)
 uv run python scripts/hub_event_track.py brief --since 2026-11-07T10:00:00Z --until 2026-11-07T12:00:00Z  # Inclusive report event-time window
@@ -357,7 +357,7 @@ hub                   Hub API, device host, Observation ingest
 packages/             sp-device-monitor, sp-device-management, sp-security
                       (loaded by the Hub process; not separate services)
 operations/            Optional infrastructure monitoring / diagnostics API
-observations/         Observations service and analysis scratch storage
+observations/         Observations service and Map Objects storage
 mqtt                   Mosquitto + Dynamic Security
 nginx/                 HTTPS gateway and API routing
 web                    Hub UI (+ /map and optional Operations views)

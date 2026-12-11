@@ -1,4 +1,4 @@
-"""Serialize AnalysisResult into the map-demo Analysis scratch layer contract.
+"""Serialize AnalysisResult into the map-demo Map Objects layer contract.
 
 Produces analysis-only map-layer content. Never fabricates ground truth, source
 coordinates, confidence scores, or withheld localization positions.
@@ -106,7 +106,7 @@ def _optional_exclusion_rows(value: Any) -> list[dict[str, str]] | None:
 def localization_evidence_fields(localization: LocalizationResult) -> dict[str, Any]:
     """Map-facing diagnostic fields reused from LocalizationResult.details.
 
-    Omits keys when the underlying diagnostic is absent so older scratch
+    Omits keys when the underlying diagnostic is absent so older map object
     datasets and partial results stay compatible.
     """
     details = localization.details or {}
@@ -213,29 +213,6 @@ def _finite_coord(value: Any) -> float | None:
     return number
 
 
-def scratch_object_ids_for_dataset(
-    objects: list[dict[str, Any]],
-    dataset: str,
-) -> list[str]:
-    """Return scratch object ids whose metadata.dataset matches ``dataset``.
-
-    Used for safe replacement: delete only these ids, never the whole namespace.
-    """
-    matched: list[str] = []
-    for item in objects:
-        if not isinstance(item, dict):
-            continue
-        object_id = item.get("id")
-        if not isinstance(object_id, str) or not object_id:
-            continue
-        metadata = item.get("metadata")
-        if not isinstance(metadata, dict):
-            continue
-        if metadata.get("dataset") == dataset:
-            matched.append(object_id)
-    return matched
-
-
 def serialize_analysis_map_layer(
     result: Any,
     *,
@@ -245,7 +222,7 @@ def serialize_analysis_map_layer(
     run_timestamp: datetime,
     title: str | None = None,
 ) -> dict[str, Any]:
-    """Build one analysis-only map-layer content object for Analysis scratch.
+    """Build one analysis-only map-layer content object for Map Objects.
 
     Does not emit route/ground-truth layers. Omits confidence unless
     ``LocalizationResult.calibrated_uncertainty_m`` is a finite calibrated value
@@ -403,7 +380,7 @@ def serialize_analysis_map_layer(
         "localizations_published": published_count,
         "localizations_withheld": withheld_count,
         "analysis_config": analysis_config_dict(config),
-        "scratch_ephemeral": True,
+        "map_object_ephemeral": True,
         "not_durable_event_history": True,
     }
 
@@ -417,7 +394,7 @@ def serialize_analysis_map_layer(
         "role": "analysis",
         "description": (
             "Estimated Cross-EAR analysis overlay from a Hub Observation snapshot. "
-            "Temporary Analysis scratch data — not durable Event history. "
+            "Temporary Map Objects data — not durable Event history. "
             "Observation markers use EAR installation coordinates; "
             "localization markers use published estimates only (not ground truth)."
         ),
