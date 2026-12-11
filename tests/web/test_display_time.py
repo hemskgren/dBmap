@@ -87,7 +87,7 @@ def test_observation_timeline_uses_stockholm_24_hour_clock_across_dst() -> None:
         pytest.skip("Node is required for JavaScript formatting tests")
     html = (WEB_ROOT / "index.html").read_text()
     slot = html.split("      function formatSlotLabel(", 1)[1].split(
-        "      function formatSlotDuration(", 1
+        "      function observationAdmission(", 1
     )[0]
     script = (
         (WEB_ROOT / "display-time.js").read_text()

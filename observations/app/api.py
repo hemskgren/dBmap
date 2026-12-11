@@ -3,8 +3,15 @@ from __future__ import annotations
 import hmac
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from pydantic import AwareDatetime
+from sensor_platform.observation.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    ListOrder,
+)
 from sensor_platform.security.instrumentation import note_audit, note_principal
 from sqlalchemy.orm import Session
 
@@ -13,6 +20,12 @@ from app.config import settings
 from app.database_status import database_status
 from app.db import get_db
 from app.policy import PolicyUnavailable
+from app.report_schema import (
+    ObservationCountView,
+    ObservationListEnvelope,
+    PaginationMeta,
+)
+from app.reports import admissions, public_report, store
 from app.schemas import (
     NAMESPACE_PATTERN,
     MapObjectCreateBody,
@@ -231,3 +244,104 @@ def clear_map_objects(
     return MapObjectDeleteResult(
         deleted=service.clear_map_objects(db, namespace=_optional_namespace(namespace))
     )
+
+
+@router.get(
+    "/api/v1/observations/count",
+    response_model=ObservationCountView,
+    dependencies=[Depends(require_policy("observations.read", "observations"))],
+)
+def count_observations(
+    node_id: str | None = None,
+    observation_id: str | None = None,
+    db: Session = Depends(get_db),
+) -> ObservationCountView:
+    node = node_id.upper() if node_id is not None else None
+    return ObservationCountView(
+        total=store.count(db, node_id=node, observation_id=observation_id),
+        unique_observations=store.count_unique(db, node_id=node, observation_id=observation_id, per_device=False),
+    )
+
+
+@router.get(
+    "/api/v1/observations",
+    response_model=ObservationListEnvelope,
+    dependencies=[Depends(require_policy("observations.read", "observations"))],
+)
+def list_observations(
+    node_id: str | None = None,
+    observation_id: str | None = None,
+    page: int = Query(default=1, ge=1, description="1-based page index"),
+    page_size: int | None = Query(
+        default=None,
+        ge=1,
+        le=MAX_PAGE_SIZE,
+        description="Reports per page (default 200, max 500)",
+    ),
+    limit: int | None = Query(
+        default=None,
+        ge=1,
+        le=MAX_PAGE_SIZE,
+        description="Deprecated alias for page_size",
+    ),
+    order: ListOrder = Query(
+        default="newest",
+        description="newest = received_time_utc DESC; oldest = ASC",
+    ),
+    snapshot_id: int | None = Query(
+        default=None,
+        ge=1,
+        description=(
+            "Optional freeze boundary (Observation.id). Reuse pagination.snapshot_id "
+            "from a prior page to avoid duplicates when new reports arrive."
+        ),
+    ),
+    received_from: AwareDatetime | None = None,
+    received_before: AwareDatetime | None = None,
+    db: Session = Depends(get_db),
+) -> ObservationListEnvelope:
+    """List observation reports with a JSON pagination envelope."""
+    try:
+        result = store.page(
+            db,
+            node_id=node_id.upper() if node_id is not None else None,
+            observation_id=observation_id,
+            page=page,
+            page_size=page_size or limit or DEFAULT_PAGE_SIZE,
+            order=order,
+            snapshot_id=snapshot_id,
+            received_from=received_from,
+            received_before=received_before,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return ObservationListEnvelope(
+        pagination=PaginationMeta(
+            total_count=result.total, page=result.page, page_size=result.page_size,
+            total_pages=result.total_pages, order=result.order, snapshot_id=result.snapshot_id,
+        ),
+        reports=[public_report(row) for row in result.items],
+    )
+
+
+@router.get(
+    "/api/v1/observations/components/reports/summary",
+    dependencies=[Depends(require_policy("observations.read", "observations"))],
+)
+def report_summary(db: Session = Depends(get_db)) -> dict:
+    latest = store.latest(db)
+    if latest is not None and latest.tzinfo is None:
+        latest = latest.replace(tzinfo=UTC)
+    return {
+        "observation_count": store.count(db),
+        "latest_observation_at": latest.isoformat() if latest is not None else None,
+    }
+
+
+@router.get(
+    "/api/v1/observations/components/reports/{node_id}/admission",
+    dependencies=[Depends(require_policy("observations.read", "observations"))],
+)
+def report_admission(node_id: str, db: Session = Depends(get_db)) -> dict:
+    return admissions.view(db, node_id.upper(), datetime.now(UTC))

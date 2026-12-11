@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WEB_ROOT = ROOT / "web"
 HUB_INDEX = WEB_ROOT / "index.html"
-JS_HELPER = WEB_ROOT / "observation-lifecycle.js"
+JS_HELPER = ROOT / "packages/sp-observation-web/src/lifecycle.js"
 PY_HELPER = WEB_ROOT / "observation_lifecycle.py"
 
 
@@ -402,37 +402,19 @@ def test_nginx_allows_observation_lifecycle_js_when_base_path_empty() -> None:
 def test_observation_view_wires_statistics_separately_from_recent_200() -> None:
     html = HUB_INDEX.read_text(encoding="utf-8")
     js = JS_HELPER.read_text(encoding="utf-8")
+    tab = (JS_HELPER.parent / "tab.js").read_text(encoding="utf-8")
 
     assert "observation-lifecycle.js" in html
-    assert 'id="observation-retained-stats"' in html
-    assert "<details id=\"observation-retained-stats\"" in html
-    assert 'id="refresh-observation-stats"' in html
-    assert "Observation Statistics" in html
-    assert "Complete retained Observation history" in html
-    assert "Loads only when you expand this panel" in html
-    assert "Initially shows the newest 200 reports" in html
-    assert "page_size=200&order=newest" in html
-    assert "fetchAllObservationReportsSnapshot" in html
-    assert "refreshObservationStatistics" in html
-    assert "observationStatsState" in html
+    assert "createSPObservationTab" in html
+    assert 'id="observation-retained-stats"' in tab
+    assert 'id="refresh-observation-stats"' in tab
+    assert "Loads only when you expand this panel" in tab
+    assert "Initially shows the newest 200 reports" in tab
+    assert "page_size=200&order=newest" in tab
     assert "requireSnapshot: true" in html
-    assert "order: 'oldest'" in html
-    assert "summarizeObservationLifecycles" in html
-    assert "Incomplete snapshot" in html
-    assert "maximum 100);" not in html
-    assert "Showing ${observations.length} most recent" not in html
-
-    # Statistics load only on expand / Refresh — not on Observations tab open or timeline refresh.
-    assert "refreshObservationStatistics({ force: true })" in html
-    assert "Retained-history fetch is on-demand only" in html
-    observations_tab = html.split("if (activeTab === 'observations')", 1)[1].split(
-        "function renderUsers", 1
-    )[0]
-    assert "refreshObservationStatistics" not in observations_tab
-    timeline_refresh = html.split("async function refreshObservations", 1)[1].split(
-        "async function formatCounts", 1
-    )[0]
-    assert "fetchAllObservationReportsSnapshot" not in timeline_refresh
+    assert "Retained-history fetch is on-demand only" in tab
+    timeline_refresh = tab.split("async function refreshObservations", 1)[1]
+    assert "requestSnapshot()" not in timeline_refresh
     assert "page_size=200" in timeline_refresh
 
     assert "function summarizeObservationLifecycles" in js

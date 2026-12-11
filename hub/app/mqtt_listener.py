@@ -107,7 +107,8 @@ def _on_connect(
     client.subscribe("esp-ear/local/+/keepalive", qos=0)
     client.subscribe("esp-ear/local/+/health", qos=0)
     client.subscribe("esp-ear/local/+/status", qos=1)
-    client.subscribe("esp-ear/local/+/observation", qos=1)
+    if not settings.observations_owns_reports:
+        client.subscribe("esp-ear/local/+/observation", qos=1)
     for topic in _broker_metric_topics:
         client.subscribe(topic, qos=0)
 
@@ -145,6 +146,8 @@ def _on_message(client: mqtt.Client, userdata, msg: mqtt.MQTTMessage) -> None:
         return
 
     if msg.topic.endswith("/observation"):
+        if settings.observations_owns_reports:
+            return
         observation_node_id = parse_observation_topic(msg.topic)
         if observation_node_id is None:
             log.warning("rejected observation on invalid topic %s", msg.topic)

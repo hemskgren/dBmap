@@ -12,6 +12,13 @@ class Settings(BaseSettings):
     opa_ca_file: str = "/certs/ca.crt"
     opa_timeout_s: float = 2.0
 
+    mqtt_enabled: bool = False
+    mqtt_host: str = "mosquitto"
+    mqtt_port: int = 8883
+    mqtt_ca_file: str = "/certs/ca.crt"
+    mqtt_username: str = "observations"
+    mqtt_password: str = ""
+
     # Lifecycle limits for temporary map objects.
     map_object_default_ttl_s: int = Field(default=3600, ge=1, le=7200)
     map_object_max_ttl_s: int = Field(default=7200, ge=1, le=7200)

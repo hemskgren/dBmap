@@ -1,6 +1,6 @@
 """Observation lifecycle summary helpers for Hub Web (Python twin of JS).
 
-Keep in sync with ``web/observation-lifecycle.js``. Semantics match
+Keep in sync with ``packages/sp-observation-web/src/lifecycle.js``. Semantics match
 ``scripts/hub_event_track.py`` summary: unique ``(node_id, observation_id)``
 over a frozen multi-page Hub snapshot (START need not remain after prune).
 """

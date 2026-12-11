@@ -124,7 +124,9 @@ def control_command(broker: BrokerControl, command: dict[str, Any]) -> dict[str,
 def ensure_role(command: Command, rolename: str, acls: list[dict[str, Any]]) -> None:
     result = command({"command": "getRole", "rolename": rolename})
     if result.get("error") == "Role not found":
-        command({"command": "createRole", "rolename": rolename, "acls": acls})
+        result = command({"command": "createRole", "rolename": rolename, "acls": acls})
+        if result.get("error"):
+            raise MqttSecurityError(f"could not create broker role {rolename}")
     elif result.get("error"):
         raise MqttSecurityError(f"could not inspect broker role {rolename}")
     else:

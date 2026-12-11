@@ -11,7 +11,11 @@ ENV DBMAP_FIRMWARE_MAP=/app/firmware-map.json
 COPY --from=sp_packages sp-security /build/sp-security
 COPY --from=sp_packages sp-device-monitor /build/sp-device-monitor
 COPY --from=sp_packages sp-device-management /build/sp-device-management
-RUN if ! ls /build/sp-security/wheels/*.whl >/dev/null 2>&1; then \
+COPY --from=sp_packages sp-observation /build/sp-observation
+RUN if ! ls /build/sp-observation/wheels/*.whl >/dev/null 2>&1; then \
+      pip wheel --no-deps --wheel-dir /build/sp-observation/wheels /build/sp-observation; \
+    fi \
+    && if ! ls /build/sp-security/wheels/*.whl >/dev/null 2>&1; then \
       pip wheel --no-deps --wheel-dir /build/sp-security/wheels /build/sp-security; \
     fi \
     && if ! ls /build/sp-device-monitor/wheels/*.whl >/dev/null 2>&1; then \
@@ -21,10 +25,11 @@ RUN if ! ls /build/sp-security/wheels/*.whl >/dev/null 2>&1; then \
       pip wheel --no-deps --wheel-dir /build/sp-device-management/wheels /build/sp-device-management; \
     fi \
     && pip install --no-cache-dir . \
+      /build/sp-observation/wheels/*.whl \
       /build/sp-security/wheels/*.whl \
       /build/sp-device-monitor/wheels/*.whl \
       /build/sp-device-management/wheels/*.whl \
-    && rm -r /build/sp-security /build/sp-device-monitor /build/sp-device-management
+    && rm -r /build/sp-security /build/sp-device-monitor /build/sp-device-management /build/sp-observation
 
 ENV DBMAP_DATABASE_URL=sqlite:////data/bootstrap.db
 EXPOSE 8443

@@ -102,8 +102,12 @@ def verify(kind, origin):
         shutil.copyfile(ARTIFACT, content / "sp-security.js")
         if kind == "local":
             (content / "display-config.js").write_text("")
-            for name in ("display-time.js", "observation-lifecycle.js"):
-                shutil.copyfile(shell / name, content / name)
+            shutil.copyfile(shell / "display-time.js", content / "display-time.js")
+            (content / "observation-lifecycle.js").write_bytes(
+                (ROOT / "packages/sp-observation-web/src/lifecycle.js").read_bytes()
+                + (ROOT / "packages/sp-observation-web/src/tab.js").read_bytes()
+                + (shell / "observation-lifecycle.js").read_bytes()
+            )
         with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=content, origin=origin)) as server:
             worker = Thread(target=server.serve_forever, daemon=True)
             worker.start()

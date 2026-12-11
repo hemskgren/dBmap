@@ -24,6 +24,17 @@
       "purpose": "read-only",
       "method": "bearer",
       "direction": "inbound"
+    },
+    {
+      "id": "observations.mqtt",
+      "principal_id": "observations",
+      "generation": 1,
+      "epoch": "observations-mqtt-1",
+      "secret_env": "DBMAP_MQTT_PASSWORD",
+      "purpose": "receive Observation reports",
+      "method": "mqtt password",
+      "direction": "outbound",
+      "optional": true
     }
   ],
   "bootstrap_principals": []

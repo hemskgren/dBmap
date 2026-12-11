@@ -28,8 +28,13 @@ def test_built_module_in_hub_shell(tmp_path, shell, open_security):
     if not asset:
         pytest.skip("set SP_SECURITY_WEB_ARTIFACT to the built Security module")
     shutil.copyfile(asset, tmp_path / "sp-security.js")
-    for name in ("display-time.js", "observation-lifecycle.js"):
+    for name in ("display-time.js",):
         shutil.copyfile(ROOT / "web" / name, tmp_path / name)
+    (tmp_path / "observation-lifecycle.js").write_bytes(
+        (ROOT / "packages/sp-observation-web/src/lifecycle.js").read_bytes()
+        + (ROOT / "packages/sp-observation-web/src/tab.js").read_bytes()
+        + (ROOT / "web/observation-lifecycle.js").read_bytes()
+    )
     (tmp_path / "display-config.js").write_text("")
     html = (ROOT / shell / "index.html").read_text()
     fixture = f"""
@@ -163,8 +168,13 @@ def test_audit_tab_in_hub_shell(tmp_path, shell, open_security):
     if not asset:
         pytest.skip("set SP_SECURITY_WEB_ARTIFACT to the built Security module")
     shutil.copyfile(asset, tmp_path / "sp-security.js")
-    for name in ("display-time.js", "observation-lifecycle.js"):
+    for name in ("display-time.js",):
         shutil.copyfile(ROOT / "web" / name, tmp_path / name)
+    (tmp_path / "observation-lifecycle.js").write_bytes(
+        (ROOT / "packages/sp-observation-web/src/lifecycle.js").read_bytes()
+        + (ROOT / "packages/sp-observation-web/src/tab.js").read_bytes()
+        + (ROOT / "web/observation-lifecycle.js").read_bytes()
+    )
     (tmp_path / "display-config.js").write_text("")
     html = (ROOT / shell / "index.html").read_text()
     fixture = f"""

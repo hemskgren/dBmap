@@ -71,7 +71,8 @@ dependencies = [
     { name = "python-multipart" },
     { name = "sp-device-management" },
     { name = "sp-device-monitor" },
-    { name = "sp-security" },
+    { name = "sp-observation" },
+    { name = "sp-security", extra = ["mqtt"] },
     { name = "sqlalchemy" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -96,7 +97,8 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.16.10" },
     { name = "sp-device-management", editable = "../packages/sp-device-management" },
     { name = "sp-device-monitor", editable = "../packages/sp-device-monitor" },
-    { name = "sp-security", editable = "../packages/sp-security" },
+    { name = "sp-observation", editable = "../packages/sp-observation" },
+    { name = "sp-security", extras = ["mqtt"], editable = "../packages/sp-security" },
     { name = "sqlalchemy", specifier = "==2.0.54" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.32.1" },
 ]
@@ -611,21 +613,37 @@ requires-dist = [
 ]
 
 [[package]]
+name = "sp-observation"
+version = "0.1.0"
+source = { editable = "../packages/sp-observation" }
+dependencies = [
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "sqlalchemy", specifier = ">=2.0,<3" }]
+
+[[package]]
 name = "sp-security"
 version = "0.1.0"
 source = { editable = "../packages/sp-security" }
 dependencies = [
     { name = "fastapi" },
-    { name = "paho-mqtt" },
     { name = "sqlalchemy" },
+]
+
+[package.optional-dependencies]
+mqtt = [
+    { name = "paho-mqtt" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
-    { name = "paho-mqtt", specifier = ">=2.1,<3" },
+    { name = "paho-mqtt", marker = "extra == 'mqtt'", specifier = ">=2.1,<3" },
     { name = "sqlalchemy", specifier = ">=2.0,<3" },
 ]
+provides-extras = ["mqtt"]
 
 [[package]]
 name = "sqlalchemy"
