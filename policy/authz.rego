@@ -39,6 +39,7 @@ allow if {
 		"groups.read",
 		"firmware.catalog.read",
 		"map_objects.read",
+		"events.read",
 	}
 }
 

@@ -5,6 +5,7 @@ COPY . /app
 COPY --from=sp_packages sp-observation-web/src/lifecycle.js /tmp/sp-observation-lifecycle.js
 COPY --from=sp_packages sp-observation-web/src/tab.js /tmp/sp-observation-tab.js
 COPY --from=sp_packages sp-observation-web/src/admission.js /app/sp-observation-admission.js
+COPY --from=sp_packages sp-event-web/src/events.js /app/sp-event.js
 COPY --from=sp_packages sp-device-monitor/web/counter-stats.js /app/sp-device-counter-stats.js
 RUN cat /tmp/sp-observation-lifecycle.js /tmp/sp-observation-tab.js /app/observation-lifecycle.js > /tmp/observation-lifecycle.js \
     && mv /tmp/observation-lifecycle.js /app/observation-lifecycle.js \

@@ -1082,6 +1082,9 @@
           syncObservationAutoRefreshCheckbox();
           refreshObservations({ force: observationViewState.autoRefresh });
         },
+        focusObservation(observationId) {
+          addObservationId(String(observationId || ''));
+        },
         start() {
           observationViewState.autoRefresh = true;
           clearObservationDigDown();

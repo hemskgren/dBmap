@@ -286,7 +286,7 @@ def conditions():
 def policy_revision():
     return read_policy_revision(
         settings.opa_decision_url, settings.opa_ca_file, settings.opa_timeout_s,
-        "dbmap.authz", "c045e8cf1601cc466315bf6fd5e3034d141b0c1253899ce9c2130186e8f64ad7",
+        "dbmap.authz", "6e821184f6de1682d74d6e91eef3f168660eeae86df8dcf2237d59355c3ac466",
     )
 
 

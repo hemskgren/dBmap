@@ -16,6 +16,11 @@ def test_map_objects_route_is_specific_and_has_unavailable_fallback() -> None:
     hub_catch_all = TEMPLATE.index("(?<api_uri>/api/.*)")
     map_objects_route = TEMPLATE.index("/api/v1/map-objects")
     assert map_objects_route < hub_catch_all
+    events_route = TEMPLATE.index("/api/v1/events")
+    assert events_route < hub_catch_all
+    events_block = TEMPLATE[events_route:TEMPLATE.index("\n    }", events_route)]
+    assert "proxy_set_header Authorization $http_authorization;" in events_block
+    assert "proxy_pass https://$observations_upstream$events_api_uri" in events_block
     security_route = TEMPLATE.index("/api/v1/security/observations")
     assert security_route < hub_catch_all
     assert security_route < TEMPLATE.index("proxy_pass https://$hub_upstream$api_uri")

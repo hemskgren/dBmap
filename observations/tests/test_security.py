@@ -125,6 +125,8 @@ def test_security_is_a_separate_observations_participant(monkeypatch) -> None:
             row[0] for row in connection.execute(text("SELECT name FROM sqlite_master"))
         }
     assert "map_objects" in present
+    assert "events" in present
+    assert "event_members" in present
     assert "sp_security_usage" in present
     assert "sp_security_audit" in present
     assert "sp_security_key" in present

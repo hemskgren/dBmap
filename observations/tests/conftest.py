@@ -66,6 +66,7 @@ def _test_policy(input_data: dict) -> bool:
     return subject.get("role") == "viewer" and input_data.get("action") in {
         "map_objects.read",
         "observations.read",
+        "events.read",
     }
 
 

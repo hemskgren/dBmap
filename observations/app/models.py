@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from sensor_platform.event import EventColumns, EventMemberColumns
 from sensor_platform.observation import ReportColumns
 from sensor_platform.observation.counters import AdmissionBucket, AdmissionTotals
 from sqlalchemy import DateTime, Index, Integer, String, Text
@@ -39,3 +40,11 @@ class ObservationAdmissionTotals(AdmissionTotals, Base):
 
 class ObservationAdmissionBucket(AdmissionBucket, Base):
     pass
+
+
+class Event(EventColumns, Base):
+    """A persistent Event. Membership and analysis live beside it, not in reports."""
+
+
+class EventMember(EventMemberColumns, Base):
+    """Device and Observation reference for one Event."""

@@ -19,6 +19,19 @@ from app import policy, service
 from app.config import settings
 from app.database_status import database_status
 from app.db import get_db
+from app.event_schema import (
+    EventListEnvelope,
+    EventView,
+    EventWriteBody,
+    EventWriteResult,
+)
+from app.event_service import (
+    create_event,
+    event_view,
+    get_event,
+    list_events,
+    update_event,
+)
 from app.policy import PolicyUnavailable
 from app.report_schema import (
     ObservationAdmissionView,
@@ -95,7 +108,7 @@ def require_policy(action: str, resource_type: str = "map_objects"):
         note_principal(principal.subject_id)
         track_configured(principal.subject_id)
         resource: dict[str, str] = {"type": resource_type}
-        resource_id = request.path_params.get("object_id")
+        resource_id = request.path_params.get("object_id") or request.path_params.get("event_id")
         if resource_id is not None:
             resource["id"] = resource_id
         decision_input = {
@@ -349,3 +362,83 @@ def report_summary(db: Session = Depends(get_db)) -> dict:
 def report_admission(node_id: str, db: Session = Depends(get_db)) -> ObservationAdmissionView:
     """Return admission totals and rolling buckets independently of report retention."""
     return admissions.view(db, node_id.upper(), datetime.now(UTC))
+
+
+@router.get(
+    "/api/v1/events",
+    response_model=EventListEnvelope,
+    dependencies=[Depends(require_policy("events.read", "events"))],
+)
+def read_events(
+    state: str | None = None,
+    device_id: str | None = None,
+    observation_id: str | None = None,
+    analysis_ref: str | None = None,
+    interval_from: AwareDatetime | None = None,
+    interval_until: AwareDatetime | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int | None = Query(default=None, ge=1, le=MAX_PAGE_SIZE),
+    order: ListOrder = Query(default="newest"),
+    snapshot_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+) -> EventListEnvelope:
+    """List Events. snapshot_id freezes which rows are included, not later edits."""
+    result = list_events(
+        db,
+        state=state,
+        device_id=device_id,
+        observation_id=observation_id,
+        analysis_ref=analysis_ref,
+        interval_from=interval_from,
+        interval_until=interval_until,
+        page=page,
+        page_size=page_size,
+        order=order,
+        snapshot_id=snapshot_id,
+    )
+    return EventListEnvelope(
+        pagination=PaginationMeta(
+            total_count=result.total,
+            page=result.page,
+            page_size=result.page_size,
+            total_pages=result.total_pages,
+            order=result.order,
+            snapshot_id=result.snapshot_id,
+        ),
+        events=[event_view(item) for item in result.items],
+    )
+
+
+@router.post(
+    "/api/v1/events",
+    response_model=EventWriteResult,
+    status_code=201,
+)
+def post_event(
+    body: EventWriteBody,
+    _: Principal = Depends(require_policy("events.write", "events")),
+    db: Session = Depends(get_db),
+) -> EventWriteResult:
+    return create_event(db, body)
+
+
+@router.get(
+    "/api/v1/events/{event_id}",
+    response_model=EventView,
+    dependencies=[Depends(require_policy("events.read", "events"))],
+)
+def read_event(event_id: str, db: Session = Depends(get_db)) -> EventView:
+    return get_event(db, event_id)
+
+
+@router.put(
+    "/api/v1/events/{event_id}",
+    response_model=EventWriteResult,
+)
+def put_event(
+    event_id: str,
+    body: EventWriteBody,
+    _: Principal = Depends(require_policy("events.write", "events")),
+    db: Session = Depends(get_db),
+) -> EventWriteResult:
+    return update_event(db, event_id, body)

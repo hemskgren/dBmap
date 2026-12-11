@@ -649,6 +649,10 @@ The current relevant HTTPS API endpoints are:
 | `PUT /api/v1/devices/{device_id}/lifecycle` | Activate or deactivate the device, including broker authorization. | Admin bearer token |
 | `PUT /api/v1/devices/{device_id}/installation` | Store mandatory WGS84 latitude/longitude and optional placement metadata. | Admin bearer token |
 | `GET /api/v1/observations` | Read persisted observation reports as `{pagination, reports}` (shared pagination contract; collection key remains `reports`). | Admin or viewer bearer token |
+| `GET /api/v1/events` | Read persistent Events as `{pagination, events}`. Filters: `state` (`candidate` or `promoted`), `device_id`, `observation_id`, `analysis_ref`, and optional overlapping `interval_from` / `interval_until`. | Admin or viewer bearer token |
+| `GET /api/v1/events/{event_id}` | Read one Event, including members and the opaque analysis object. | Admin or viewer bearer token |
+| `POST /api/v1/events` | Create one Event. This is not idempotent; the publisher matches an existing Event and uses PUT. | Admin bearer token |
+| `PUT /api/v1/events/{event_id}` | Revise one Event. Identical content is `unchanged`. Membership may grow. Promotion keeps `event_id`. Demotion and membership removal return 409. | Admin bearer token |
 | `GET /api/v1/users` | List internal users as `{pagination, items}`. | Admin or viewer bearer token |
 | `GET /api/v1/groups` | List groups as `{pagination, items}`. | Admin or viewer bearer token |
 
@@ -666,7 +670,7 @@ current owner name. In Local, the public `device_id` is the existing Local
 node ID and `hub_id` names the serving Hub. Device-facing provisioning,
 MQTT, and observation messages keep their existing technical identifiers.
 
-The device, observation, user, and group collections share this envelope shape:
+The device, observation, user, group, and event collections share this envelope shape:
 
 ```json
 {
@@ -689,10 +693,25 @@ Resource-specific differences:
 | Resource | Collection key | Order key + tie-breaker | Snapshot boundary |
 | --- | --- | --- | --- |
 | Observations | `reports` (retained) | `received_time_utc`, `id` | Autoincrement `Observation.id` |
+| Events | `events` | `updated_at`, `id` | Autoincrement `events.id` (excludes Events created later; a revision of an existing row remains visible) |
 | Users | `items` | `created_at`, `user_id` | SQLite `rowid` (UUID PK is not monotonic) |
 | Groups | `items` | `created_at`, `group_id` | SQLite `rowid` (UUID PK is not monotonic) |
 
 Pass `pagination.snapshot_id` from the first page on later requests so concurrent inserts do not duplicate or omit rows mid-traversal. Observations also accept deprecated `limit` as an alias for `page_size`.
+
+### Event publication matching
+
+`event_id` is assigned when an Event is created and does not change when membership grows or the state moves from `candidate` to `promoted`. `analysis_ref` stores the current analysis candidate or promoted id. Those analysis ids are not stable across snapshots, so they are not the persistent identity.
+
+`scripts/observation_publish.py publish events` matches each analysis result to stored Events:
+
+- Members are the existing device id and Observation id. dBmap passes the analysis `node_id` through as `device_id` because that is the Local device id. Observation reports are not copied.
+- No intersecting Event and an unused analysis reference creates an Event.
+- The same members, or stored members that are a subset of the new members, update that Event. A promoted Event is left unchanged when a later result is only a candidate.
+- A shorter window whose members are a subset of a stored Event does not remove members, demote the Event, or delete anything.
+- A partial member overlap, a match against more than one Event, or an analysis reference that points at a different Event is reported as a conflict. The script does not merge or create another Event for that result.
+
+Repeating the same analysis therefore updates or leaves the same Event. It does not replace the whole table.
 
 The local web UI accepts an admin or viewer bearer token. Viewer access is
 limited to session, Hub status, device summaries, device details, and

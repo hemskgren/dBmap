@@ -50,6 +50,12 @@ from hub_event_track import (
     parse_utc_time_range,
     report_time_span,
 )
+from lib.event_publish import (
+    match_publication,
+    records_from_result,
+    resolve_relative_window,
+    summarize_outcomes,
+)
 from lib.hub_cli import (
     add_hub_connection_arguments,
     format_hub_http_error,
@@ -485,6 +491,118 @@ def cmd_publish_map(base_url: str, ca_file: str, token: str, args: argparse.Name
     return 0
 
 
+def _event_pages(base_url: str, ca_file: str, token: str, query: dict[str, str]) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    page = 1
+    snapshot: str | None = None
+    while True:
+        params = {"page": str(page), "page_size": "500", "order": "oldest", **query}
+        if snapshot is not None:
+            params["snapshot_id"] = snapshot
+        body = request_json(
+            base_url, ca_file, token, "GET",
+            "/api/v1/events?" + urllib.parse.urlencode(params),
+        )
+        if not isinstance(body, dict) or not isinstance(body.get("events"), list):
+            raise MapAnalysisError("unexpected Events list response")
+        found.extend(item for item in body["events"] if isinstance(item, dict))
+        pagination = body.get("pagination") or {}
+        snapshot_id = pagination.get("snapshot_id")
+        if snapshot_id is not None:
+            snapshot = str(snapshot_id)
+        total_pages = int(pagination.get("total_pages") or 0)
+        if page >= total_pages:
+            return found
+        page += 1
+
+
+def _related_events(
+    base_url: str, ca_file: str, token: str, records: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    queries: list[dict[str, str]] = []
+    seen: set[tuple[tuple[str, str], ...]] = set()
+    for record in records:
+        for member in record["members"]:
+            query = {
+                "device_id": member["device_id"],
+                "observation_id": member["observation_id"],
+            }
+            key = tuple(sorted(query.items()))
+            if key not in seen:
+                seen.add(key)
+                queries.append(query)
+        if record.get("analysis_ref"):
+            query = {"analysis_ref": str(record["analysis_ref"])}
+            key = tuple(sorted(query.items()))
+            if key not in seen:
+                seen.add(key)
+                queries.append(query)
+    found: dict[str, dict[str, Any]] = {}
+    for query in queries:
+        for event in _event_pages(base_url, ca_file, token, query):
+            event_id = event.get("event_id")
+            if isinstance(event_id, str):
+                found[event_id] = event
+    return list(found.values())
+
+
+def cmd_publish_events(base_url: str, ca_file: str, token: str, args: argparse.Namespace) -> int:
+    published_at = datetime.now(UTC)
+    result, _fetch_meta, summary = fetch_and_analyze(base_url, ca_file, token, args)
+    print("Hub → analyze() summary")
+    for line in summary:
+        print(f"  {line}")
+    if getattr(args, "last", None):
+        print(f"  window_utc={args.since} to {args.until}")
+    records = records_from_result(result, published_at=published_at)
+    known = _related_events(base_url, ca_file, token, records)
+    outcomes: list[dict[str, str]] = []
+    for record in records:
+        decision = match_publication(record, known)
+        analysis_ref = str(record.get("analysis_ref") or "")
+        if decision.action == "conflict":
+            outcomes.append({
+                "outcome": "conflict",
+                "analysis_ref": analysis_ref,
+                "reason": decision.reason,
+                "event_ids": ",".join(decision.event_ids),
+            })
+            continue
+        if decision.action == "unchanged":
+            outcomes.append({
+                "outcome": "unchanged",
+                "analysis_ref": analysis_ref,
+                "reason": decision.reason,
+            })
+            continue
+        if decision.action == "create":
+            written = request_json(base_url, ca_file, token, "POST", "/api/v1/events", record)
+        else:
+            written = request_json(
+                base_url, ca_file, token, "PUT",
+                f"/api/v1/events/{decision.event_id}", record,
+            )
+        if not isinstance(written, dict) or not isinstance(written.get("event"), dict):
+            raise MapAnalysisError("unexpected Events write response")
+        event = written["event"]
+        known = [item for item in known if item.get("event_id") != event.get("event_id")]
+        known.append(event)
+        if written.get("outcome") == "unchanged":
+            outcomes.append({"outcome": "unchanged", "analysis_ref": analysis_ref})
+            continue
+        row = {
+            "outcome": "updated" if decision.action == "update" else "created",
+            "analysis_ref": analysis_ref,
+        }
+        if written.get("previous_state") == "candidate" and event.get("state") == "promoted":
+            row["promoted"] = "1"
+        outcomes.append(row)
+    print("Events publication")
+    for line in summarize_outcomes(outcomes):
+        print(line)
+    return 1 if any(row["outcome"] == "conflict" for row in outcomes) else 0
+
+
 def add_shared_analysis_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--node-id",
@@ -559,9 +677,10 @@ def add_shared_analysis_arguments(parser: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Run Cross-EAR analyze() on a complete Hub Observation snapshot and "
-            "optionally publish an analysis-only map overlay to Map Objects "
-            f"(namespace {MAP_DEMO_NAMESPACE}). Map object data is temporary."
+            "Run Cross-EAR analyze() on a complete Hub Observation snapshot. "
+            "publish map writes a temporary analysis overlay. "
+            "publish events writes persistent Events through the Observations API. "
+            f"Map objects use namespace {MAP_DEMO_NAMESPACE} and expire."
         )
     )
     add_hub_connection_arguments(parser)
@@ -611,6 +730,19 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_TTL_S,
         help=f"Map object TTL seconds (default {DEFAULT_TTL_S}, max {MAX_TTL_S})",
     )
+    events_parser = destinations.add_parser(
+        "events",
+        help="Publish open candidates and promoted Events through the Events API",
+    )
+    add_shared_analysis_arguments(events_parser)
+    events_parser.add_argument(
+        "--last",
+        metavar="DURATION",
+        help=(
+            "Relative event_time window resolved once to UTC, for example 15m or 2h. "
+            "Cannot be combined with --since or --until."
+        ),
+    )
     return parser
 
 
@@ -630,11 +762,21 @@ def _validate_shared_args(
         parser.error("min-ears-for-event must be at least 2")
     if args.min_promote_score < 1:
         parser.error("min-promote-score must be at least 1")
-    if args.command == "publish":
+    if args.command == "publish" and args.destination == "map":
         if args.ttl_seconds < 1 or args.ttl_seconds > MAX_TTL_S:
             parser.error(f"ttl-seconds must be between 1 and {MAX_TTL_S}")
         if not args.dataset.strip():
             parser.error("--dataset must be non-empty")
+    if args.command == "publish" and args.destination == "events":
+        if args.last and (args.since or args.until):
+            parser.error("--last cannot be combined with --since or --until")
+        if args.last:
+            try:
+                args.since, args.until = resolve_relative_window(
+                    args.last, now=datetime.now(UTC)
+                )
+            except ValueError as exc:
+                parser.error(str(exc))
 
 
 def connection_for_target(
@@ -666,13 +808,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     _validate_shared_args(parser, args)
     base_url, ca_file, token = connection_for_target(args, parser, args.target)
-    if args.command == "publish" and args.publish_target:
+    if args.command == "publish" and getattr(args, "publish_target", None):
         args.publish_connection = connection_for_target(args, parser, args.publish_target)
     try:
         if args.command == "analyze":
             return cmd_analyze(base_url, ca_file, token, args)
-        if args.command == "publish":
+        if args.command == "publish" and args.destination == "map":
             return cmd_publish_map(base_url, ca_file, token, args)
+        if args.command == "publish" and args.destination == "events":
+            return cmd_publish_events(base_url, ca_file, token, args)
         parser.error(f"unknown command {args.command}")
     except IncompleteSnapshotError as exc:
         print(str(exc), file=sys.stderr)
