@@ -116,7 +116,7 @@ jobs:
           uv venv --python 3.14 "$RUNNER_TEMP/sp-consumer"
           uv pip install --python "$RUNNER_TEMP/sp-consumer/bin/python" \
             "$RUNNER_TEMP"/sp-artifacts/*.whl "$RUNNER_TEMP"/sp-monitor-artifacts/*.whl \
-            httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
+            fastapi==0.143.0 httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
           mkdir -p "$RUNNER_TEMP/sp-monitor-consumer"
           cp packages/sp-device-monitor/tests/*.py "$RUNNER_TEMP/sp-monitor-consumer/"
           (
@@ -149,12 +149,14 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/sp-observation-consumer"
           cp packages/sp-observation/tests/test_clean_consumer.py "$RUNNER_TEMP/sp-observation-consumer/"
-          cp packages/sp-observation-web/{src/lifecycle.js,tests/clean-consumer.mjs} "$RUNNER_TEMP/sp-observation-consumer/"
+          cp packages/sp-observation-web/{src/lifecycle.js,src/admission.js,tests/clean-consumer.mjs,tests/admission-clean-consumer.mjs} "$RUNNER_TEMP/sp-observation-consumer/"
+          cp packages/sp-device-monitor/web/counter-stats.js "$RUNNER_TEMP/sp-observation-consumer/"
           cd "$RUNNER_TEMP/sp-observation-consumer"
           uv venv
           uv pip install "$RUNNER_TEMP"/sp-observation-artifacts/*.whl pytest==9.1.1
           .venv/bin/python -m pytest -q
           node clean-consumer.mjs lifecycle.js
+          node admission-clean-consumer.mjs counter-stats.js admission.js
 
       - name: Exercise the same installed wheel in the two Hub applications
         run: |
@@ -181,17 +183,19 @@ jobs:
           artifact_context="$RUNNER_TEMP/sp-image-context"
           mkdir -p "$artifact_context/sp-security/wheels" "$artifact_context/sp-security-web/src" \
             "$artifact_context/sp-device-monitor/wheels" \
+            "$artifact_context/sp-device-monitor/web" \
             "$artifact_context/sp-device-management/wheels" "$artifact_context/sp-observation/wheels" \
-            "$artifact_context/sp-map-web/src" "$artifact_context/sp-map-web/vendor"
+            "$artifact_context/sp-map-web/src" "$artifact_context/sp-map-web/vendor" \
+            "$artifact_context/sp-observation-web/src"
           cp "$RUNNER_TEMP"/sp-artifacts/*.whl "$artifact_context/sp-security/wheels/"
           cp "$RUNNER_TEMP"/sp-monitor-artifacts/*.whl "$artifact_context/sp-device-monitor/wheels/"
           cp "$RUNNER_TEMP"/sp-management-artifacts/*.whl "$artifact_context/sp-device-management/wheels/"
           cp "$RUNNER_TEMP"/sp-observation-artifacts/*.whl "$artifact_context/sp-observation/wheels/"
           cp "$RUNNER_TEMP/sp-artifacts/security.js" "$artifact_context/sp-security-web/src/"
           cp packages/sp-security-web/stamp.py "$artifact_context/sp-security-web/stamp.py"
+          cp packages/sp-device-monitor/web/counter-stats.js "$artifact_context/sp-device-monitor/web/"
           cp packages/sp-map-web/src/{map,open-window}.js "$artifact_context/sp-map-web/src/"
-          mkdir -p "$artifact_context/sp-observation-web/src"
-          cp packages/sp-observation-web/src/{lifecycle,tab}.js "$artifact_context/sp-observation-web/src/"
+          cp packages/sp-observation-web/src/{lifecycle,tab,admission}.js "$artifact_context/sp-observation-web/src/"
           cp packages/sp-map-web/stamp.py "$artifact_context/sp-map-web/stamp.py"
           cp -a packages/sp-map-web/vendor/leaflet "$artifact_context/sp-map-web/vendor/leaflet"
           revision=$(git rev-parse HEAD)

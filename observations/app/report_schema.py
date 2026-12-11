@@ -704,3 +704,28 @@ class ObservationCountView(BaseModel):
         ge=0,
         description="Distinct identity.observation_id values among those reports.",
     )
+
+
+class ObservationAdmissionCounts(BaseModel):
+    received: int = Field(ge=0)
+    accepted: int = Field(ge=0)
+    rejected: int = Field(ge=0)
+    duplicates: int = Field(ge=0)
+
+
+class ObservationAdmissionBucket(BaseModel):
+    start: str
+    server_measured: ObservationAdmissionCounts
+
+
+class ObservationAdmissionAggregation(BaseModel):
+    resolution_seconds: int = Field(gt=0)
+    retention_seconds: int = Field(gt=0)
+    buckets: list[ObservationAdmissionBucket]
+
+
+class ObservationAdmissionView(BaseModel):
+    started_at: str | None
+    updated_at: str | None
+    server_measured: ObservationAdmissionCounts | None
+    aggregations: list[ObservationAdmissionAggregation]

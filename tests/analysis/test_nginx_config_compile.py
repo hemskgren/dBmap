@@ -5,6 +5,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_PATH = ROOT / "nginx" / "default.conf.template"
 NAME = re.compile(r"\(\?<([A-Za-z0-9_]+)>")
@@ -62,8 +64,11 @@ def test_every_named_capture_fits_the_pcre2_limit() -> None:
     assert "observations_security_uri" not in template
 
 
-def test_rendered_configuration_passes_nginx_test() -> None:
-    result = compile_config(render(TEMPLATE_PATH.read_text(encoding="utf-8")))
+@pytest.mark.parametrize("base_path", ["", "/dbmap"])
+def test_rendered_configuration_passes_nginx_test(base_path: str) -> None:
+    result = compile_config(
+        render(TEMPLATE_PATH.read_text(encoding="utf-8"), base_path)
+    )
     assert result.returncode == 0, result.stderr
 
 

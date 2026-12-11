@@ -1086,7 +1086,14 @@ class DeviceDetailFields(BaseModel):
     created_at: str | None = None
     first_installation_completed_at: str | None = None
     installation_updated_at: str | None = None
-    observation_statistics: dict[str, Any] | None = None
+    observation_statistics: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Device-reported counters and rolling buckets. Server-measured admission "
+            "includes its configured owner and source: Hub in Hub-owned mode, or "
+            "Observations after the Local report-ownership cutover."
+        ),
+    )
     owner_type: Literal["user", "group"] | None = None
     owner_id: str | None = None
     owner_display_name: str | None = None

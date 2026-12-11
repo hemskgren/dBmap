@@ -69,7 +69,6 @@ class Settings(BaseSettings):
     mqtt_password: str = ""
     observations_mqtt_password: str = ""
     observations_owns_reports: bool = False
-    observations_ca_file: str = "/certs/ca.crt"
     mqtt_admin_username: str = "admin"
     mqtt_admin_password: str = ""
     mqtt_enabled: bool = True

@@ -2,9 +2,9 @@
 
 Current LOCAL_MEDIUM path from a laptop, an Output board, and an Ear client into the Compose stack. An arrow runs from the client that opens the connection to the server that accepts it. The port is the server's listening port.
 
-The browser page and the Hub API are different containers. Nginx is the only HTTPS listener on the LAN. It forwards pages to `web` and `/api` to `hub`. SQLite is a file inside `hub` (`/data/bootstrap.db` on the `bootstrap-data` volume). There is no database port.
+The browser page and the Hub API are different containers. Nginx is the only HTTPS listener on the LAN. It forwards pages to `web`, Hub API routes to `hub`, and Observations API routes to `observations`. Hub SQLite is a file inside `hub` (`/data/bootstrap.db` on the `bootstrap-data` volume). There is no database port.
 
-OPA is consulted on every protected API call, including opening one device. Operations uses Hub-owned diagnostic endpoints for Hub database details and supplementary service diagnostics; it does not mount or open Hub SQLite. Output boards and the Ear simulator publish MQTT to Mosquitto; `hub` writes SQLite from its own subscription. That write does not pass through Nginx or OPA.
+OPA is consulted on every protected API call, including opening one device. Operations uses Hub-owned diagnostic endpoints for Hub database details and supplementary service diagnostics; it does not mount or open Hub SQLite. Output boards and the Ear simulator publish MQTT to Mosquitto. Hub writes device health/keepalive state from its subscription; Observations independently receives Observation reports and writes its own SQLite database. MQTT ingestion does not pass through Nginx or OPA.
 
 Message fields are in the [protocol reference](./protocol.md). Authorization actions are in [authorization](./authorization.md). The Hub HTTPS routes are in [hub-api.openapi.yaml](./hub-api.openapi.yaml).
 
@@ -16,9 +16,9 @@ Message fields are in the [protocol reference](./protocol.md). Authorization act
 | `web` | `nginx` on the Compose network | HTTPS | `443` | Static files. No API, database, or MQTT client. |
 | `hub` | `nginx` on the Compose network | HTTPS | `8443` | API, SQLite, MQTT subscriber, command publisher, broker-user admin. |
 | `opa` | `hub`, `observations`, and optional `operations` on `opa-private` | HTTPS | `8181` | No host port. Decision URL `POST /v1/data/dbmap/authz/allow`. |
-| `mosquitto` | Devices, simulator, `hub`, and the LAN | MQTT 3.1.1 over TLS | `${DBMAP_LAN_IP}:8883` | Username and password. Server certificate only; clients do not present a certificate. |
+| `mosquitto` | Devices, simulator, `hub`, `observations`, and the LAN | MQTT 3.1.1 over TLS | `${DBMAP_LAN_IP}:8883` | Username and password. Server certificate only; clients do not present a certificate. |
 | `firmware-builder` | `nginx` on `firmware-private` | HTTPS | `8443` | Optional `firmware-build` profile. No host port. |
-| `observations` | `nginx` on the Compose network | HTTPS | `8443` | Default Compose service. No host port. Serves `/api/v1/map-objects` and `/api/v1/security/observations`. Own SQLite. |
+| `observations` | `nginx` and `mosquitto` on the Compose network | HTTPS, MQTT/TLS | `8443`, `8883` | Default Compose service. No host port. Serves Observation and Map Objects APIs, subscribes to Local report traffic when enabled, and owns its SQLite. |
 | `operations` | `nginx` on the Compose network; OPA on `opa-private` | HTTPS | `8443` | Optional `operations` profile. No host port. Own SQLite. |
 | SQLite | The `hub` process | File | none | `sqlite:////data/bootstrap.db` |
 | Observations SQLite | The `observations` process | File | none | `sqlite:////data/observations.db` on `observations-data` |
@@ -119,7 +119,7 @@ Steady messages after that session is up:
 | Output and Ear | `keepalive`, `health` | 0 | `hub` | `reported_state`. Keepalive refreshes online/offline. |
 | Output | `status` | 1 published; Hub subscribes at 0 | `hub` | `reported_state` |
 | Output | `ack` | 1 | none in the Hub | Broker delivers it only to a client that subscribed. The Hub listener does not. |
-| Ear | `observation` | 1 | `hub` | `observations`, after validation. Retained messages and duplicate observation IDs are rejected. |
+| Ear | `observation` | 1 | `observations` | `observations` SQLite report store, after validation. Retained messages and duplicate report identities are rejected. |
 | `hub` | `command` | 1 | Output | Not stored as a command log. The board drives GPIO and publishes `ack` and `status`. |
 | either side | `config` | — | ACL allows it | No sender implements it. |
 
@@ -127,28 +127,91 @@ Steady messages after that session is up:
 
 ## Observation, write and read
 
-The write path and the read path are different clients of the same SQLite table.
+The Observations service owns report ingestion and storage. The Hub remains
+the owner of device identity and health/keepalive state.
 
 ```mermaid
 flowchart LR
   ear["Ear simulator<br/>or future Ear"]
   mqtt["mosquitto<br/>MQTT/TLS :8883"]
-  hub["hub"]
+  observations["observations"]
   db[("observations")]
   browser["Laptop browser<br/>or hub_event_track.py"]
   nginx["nginx<br/>HTTPS :8443"]
   opa["opa<br/>HTTPS :8181"]
 
   ear -->|"PUBLISH observation QoS 1"| mqtt
-  mqtt -->|"deliver subscription"| hub
-  hub -->|"INSERT"| db
+  mqtt -->|"deliver subscription"| observations
+  observations -->|"INSERT report + admission counters"| db
   browser -->|"GET /api/v1/observations"| nginx
-  nginx -->|"HTTPS"| hub
-  hub -->|"POST observations.read"| opa
-  hub -->|"SELECT"| db
+  nginx -->|"HTTPS"| observations
+  observations -->|"POST observations.read"| opa
+  observations -->|"SELECT"| db
 ```
 
-Ingest checks that the topic is `esp-ear/local/<node-id>/observation`, the payload is protocol version 1, and the node is an active Ear. Optional `emission_kind` + `measurements` (L0) are validated together when present; legacy payloads without them remain accepted. Optional `termination_reason` (`natural` | `invalid_hold` | `ota_reboot` | `report_rotation`) is allowed only on `emission_kind: end` or `complete`. It does not call OPA. The Observations tab and `scripts/hub_event_track.py` read the stored rows through the API. The script prints pairwise Ear site distances from installation rows; it does not subscribe to MQTT and it does not create events or tracks.
+Ingest checks that the topic is `esp-ear/local/<node-id>/observation` and
+validates the protocol-version-1 payload. Optional `emission_kind` +
+`measurements` (L0) are validated together when present; legacy payloads
+without them remain accepted. Optional `termination_reason` (`natural` |
+`invalid_hold` | `ota_reboot` | `report_rotation`) is allowed only on
+`emission_kind: end` or `complete`. The MQTT callback does not call OPA;
+browser/API reads do. The Observations tab and
+`scripts/hub_event_track.py` read stored rows through the API. The script
+prints pairwise Ear site distances from Hub installation rows; it does not
+subscribe to MQTT and it does not create events or tracks.
+
+The Devices → Details view uses two independent reads: the browser gets device
+detail and device-reported counters from Hub, then reads
+`/api/v1/observations/components/reports/{node_id}/admission` from Observations
+through Nginx. This route is separately protected by the existing
+`observations.read` OPA action for admin and viewer. Hub does not fetch or
+compose those per-device admission counts. This is the Local cutover path;
+when Hub is explicitly configured as report owner, Device Details instead
+uses the Hub-owned `server_measured` values in the device detail response.
+That owner selection is not an outage fallback: an Observations request error
+is shown as unavailable and never replaced with Hub history.
+
+The full device-report and browser-read paths are:
+
+```mermaid
+sequenceDiagram
+  participant Browser
+  participant Nginx
+  participant Hub
+  participant HubDB as Hub SQLite
+  participant OPA
+  participant Obs as Observations
+  participant ObsDB as Observations SQLite
+  participant MQTT as Mosquitto
+  participant EAR
+
+  EAR->>MQTT: PUBLISH health / keepalive
+  MQTT-->>Hub: Deliver device diagnostics
+  Hub->>HubDB: Persist device state and counter deltas
+  EAR->>MQTT: PUBLISH observation
+  MQTT-->>Obs: Deliver report
+  Obs->>ObsDB: Store report and admission counts
+
+  Browser->>Nginx: GET /api/v1/devices/{device_id}
+  Nginx->>Hub: Forward device detail request
+  Hub->>OPA: Authorize device read
+  OPA-->>Hub: Allow
+  Hub->>HubDB: Read device and device-reported counters
+  Hub-->>Nginx: Device detail response
+  Nginx-->>Browser: Device detail and device_reported
+
+  Browser->>Nginx: GET /api/v1/observations/components/reports/{node_id}/admission
+  Nginx->>Obs: Forward admission request
+  Obs->>OPA: Authorize observations.read
+  OPA-->>Obs: Allow
+  Obs->>ObsDB: Read server_measured totals and buckets
+  Obs-->>Nginx: Admission response
+  Nginx-->>Browser: server_measured
+```
+
+These are independent browser requests: an Observations outage affects the
+admission request only, not Hub device details. Hub has no active internal
+Observations statistics request.
 
 ## Output command
 

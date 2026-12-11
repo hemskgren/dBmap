@@ -1071,11 +1071,8 @@ def get_hub_status(db: Session = Depends(get_db)) -> dict:
     db.execute(text("SELECT 1"))
     nodes = service.list_nodes(db)
     if settings.observations_owns_reports:
-        from app import observations_client
-
-        obs_summary = observations_client.summary()
-        observation_count = obs_summary.get("observation_count")
-        latest_observation_at = obs_summary.get("latest_observation_at")
+        observation_count = None
+        latest_observation_at = None
     else:
         observation_count = service.count_observations(db)
         latest = service.latest_observation_received_at(db)

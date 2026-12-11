@@ -80,6 +80,63 @@ def test_device_snapshot_deltas_and_restart(tmp_path, monkeypatch):
         assert observation_stats.device_view(db, NODE)["device_reported"]["created"] == 12
 
 
+def test_active_owner_detail_exposes_device_counters_without_hub_history(tmp_path, monkeypatch):
+    from app.config import settings
+
+    engine = _engine(tmp_path / "active-owner.db")
+    monkeypatch.setattr(settings, "observations_owns_reports", True)
+    with Session(engine) as db:
+        observation_stats.record_hub(db, NODE, "accepted", NOW - timedelta(days=1))
+        observation_stats.record_device(
+            db, NODE, _report(7, 1, 10, created=3, published=4), NOW
+        )
+        db.commit()
+        view = node_view(db, db.get(Node, NODE), include_monitoring=True)
+        statistics = view.observation_statistics
+
+    assert statistics["device_reported"] == {
+        "created": 3, "published": 4, "publish_failures": 0, "saturated": False,
+    }
+    assert statistics["server_measured_source"] == "observations"
+    assert "server_measured" not in statistics
+    assert statistics["started_at"] == NOW.isoformat()
+    assert statistics["updated_at"] == NOW.isoformat()
+    assert all("hub_measured" not in window for window in statistics["aggregations"])
+    assert all("server_measured" not in window for window in statistics["aggregations"])
+    assert all(
+        "hub_measured" not in bucket
+        for window in statistics["aggregations"]
+        for bucket in window["buckets"]
+    )
+
+
+def test_hub_owned_detail_uses_server_measured_contract(tmp_path, monkeypatch):
+    from app.config import settings
+
+    engine = _engine(tmp_path / "hub-owner.db")
+    monkeypatch.setattr(settings, "observations_owns_reports", False)
+    with Session(engine) as db:
+        observation_stats.record_hub(db, NODE, "accepted", NOW)
+        observation_stats.record_device(
+            db, NODE, _report(7, 1, 10, created=3, published=4), NOW
+        )
+        db.commit()
+        statistics = node_view(
+            db, db.get(Node, NODE), include_monitoring=True
+        ).observation_statistics
+
+    assert statistics["server_measured_source"] == "hub"
+    assert statistics["server_measured"] == {
+        "received": 1, "accepted": 1, "rejected": 0, "duplicates": 0,
+    }
+    assert "hub_measured" not in statistics
+    assert all(
+        "server_measured" in bucket and "hub_measured" not in bucket
+        for window in statistics["aggregations"]
+        for bucket in window["buckets"]
+    )
+
+
 def test_wraparound_and_fixed_bucket_budget(tmp_path):
     engine = _engine(tmp_path / "counters.db")
     with Session(engine) as db:
