@@ -44,6 +44,7 @@ services:
     environment:
       DBMAP_DISPLAY_TIMEZONE: ${DBMAP_DISPLAY_TIMEZONE:-Europe/Stockholm}
       SP_MAP_ENABLED: ${SP_MAP_ENABLED:-false}
+      DBMAP_MAP_TILE_PROVIDER: ${DBMAP_MAP_TILE_PROVIDER:-}
     expose:
       - "443"
     volumes:

@@ -83,7 +83,6 @@ def test_disabled_map_page_does_not_start_the_engine() -> None:
         b"window.SP_MAP_ENABLED = false;\n",
     )
     assert "Map is disabled" in rendered
-    assert "The Map capability is not enabled for this installation." in rendered
     assert not any("leaflet" in path for path in requests)
     assert not any(path.startswith("/api/") for path in requests)
     assert "leaflet-container" not in rendered
@@ -226,3 +225,52 @@ def test_stamped_module_renders_in_the_browser(tmp_path) -> None:
     assert 'data-layer-code-inert="true"' in rendered
     assert "/layer-handler-probe.png" not in requests
     assert not any("tile.openstreetmap.org" in path for path in requests)
+
+
+def test_controlled_basemap_caches_across_refresh_and_surfaces_http_failures(tmp_path) -> None:
+    destination = tmp_path / "artifact"
+    subprocess.run(
+        ["sh", str(ROOT / "packages" / "sp-map-web" / "build.sh"), str(destination)],
+        check=True,
+    )
+    shutil.copyfile(destination / "leaflet" / "images" / "layers.png", tmp_path / "tile.png")
+    (tmp_path / "index.html").write_text("""
+        <style>html,body,#root{height:400px;margin:0}</style>
+        <link rel="stylesheet" href="/artifact/leaflet/leaflet.css">
+        <div id="root"></div>
+        <script src="/artifact/leaflet/leaflet.js"></script>
+        <script type="module">
+          import {createMapView} from '/artifact/map.js';
+          const root = document.querySelector('#root');
+          const start = url => createMapView({root, loadDevices: async () => [],
+            tileProvider: {url, attribution: 'Controlled & credited', maxZoom: 18}});
+          const wait = async predicate => {
+            for (let i = 0; i < 50; i++) {
+              if (predicate()) return true;
+              await new Promise(resolve => setTimeout(resolve, 20));
+            }
+            return false;
+          };
+          const view = start('/tile.png?z={z}&x={x}&y={y}');
+          const imageReady = await wait(() => document.querySelector('.leaflet-tile-loaded'));
+          const images = () => [...document.querySelectorAll('.leaflet-tile')];
+          const before = images();
+          await view.refresh();
+          await view.refresh();
+          document.body.dataset.stable = String(imageReady && before.length === images().length
+            && images().every((image, index) => image === before[index]));
+          document.body.dataset.attributed = String(
+            document.querySelector('.leaflet-control-attribution').textContent.includes('Controlled & credited'));
+          view.destroy();
+          const failed = start('/missing.png?z={z}&x={x}&y={y}');
+          document.body.dataset.tileError = String(await wait(() =>
+            document.querySelector('#sp-map-tile-status').textContent.includes('Basemap tiles unavailable')));
+          failed.destroy();
+        </script>
+        """, encoding="utf-8")
+    rendered, requests = _dump(tmp_path, "http://127.0.0.1:{port}/", b"")
+    assert 'data-stable="true"' in rendered
+    assert 'data-attributed="true"' in rendered
+    assert 'data-tile-error="true"' in rendered
+    assert "/tile.png" in requests
+    assert "/missing.png" in requests

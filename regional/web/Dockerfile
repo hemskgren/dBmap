@@ -10,7 +10,9 @@ COPY --from=sp_packages sp-security-web/src/security.js /tmp/security.js
 RUN python /tmp/sp-security-stamp.py /tmp/security.js /web/sp-security.js \
     && rm /tmp/sp-security-stamp.py /tmp/security.js
 
-COPY map /web/map
+COPY --from=dbmap_web map /web/map
+COPY --from=dbmap_web display-time.js /web/
+COPY --from=sp_packages sp-map-web/src/open-window.js /web/map/open-window.js
 COPY --from=sp_packages sp-map-web/stamp.py /tmp/sp-map-stamp.py
 COPY --from=sp_packages sp-map-web/src/map.js /tmp/map.js
 COPY --from=sp_packages sp-map-web/vendor/leaflet /web/map/vendor/leaflet

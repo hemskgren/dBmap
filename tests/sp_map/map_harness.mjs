@@ -71,6 +71,7 @@ class Element {
     this.childNodes = [];
     this.parentNode = null;
     this.attributes = new Map();
+    this.dataset = {};
     this.className = "";
     this.classList = new ClassList(this);
     this.hidden = false;

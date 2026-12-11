@@ -23,6 +23,3 @@ def test_observations_row_is_hidden_until_the_probe_is_present() -> None:
     assert "['operations', 'hub-api', 'nginx', 'web', 'mqtt', 'opa']" not in PAGE
     assert "renderOperationsObservationsMonitoring(availability.components)" in PAGE
     assert "components.observations" in PAGE
-    assert "Live" in Path(__file__).resolve().parents[2].joinpath("web", "map", "index.html").read_text(
-        encoding="utf-8"
-    )

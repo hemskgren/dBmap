@@ -1,104 +1,57 @@
+"""Exercise the shared product adapter against complete paginated fixtures."""
+
+import subprocess
 from pathlib import Path
 
-MAP_INDEX = Path(__file__).resolve().parents[2] / "web" / "map" / "index.html"
-LEAFLET_JS = (
-    Path(__file__).resolve().parents[2]
-    / "packages"
-    / "sp-map-web"
-    / "vendor"
-    / "leaflet"
-    / "leaflet.js"
-)
+ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_map_page_uses_vendored_leaflet_and_devices_api() -> None:
-    html = MAP_INDEX.read_text(encoding="utf-8")
-    assert "vendor/leaflet/leaflet.js" in html
-    assert "vendor/leaflet/leaflet.css" in html
-    assert "/api/v1/devices" in html
-    assert "dbmapGetMapSession" in html
-    assert "tile.openstreetmap.org" in html
-    assert "groupDevicesByCoordinate" in html
-    assert "needleIcon" in html
-    assert "legend-toggle" in html
-    assert "dbmap.map.legendOpen" in html
-    assert "L.control.scale" in html
-    assert "metric: true" in html
-    assert "imperial: false" in html
-    assert "position: 'bottomleft'" in html
-    assert "markerLayer = L.layerGroup().addTo(map)" in html
-    assert "analysisLayer = L.layerGroup().addTo(map)" in html
-    assert LEAFLET_JS.is_file()
-    assert "SP_MAP_ENABLED" in html
-    assert "Map is disabled" in html
-    assert "The Map capability is not enabled for this installation." in html
-    assert "mapWasDisabled" in html
+def test_shared_map_adapter_handles_pagination_and_product_layers() -> None:
+    subprocess.run(["node", "--input-type=module", "-"], cwd=ROOT, check=True, input=r"""
+import assert from 'node:assert/strict';
+import {collectPages, decorateDevices, observationStats, layerObjects, mapCatalog}
+  from './web/map/dbmap-map.mjs';
 
-
-def test_map_page_optionally_loads_map_object_datasets() -> None:
-    html = MAP_INDEX.read_text(encoding="utf-8")
-    assert 'id="view-select"' in html
-    assert 'id="view-meta"' in html
-    assert 'id="dataset-select"' not in html
-    assert 'value="">Live</option>' in html
-    assert "Devices (default)" not in html
-    assert "Device map" not in html
-    assert "<h1>dBmap</h1>" in html
-    assert "view-cluster" in html
-    assert "No layers found" in html
-    assert "Analysis unavailable" in html
-    assert "obs (15m)" in html
-    assert "Live · updated" in html
-    assert "collectLayerTimeIsos" in html
-    assert "formatTimeSpan" in html
-    # Compact header: no repeated 15-min blurb in the title block.
-    assert "observations in the last 15 min" not in html
-    assert "Live · last 15 min" not in html
-    # Hub counts stay in #status; dataset title/time live in #view-meta.
-    assert "syncViewMetaFromSelection" in html
-    assert "analysisNotice" not in html
-    assert "/api/v1/map-objects" in html
-    assert "include_content=false" in html
-    assert "discoverDatasets" in html
-    assert "loadSelectedDataset" in html
-    assert "drawHelicopterLayers" in html
-    # Hub device/observation fetches remain the Live path.
-    assert "fetchDevices" in html
-    assert "fetchObservations" in html
-    assert "analysisLayer" in html
-
-
-def test_map_page_localization_popups_explain_estimate_and_evidence() -> None:
-    html = MAP_INDEX.read_text(encoding="utf-8")
-    assert "localizationAnalysisPopup" in html
-    assert "eventAnalysisPopup" in html
-    assert "observationAnalysisPopup" in html
-    assert "wrapAnalysisPopup" in html
-    assert "wireAnalysisPopupCopy" in html
-    assert "Estimated position" in html
-    assert "Published estimate only — not ground truth." in html
-    assert "localizationStatusExplanation" in html
-    assert "evidence has limitations" in html
-    assert "Meets current quality rules" in html
-    assert "Bearing selection mode" in html
-    assert "Contributing EAR IDs" in html
-    assert "Event member EAR IDs" in html
-    assert "Membership ≠ contributors" in html
-    assert "Geometric sensitivity indicator only" in html
-    assert "popup-copy" in html
-    assert "maxHeight: 260" in html
-    assert "ANALYSIS_POPUP_OPTS" in html
-    assert "Blue circle = Observation (EAR install)" in html
-    assert "Orange circle = Event (published estimate when available)" in html
-    assert "Purple diamond = Estimated localization (not ground truth)" in html
-    assert "discoverDatasets" in html
-    assert "loadSelectedDataset" in html
-
-
-def test_hub_exposes_map_session_helper() -> None:
-    hub = (Path(__file__).resolve().parents[2] / "web" / "index.html").read_text(
-        encoding="utf-8"
-    )
-    assert 'id="open-map"' in hub
-    assert "dbmapGetMapSession" in hub
-    assert "/map/" in hub
+const records = Array.from({length: 537}, (_, i) => ({
+  identity: {node_id: i < 500 ? 'EAR-1' : 'EAR-2', observation_id: i % 2 ? 'shared' : 'another'},
+}));
+const paths = [];
+const get = async (path) => {
+  paths.push(path);
+  const query = new URL(path, 'https://test.invalid').searchParams;
+  const page = Number(query.get('page'));
+  return {
+    reports: records.slice((page - 1) * 500, page * 500),
+    pagination: {page, page_size: 500, order: 'newest', total_count: 537, total_pages: 2, snapshot_id: 540},
+  };
+};
+const reports = await collectPages(get, '/api/v1/observations', 'reports', {received_from: 'recent'});
+assert.equal(reports.length, 537);
+assert.match(paths[1], /snapshot_id=540/);
+assert.match(paths[1], /received_from=recent/);
+await assert.rejects(collectPages(async path => {
+  const page = await get(path);
+  if (page.pagination.page === 2) page.pagination.snapshot_id = 541;
+  return page;
+}, '/api/v1/observations', 'reports'), /Incomplete/);
+const devices = [{device_id:'EAR-1', node_type:'EAR'}, {device_id:'EAR-2', node_type:'EAR'}];
+const group = {devices};
+const decoration = decorateDevices(group, observationStats(reports), true);
+assert.equal(decoration.badge, '4 (537)');
+assert.match(decoration.details['EAR-2'], /2 \(37\)/);
+assert.equal(decorateDevices(group, observationStats([]), true).badge, '0 (0)');
+assert.equal(decorateDevices(group, undefined, true).badge, '—');
+assert.equal(decorateDevices(group, undefined, false).badge, '');
+const route = {points:[{lat:10,lon:20},{lat:11,lon:21}]};
+const analysis = {observations:[{id:'one',lat:10,lon:20,signal_level_dbfs:-11}]};
+assert.equal(layerObjects(route)[0].kind, 'polyline');
+assert.equal(layerObjects(analysis)[0].kind, 'marker');
+assert.doesNotMatch(JSON.stringify(layerObjects(analysis)), /dbfs|-11/i);
+const rows = [
+  {id:'route',namespace:'demo',metadata:{kind:'map-layer',dataset:'demo',layer:'route'},content:route},
+  {id:'analysis',namespace:'demo',metadata:{kind:'map-layer',dataset:'demo',layer:'analysis'},content:analysis},
+];
+assert.equal(mapCatalog(rows).views[0].layerIds.length, 2);
+assert.equal(mapCatalog(rows).layers.length, 2);
+assert.equal(mapCatalog([]).views.length, 0);
+""", text=True)

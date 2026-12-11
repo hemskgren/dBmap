@@ -103,6 +103,7 @@ services:
       context: ./web
       additional_contexts:
         sp_packages: ../packages
+        dbmap_web: ../web
     restart: unless-stopped
     expose:
       - "8443"
@@ -112,6 +113,7 @@ services:
       - ${REGIONAL_WEB_KEY_PATH:-./shared/web/certs/web.key}:/certs/web.key:ro
     environment:
       SP_MAP_ENABLED: ${SP_MAP_ENABLED:-false}
+      DBMAP_MAP_TILE_PROVIDER: ${DBMAP_MAP_TILE_PROVIDER:-}
     networks:
       - services
     healthcheck:

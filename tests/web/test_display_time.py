@@ -49,16 +49,16 @@ def test_display_time_js_is_shared_contract() -> None:
     assert "formatDisplayDateTime" in text
     assert "YYYY-MM-DD" in text or "${year}-${month}-${day}" in text
     index_html = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
-    map_html = (WEB_ROOT / "map" / "index.html").read_text(encoding="utf-8")
+    map_client = (WEB_ROOT / "map" / "dbmap-map.mjs").read_text(encoding="utf-8")
     assert "/display-config.js" in index_html
     assert "/display-time.js" in index_html
     assert "formatDisplayDateTime" in index_html
     assert "EU_DATE_TIME_FORMATTER" not in index_html
-    assert "/display-config.js" in map_html
-    assert "/display-time.js" in map_html
-    assert "formatDisplayDateTime" in map_html
+    assert "/display-config.js" in map_client
+    assert "/display-time.js" in map_client
+    assert "formatDisplayDateTime" in map_client
     assert "typeof formatDisplayDateTime === 'function'" in index_html
-    assert "typeof formatDisplayDateTime === 'function'" in map_html
+    assert "typeof globalThis.formatDisplayDateTime === 'function'" in map_client
 
 
 def test_compose_passes_display_timezone_without_rebuild_requirement() -> None:
