@@ -39,7 +39,10 @@ def test_built_module_in_hub_shell(tmp_path, shell, open_security):
             ROOT / "packages/sp-observation-web/src/admission.js",
             tmp_path / "sp-observation-admission.js",
         )
-        shutil.copyfile(ROOT / "web/device-observation-statistics.js", tmp_path)
+        shutil.copyfile(
+            ROOT / "web/device-observation-statistics.js",
+            tmp_path / "device-observation-statistics.js",
+        )
     (tmp_path / "observation-lifecycle.js").write_bytes(
         (ROOT / "packages/sp-observation-web/src/lifecycle.js").read_bytes()
         + (ROOT / "packages/sp-observation-web/src/tab.js").read_bytes()
@@ -189,7 +192,10 @@ def test_audit_tab_in_hub_shell(tmp_path, shell, open_security):
             ROOT / "packages/sp-observation-web/src/admission.js",
             tmp_path / "sp-observation-admission.js",
         )
-        shutil.copyfile(ROOT / "web/device-observation-statistics.js", tmp_path)
+        shutil.copyfile(
+            ROOT / "web/device-observation-statistics.js",
+            tmp_path / "device-observation-statistics.js",
+        )
     (tmp_path / "observation-lifecycle.js").write_bytes(
         (ROOT / "packages/sp-observation-web/src/lifecycle.js").read_bytes()
         + (ROOT / "packages/sp-observation-web/src/tab.js").read_bytes()

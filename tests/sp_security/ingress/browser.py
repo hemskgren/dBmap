@@ -111,7 +111,10 @@ def verify(kind, origin):
                 ROOT / "packages/sp-observation-web/src/admission.js",
                 content / "sp-observation-admission.js",
             )
-            shutil.copyfile(shell / "device-observation-statistics.js", content)
+            shutil.copyfile(
+                shell / "device-observation-statistics.js",
+                content / "device-observation-statistics.js",
+            )
             (content / "observation-lifecycle.js").write_bytes(
                 (ROOT / "packages/sp-observation-web/src/lifecycle.js").read_bytes()
                 + (ROOT / "packages/sp-observation-web/src/tab.js").read_bytes()
