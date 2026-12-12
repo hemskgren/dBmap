@@ -5,7 +5,7 @@ Run dBmap’s **local Hub** on an Intel mini-PC (`linux/amd64` Docker). Ears lis
 ## Contents
 
 1. [What it is for](#what-it-is-for)
-2. [Working today / still to do](#working-today--still-to-do)
+2. [Current installation](#current-installation)
 3. [Bring-up](#bring-up)
 4. [Certificates and Compose](#certificates-and-compose)
 5. [Host fail2ban](#host-fail2ban-https-api-and-mqtt)
@@ -29,16 +29,13 @@ Related: [Connectivity](./connectivity.md) · [Health and availability](./health
 
 Hardware in this repo today: ESP32-based Ear and Output firmware (shared `node_common` client). Hub profile: mini-PC with Docker Compose — not a Raspberry Pi Hub image.
 
-## Working today / still to do
+## Current installation
 
-| Area | Working | To do |
-| --- | --- | --- |
-| Hub stack | Compose: Mosquitto TLS, Nginx HTTPS, Hub API, web UI, OPA, observations, SQLite; optional Operations | Regional Hub, planned maintenance windows |
-| Security | Per-device MQTT logins, local CA, bearer admin/viewer tokens, optional host fail2ban | Device flash encryption / secure boot, mTLS, automated cert rotation |
-| Ear | Wi-Fi, provision, MQTT hello/health/keepalive, mic path / reported levels, Hub observation ingest | On-device DSP/classification product path, cross-Ear event/track engine |
-| Output | Provision, MQTT, relay on/off timed, HTTPS/file audio play/stop, Hub command API | Hub “rules” that choose Outputs by map area automatically; richer media library UX |
-| Ops UI | Devices, Observations, groups, firmware catalog, map popup, Device health/availability; optional Operations infrastructure monitoring | Hub-persisted Event/Track services and fuller product analytics |
-| Simulator | Laptop `SIM-EAR-*` observation and scenario tools | Same as tracker/eval gaps above |
+The Local Compose project runs Mosquitto with TLS, Nginx with HTTPS, Hub, Observations, the web UI, and OPA. Operations and the firmware builder are optional profiles. Hub owns device identity, lifecycle, health, keepalive, configuration, and desired state. Observations owns EAR report intake on its own MQTT connection, report storage, admission statistics, Map Objects, persistent Events, and shared Weather records. The Regional Compose project runs a Regional Hub, web UI, OPA, and Nginx. It does not run Observations or a broker for device observation reports.
+
+Ears and Outputs share the `node_common` client. Ears publish observation reports, health, and keepalive. Outputs expose relay and audio commands through the Hub. The laptop simulator can publish `SIM-EAR-*` reports. The web UI includes Devices, Observations, Events, groups, the firmware catalog, and device health. The Map is available when `SP_MAP_ENABLED=true`.
+
+Per-device MQTT logins, a local CA, and admin and viewer bearer tokens are the current access controls. Optional host fail2ban is described below. Device flash encryption, mTLS for devices, and automated certificate rotation are not part of this installation.
 
 ## Bring-up
 
@@ -95,7 +92,7 @@ Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key on
 
 - Optional path prefix: `DBMAP_PUBLIC_BASE_PATH=/dbmap` (or empty for `/`).
 - OPA is HTTPS-only on a private network; policy lives in `policy/` and reloads on change. Policy unit tests: `sh scripts/test-policy.sh`.
-- Observations service: part of the default Compose project. Owns the `observations-data` volume, `/data/observations.db`, Local EAR report MQTT intake and report APIs, `/api/v1/events`, `/api/v1/map-objects`, and its Security API at `/api/v1/security/observations`. Hub continues to own device identity, lifecycle, health/keepalive, and device APIs. With the Local report-ownership cutover enabled, Web reads device-reported counters from Hub and server-measured admission directly from Observations; otherwise Device Details uses Hub's own server-measured counters. See [Observations service](./architecture/observations-service.md).
+- Observations service: part of the default Compose project. Owns the `observations-data` volume, `/data/observations.db`, Local EAR report MQTT intake and report APIs, `/api/v1/events`, `/api/v1/weather`, `/api/v1/map-objects`, and its Security API at `/api/v1/security/observations`. Hub owns device identity, lifecycle, health, keepalive, and device APIs. Device details return device-reported counters and set `server_measured_source` to `observations`. The browser reads admission statistics from Observations. See [Observations service](./architecture/observations-service.md).
 - Optional Operations service: Compose profile `operations`; it is the sole active owner of infrastructure monitoring and Docker runtime diagnostics. Put `operations` in `COMPOSE_PROFILES` in `.env`, then `./scripts/dbmap-compose.sh local-01 up -d --build hub nginx opa operations web mosquitto`. Operations requires OPA for authorization. If viewer requests receive `access denied by policy`, verify the mounted `policy/authz.rego` includes the `operations.*.read` actions and restart OPA with `./scripts/dbmap-compose.sh local-01 restart opa`. Hub does not depend on Operations and does not mount the Docker socket.
 - Optional firmware builder: Compose profile `firmware-build` (not required for normal Hub use; heavy ESP-IDF image). Enable with `COMPOSE_PROFILES=firmware-build` in `.env`, then `./scripts/dbmap-compose.sh local-01 up -d firmware-builder nginx`.
 - Trust `shared/trust/ca.crt` in browsers/OS clients that talk to the Hub; CLI tools use `--cacert shared/trust/ca.crt`.
@@ -295,22 +292,19 @@ uv run python scripts/observations_admin.py observations prune # Drop old observ
 
 Weather is owned by Observations. `GET /api/v1/weather` snaps coordinates to a configurable kilometre grid (default 10 km, minimum 5 km) using an equirectangular approximation on a sphere of radius 6371 km. One degree of latitude is about 111.195 km. East-west, that same length is measured at the cell centre, so the longitude step grows toward the poles: near 60°N a 10 km cell covers about twice as many degrees of longitude as it does at the equator. A 10 km cell differs from a WGS84 meridian by roughly 50 m, about 0.5 percent, which is the projection approximation and not the supplier's accuracy. The cell identity includes the configured size in metres, so changing the grid does not reuse older records. Defaults use the SIM-Ear geographic centre (`DBMAP_WEATHER_REGION_LATITUDE` / `DBMAP_WEATHER_REGION_LONGITUDE`). Cache freshness defaults to 15 minutes (`DBMAP_WEATHER_CACHE_TTL_S`) and is separate from the hourly validity interval. Disable with `DBMAP_WEATHER_ENABLED=false`. Attribution: Weather data by Open-Meteo.com, CC BY 4.0.
 
-`hub_event_track.py watch` polls; it does not create Events/Tracks or group by simulator ground-truth hints. Health field meanings: [Health and availability](./health-and-availability.md).
+`hub_event_track.py watch` polls observation lifecycles. It does not create Events or Tracks, and it does not group by simulator ground-truth hints. Health field meanings: [Health and availability](./health-and-availability.md).
 
-## Local Device API cutover
+## Map
 
-Keep `SP_MAP_ENABLED=false` in the Local Web configuration for the
-incompatible Device API cutover. This is the Compose default. Close any
-open legacy Local Map windows before rollout, including windows opened
-by older Web builds. The legacy map expects the previous array response.
-The Local Devices tab uses the paginated Device API. No device or
-Operations data cleanup is required for this cutover.
+`SP_MAP_ENABLED=true` shows the Map button and serves `/map/`. The Compose default is `false`, which hides the button and does not start the map. The current map reads the paginated Device API. Close a map window left open by an older build before expecting this page. No device or Operations data cleanup is required to use the paginated Devices tab.
 
 ## Wipe Hub device data (destructive)
 
 `wipe-device-data` removes device rows from the selected checkout's Hub database. It is not limited to `SIM-EAR-*`. It removes every registered node (`EAR-*`, `OUT-*`, and `SIM-EAR-*`) and the related rows.
 
-**Deletes:** observations, nodes, node credentials, installation metadata, desired/reported state, bootstrap tokens, registration/deployment rows, device ownership, device monitor/diag samples and events.
+**Deletes from the Hub database:** nodes, node credentials, installation metadata, desired and reported state, bootstrap tokens, registration and deployment rows, device ownership, and device monitor and diagnostic samples. If that database still contains an `observations` table from an older file, those rows are deleted too.
+
+**Does not delete:** reports, Events, Weather records, Map Objects, or admission statistics in `observations.db`.
 
 **Keeps:** `.env`, TLS material, the firmware catalog volume, and Mosquitto DynSec. Devices must be provisioned again before they can connect. Simulator credential files `shared/simulator/sim-ear-*.json` are host files and are not deleted. Remove them when the nodes they name are gone, or the simulator will keep presenting credentials the Hub no longer has.
 
@@ -353,11 +347,10 @@ Start with Ear A:
 ## Layout and tests
 
 ```text
-hub                   Hub API, device host, Observation ingest
-packages/             sp-device-monitor, sp-device-management, sp-security
-                      (loaded by the Hub process; not separate services)
+hub                   Hub API and device lifecycle
+packages/             Shared packages loaded by the services that depend on them
 operations/            Optional infrastructure monitoring / diagnostics API
-observations/         Observations service and Map Objects storage
+observations/         Report intake, Events, Weather, and Map Objects
 mqtt                   Mosquitto + Dynamic Security
 nginx/                 HTTPS gateway and API routing
 web                    Hub UI (+ /map and optional Operations views)
@@ -370,11 +363,7 @@ docs/                  This guide and related docs
 compose.yaml           Local Hub stack
 ```
 
-Observation ingest/persistence remains in Hub. Event/Track analysis
-is derived by `hub_event_track.py`; it is not a standalone service or Hub-owned
-Event/Track database. Analysis and Operations are optional profiles.
-Standalone Observation and Devices containers are planned extractions, not
-implemented services.
+Observations stores reports, Events, Weather, and Map Objects. Hub stores device lifecycle. `hub_event_track.py` summarizes observation lifecycles and does not create Events or Tracks. Operations is an optional profile. There is no separate Devices container.
 
 ```bash
 # Repo root: lint scripts/, simulator/, tests/, and other first-party Python

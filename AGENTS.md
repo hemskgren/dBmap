@@ -22,6 +22,35 @@ firmware all share these rules.
 - Review the complete pull request diff and included history against main.
   Open only as many pull requests as the product changes justify.
 
+## Documentation ownership
+
+Product documentation describes the system as it is. That includes current
+architecture and service responsibilities, implemented behavior, API and
+protocol contracts, data ownership and persistence, configuration and
+deployment, security and operational procedures, and actual limitations.
+A reader should be able to understand it without knowing the development
+history.
+
+Do not use development phase names, temporary work-package names,
+implementation progress, acceptance status, pull request numbers, or commit
+hashes in ordinary product documentation.
+
+GitHub Issues and Pull Requests are where roadmaps, planned work, technical
+debt, implementation progress, acceptance and verification results, and
+temporary development or deployment plans belong. Do not copy that tracking
+into product documentation.
+
+Architecture Decision Records may keep the decision, the rationale, the
+alternatives, and the consequences, including an earlier decision. Release
+notes and changelogs may keep historical change records.
+
+When a change alters system architecture, service ownership, an API or
+protocol contract, configuration, security, or operational behavior, update
+the affected product documentation in the same change. The implementation
+must not leave that documentation describing obsolete behavior. Correct or
+remove a description that no longer matches the system. Do not leave the old
+description in place with a phase note or a completion annotation.
+
 ## Where to learn the system
 
 Start here, then go deeper only as needed:
