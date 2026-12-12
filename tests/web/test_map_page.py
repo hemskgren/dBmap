@@ -87,8 +87,45 @@ const rich = {
 const drawn = layerObjects(rich, {eventBase: ''});
 assert.equal(drawn.filter(item => item.kind === 'circle').length, 1);
 assert.equal(drawn.find(item => item.kind === 'circle').radius, 800);
-assert.equal(drawn.filter(item => item.kind === 'polyline').length, 2);
+const lines = drawn.filter(item => item.kind === 'polyline');
+assert.equal(lines.length, 3);
+const byNode = Object.fromEntries(lines.map(item => [item.id.split(':').at(-1), item]));
+assert.equal(byNode['SIM-A'].weight, 2.5);
+assert.equal(byNode['SIM-B'].weight, 2.5);
+assert.equal(byNode['SIM-C'].weight, 1);
+assert.equal(byNode['SIM-C'].opacity, 0.35);
+assert.equal(byNode['SIM-C'].color, '#ea580c');
 assert.equal(drawn.filter(item => item.kind === 'marker' && item.color === '#ea580c').length, 1);
+const sharedEvents = layerObjects({
+  observations: [
+    {id:'a1', lat:59.35, lon:18.05, node_id:'SIM-A', event_id:'event-1'},
+    {id:'a2', lat:59.35, lon:18.05, node_id:'SIM-A', event_id:'event-2'},
+    {id:'b', lat:59.33, lon:18.12, node_id:'SIM-B', event_id:'event-1'},
+    {id:'c', lat:59.32, lon:18.05, node_id:'SIM-C', event_id:'event-2'},
+  ],
+  localizations: [
+    {id:'loc-1', lat:59.34, lon:18.08, status:'useful', event_id:'event-1',
+      contributing_ears:['SIM-A'], membership_ear_ids:['SIM-A','SIM-B']},
+    {id:'loc-2', lat:59.36, lon:18.10, status:'weak', event_id:'event-2',
+      contributing_ears:['SIM-C'], membership_ear_ids:['SIM-A','SIM-C']},
+  ],
+});
+const sharedLines = sharedEvents.filter(item => item.kind === 'polyline');
+assert.deepEqual(sharedLines.map(item => item.id).sort(), [
+  'membership:loc-1:SIM-A', 'membership:loc-1:SIM-B',
+  'membership:loc-2:SIM-A', 'membership:loc-2:SIM-C',
+]);
+assert.equal(sharedLines.find(item => item.id === 'membership:loc-1:SIM-A').weight, 2.5);
+assert.equal(sharedLines.find(item => item.id === 'membership:loc-2:SIM-A').weight, 1);
+assert.notDeepEqual(
+  sharedLines.find(item => item.id === 'membership:loc-1:SIM-A').positions[1],
+  sharedLines.find(item => item.id === 'membership:loc-2:SIM-A').positions[1],
+);
+const deviceMarkers = sharedEvents.filter(item => String(item.id).startsWith('observations:'));
+assert.equal(deviceMarkers.length, 3);
+assert.equal(deviceMarkers.filter(item => item.label.startsWith('SIM-A')).length, 1);
+assert.equal(deviceMarkers.filter(item => item.label.startsWith('SIM-B')).length, 1);
+assert.equal(deviceMarkers.filter(item => item.label.startsWith('SIM-C')).length, 1);
 assert.match(drawn.find(item => item.id === 'localizations:loc-1').link, /event=be51fdbb/);
 assert.equal(drawn.find(item => item.id === 'localizations:loc-1').lines.some(line => /dashed circle|epoch|be51fdbb/i.test(line.text)), false);
 globalThis.formatDisplayDateTime = (value) => value.includes('11:53')

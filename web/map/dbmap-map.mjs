@@ -280,17 +280,21 @@ export function layerObjects(content, options = {}) {
   const localizations = Array.isArray(content.localizations) ? content.localizations : [];
   const contributors = new Set(localizations.flatMap(entry => entry?.contributing_ears || []));
   const observations = Array.isArray(content.observations) ? content.observations : [];
+  const seenDevices = new Set();
   for (const [index, entry] of observations.entries()) {
     const position = finitePair(entry);
     if (!entry || !position) continue;
-    const contributor = contributors.has(entry.node_id);
+    const deviceId = typeof entry.node_id === 'string' ? entry.node_id : '';
+    if (deviceId && seenDevices.has(deviceId)) continue;
+    if (deviceId) seenDevices.add(deviceId);
+    const contributor = contributors.has(deviceId);
     const member = Boolean(entry.event_id);
     objects.push({
       id: `observations:${entry.id ?? index}`,
       kind: 'marker',
       color: contributor ? CONTRIBUTOR_COLOR : member ? MEMBER_COLOR : '#2457a7',
       latitude: position[0], longitude: position[1],
-      label: [entry.label || entry.node_id || 'Observation',
+      label: [entry.label || deviceId || 'Observation',
         contributor ? 'Localization contributor' : member ? 'Event member' : 'Observation',
       ].filter(Boolean).join('\n'),
     });
@@ -314,15 +318,26 @@ export function layerObjects(content, options = {}) {
       dashArray: '6 8', weight: 1.5, opacity: 0.75, fillOpacity: 0.12,
       label, lines, link,
     });
-    for (const observation of observations) {
-      if (!contributors.has(observation?.node_id) || observation.event_id !== entry.event_id) continue;
-      const origin = finitePair(observation);
+    const eventContributors = new Set(entry.contributing_ears || []);
+    const listedMembers = Array.isArray(entry.membership_ear_ids) ? entry.membership_ear_ids : [];
+    const memberIds = [...new Set(listedMembers.length
+      ? listedMembers.filter(id => typeof id === 'string' && id)
+      : observations.filter(item => item?.event_id === entry.event_id).map(item => item?.node_id))];
+    for (const nodeId of memberIds) {
+      const matched = observations.find(item => item?.node_id === nodeId && item?.event_id === entry.event_id)
+        || observations.find(item => item?.node_id === nodeId);
+      const origin = finitePair(matched);
       if (!origin) continue;
+      const contributor = eventContributors.has(nodeId);
       objects.push({
-        id: `contribution:${entry.id}:${observation.node_id}`,
-        kind: 'polyline', color: CONTRIBUTOR_COLOR, dashArray: '2 6', weight: 2, opacity: 0.85,
+        id: `membership:${entry.id}:${nodeId}`,
+        kind: 'polyline',
+        color: contributor ? CONTRIBUTOR_COLOR : MEMBER_COLOR,
+        dashArray: '2 6',
+        weight: contributor ? 2.5 : 1,
+        opacity: contributor ? 0.9 : 0.35,
         positions: [origin, position],
-        label: `${observation.node_id} · contributor`,
+        label: `${nodeId} · ${contributor ? 'contributor' : 'member'}`,
       });
     }
   }
@@ -394,6 +409,8 @@ async function start(root) {
       {color: '#ea580c', glyph: 'dot', label: 'Event member, not a contributor'},
       {color: '#2457a7', glyph: 'dot', label: 'Other device'},
       {label: 'Dashed circle: weak (larger) or useful (smaller) localization quality. Not a calibrated uncertainty or detection range.'},
+      {label: 'Stronger dotted line: localization contributor connected to the estimate.'},
+      {label: 'Thinner dotted line: Event member that did not contribute to the estimate.'},
       ...(capabilities.observations ? [{
         label: 'E: distinct Events that include this device. O: distinct Observations (report count). Both cover the last 15 minutes. An em dash means that count is unavailable.',
       }] : []),
