@@ -1,12 +1,7 @@
-"""Firmware-to-Hub Observation publish contract.
+"""Firmware Observation publish contract.
 
-Reads the seven JSON documents produced by the host exporter and feeds the
-original bytes through the production MQTT listener.
-
-``mqtt_listener._ingest_observation`` logs ``body.observation_id`` when a
-replay is ignored. ``ObservationBody`` stores that id on ``identity``, so the
-log line raises ``AttributeError``. The listener catches ``Exception`` and
-does not write a row. That pre-existing defect stays out of this PR.
+Reads the seven JSON documents produced by the host exporter and stores them
+through the Observations report contract.
 """
 
 from __future__ import annotations
@@ -22,14 +17,25 @@ from types import SimpleNamespace
 
 import pytest
 from app.config import settings
-from app.models import Observation, RetiredObservationBase
-from app.schemas import ObservationBody, ObservationView
-from app.topics import parse_observation_topic
+from app.models import Observation
+from app.report_schema import ObservationBody, ObservationView
+from app.reports import topic_node
 from sensor_platform.observation import ReportStore
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
 _reports = ReportStore(Observation)
+_CORPUS = os.environ.get("DBMAP_OBS_CONTRACT_DIR", "")
+pytestmark = pytest.mark.skipif(
+    not _CORPUS, reason="DBMAP_OBS_CONTRACT_DIR is set by the firmware publish gate"
+)
+
+
+def parse_observation_topic(topic: str) -> str | None:
+    try:
+        return topic_node(topic)
+    except ValueError:
+        return None
 
 
 def list_observations_page(db, node_id, page=1, page_size=50, order="oldest"):
@@ -42,7 +48,6 @@ def list_observations_page(db, node_id, page=1, page_size=50, order="oldest"):
     ]
     return SimpleNamespace(total=result.total, items=items)
 
-_CORPUS = os.environ.get("DBMAP_OBS_CONTRACT_DIR", "")
 _NULL4 = [None, None, None, None]
 _KINDS = {
     1: "start",
@@ -501,7 +506,7 @@ def _contract_database(tmp_path_factory: pytest.TempPathFactory):
         "sqlite:///" + db_path.as_posix(),
         connect_args={"check_same_thread": False},
     )
-    RetiredObservationBase.metadata.create_all(bind=engine)
+    Observation.__table__.create(bind=engine)
     factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     _ContractDb.factory = factory
     _ContractDb.path = db_path

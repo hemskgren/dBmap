@@ -2,7 +2,6 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from sensor_platform.device_monitor import bind_monitor_models
-from sensor_platform.observation import ReportColumns
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
@@ -506,11 +505,3 @@ class DeviceDiagState(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
-
-
-class RetiredObservationBase(DeclarativeBase):
-    """Metadata for the retired report table. Production init_db does not create it."""
-
-
-class Observation(ReportColumns, RetiredObservationBase):
-    """Retired Hub report mapping used by payload tests. A fresh Hub database omits it."""

@@ -9,7 +9,11 @@ from app.config import settings
 
 def pytest_configure(config: pytest.Config) -> None:
     # Apply before test modules can import app.main and initialize transports.
+    # The process database is this temporary file. Importing the engine here
+    # binds it before any test module can retarget settings.database_url.
+    # The operator's deployment security file is not part of the unit process.
     os.environ.pop("SP_SECURITY_DOMAIN", None)
+    os.environ.pop("SP_SECURITY_CONFIG", None)
     patch = pytest.MonkeyPatch()
     directory = TemporaryDirectory(prefix="dbmap-hub-unit-")
     config.add_cleanup(directory.cleanup)
@@ -25,24 +29,7 @@ def pytest_configure(config: pytest.Config) -> None:
     for method in ("connect", "connect_async", "reconnect"):
         patch.setattr(mqtt.Client, method, reject_live_mqtt)
 
-
-@pytest.fixture(autouse=True)
-def _retired_report_table_for_payload_tests(request, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Payload tests still store reports. Production init_db does not create that table."""
-    name = request.node.module.__name__
-    if not any(part in name for part in ("observation", "service", "mic_levels", "device_deletion", "device_diag")):
-        return
-    from app.models import Base, RetiredObservationBase
-
-    original = Base.metadata.create_all
-
-    def create_all(*args, **kwargs):
-        original(*args, **kwargs)
-        if kwargs.get("tables") is None:
-            bind = kwargs.get("bind", args[0] if args else None)
-            RetiredObservationBase.metadata.create_all(bind=bind)
-
-    monkeypatch.setattr(Base.metadata, "create_all", create_all)
+    import app.db  # noqa: F401  # bind the engine to the temporary database
 
 
 @pytest.fixture(autouse=True)

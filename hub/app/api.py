@@ -17,7 +17,6 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import FileResponse, Response
-from pydantic import AwareDatetime
 from sensor_platform.device_management import LifecycleBrokerCompensationError
 from sensor_platform.security.instrumentation import note_audit, note_principal
 from sqlalchemy import inspect, text
@@ -75,8 +74,6 @@ from app.schemas import (
     ManagementSourceBody,
     NodeLifecycleBody,
     NodeView,
-    ObservationCountView,
-    ObservationListEnvelope,
     OutputCommandBody,
     OutputCommandView,
     PaginationMeta,
@@ -1562,52 +1559,6 @@ def post_node_command(
         raise HTTPException(status_code=404, detail="unknown node") from None
     except service.OutputCommandUnavailable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
-
-
-@router.get(
-    "/api/v1/observations/count",
-    response_model=ObservationCountView,
-    dependencies=[Depends(require_policy("observations.read", "observations"))],
-)
-def count_observations(
-    node_id: str | None = None,
-    observation_id: str | None = None,
-    db: Session = Depends(get_db),
-) -> ObservationCountView:
-    return ObservationCountView(
-        total=service.count_observations(db, node_id, observation_id=observation_id),
-        unique_observations=service.count_unique_observations(
-            db, node_id, observation_id=observation_id,
-        ),
-    )
-
-
-@router.get(
-    "/api/v1/observations",
-    response_model=ObservationListEnvelope,
-    dependencies=[Depends(require_policy("observations.read", "observations"))],
-)
-def list_observations(
-    node_id: str | None = None,
-    observation_id: str | None = None,
-    page: int = Query(default=1, ge=1),
-    page_size: int | None = Query(default=None, ge=1, le=MAX_PAGE_SIZE),
-    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_SIZE),
-    order: ListOrder = Query(default="newest"),
-    snapshot_id: int | None = Query(default=None, ge=1),
-    received_from: AwareDatetime | None = None,
-    received_before: AwareDatetime | None = None,
-    db: Session = Depends(get_db),
-) -> ObservationListEnvelope:
-    try:
-        result = service.list_observations_page(
-            db, node_id, observation_id=observation_id, page=page,
-            page_size=_list_query_page_size(page_size, limit), order=order,
-            snapshot_id=snapshot_id, received_from=received_from, received_before=received_before,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return ObservationListEnvelope(pagination=_pagination_meta(result), reports=result.items)
 
 
 def _device_api_token(authorization: str | None, operation: str) -> str:

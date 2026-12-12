@@ -1,6 +1,3 @@
-import json
-
-from app import mqtt_listener, service
 from app.config import settings
 from app.db import SessionLocal
 from app.main import create_app
@@ -17,7 +14,6 @@ from app.models import (
 )
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from test_service import valid_observation_payload
 
 
 def test_only_deactivated_device_can_be_deleted_without_erasing_observations(monkeypatch):
@@ -66,10 +62,6 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations(mon
     installed = client.put(detail_path + "/installation", json={"latitude": 59.3, "longitude": 18.0}, headers=admin)
     assert installed.status_code == 200, installed.text
 
-    payload = json.dumps(valid_observation_payload(node_id)).encode()
-    mqtt_listener._ingest_observation(node_id, payload)
-    with SessionLocal() as db:
-        assert service.count_observations(db, node_id) == 1
     details = client.get(detail_path, headers=admin).json()
     assert details["observation_statistics"]["server_measured_source"] == "observations"
     assert "server_measured" not in details["observation_statistics"]
@@ -82,7 +74,6 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations(mon
     assert client.delete(path, headers=admin).status_code == 404
     assert client.get(desired_path, headers=device_auth).status_code == 401
 
-    mqtt_listener._ingest_observation(node_id, payload)
     with SessionLocal() as db:
         for model in (
             BootstrapToken, DesiredState, DeviceObservationBucket, DeviceObservationStats,
@@ -94,8 +85,6 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations(mon
     replacement = client.post("/api/v1/nodes", headers=admin, json=registration)
     assert replacement.status_code == 200, replacement.text
     assert replacement.json()["node_id"] != node_id
-    with SessionLocal() as db:
-        assert service.count_observations(db, node_id) == 1
     assert client.get(f"/api/v1/users/{owner_id}", headers=admin).status_code == 200
     unrelated_id = unrelated.json()["node_id"]
     assert client.get(f"/api/v1/devices/{unrelated_id}", headers=admin).status_code == 200

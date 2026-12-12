@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 from sensor_platform.device_monitor.api import DeviceMonitoringAPI
-from sensor_platform.observation import ReportStore
 from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,10 +18,7 @@ from app import (
 from app.config import settings
 from app.db import lock_device_writes
 from app.device_route import resolve_external_device_route
-from app.models import Observation
 from app.pagination import (
-    DEFAULT_PAGE_SIZE,
-    MAX_PAGE_SIZE,
     SQLITE_ROWID,
     ListOrder,
     PageResult,
@@ -92,7 +88,6 @@ from app.schemas import (
     NodeLifecycleBody,
     NodeView,
     ObservationBody,
-    ObservationView,
     OutputCommandBody,
     OutputCommandView,
     ProvisionRequest,
@@ -864,96 +859,6 @@ def observation_payload_json(body: ObservationBody) -> str:
     if "acoustic_start_utc" not in body.context.model_fields_set:
         exclude = {"context": {"acoustic_start_utc"}}
     return body.model_dump_json(by_alias=True, exclude=exclude)
-
-
-ObservationListOrder = ListOrder
-DEFAULT_OBSERVATION_PAGE_SIZE = DEFAULT_PAGE_SIZE
-MAX_OBSERVATION_PAGE_SIZE = MAX_PAGE_SIZE
-observation_store = ReportStore(Observation)
-
-
-def ingest_observation(
-    db: Session, topic_node_id: str, body: ObservationBody, *, received_at: datetime | None = None,
-) -> bool:
-    """Payload contract helper. Hub MQTT and the public API no longer call this."""
-    node_id = topic_node_id.upper()
-    if body.identity.node_id.upper() != node_id:
-        raise ValueError("observation node_id does not match topic")
-    node = db.get(Node, node_id)
-    if node is None or node.node_type != "ear":
-        raise ValueError("observation topic does not belong to a registered Ear")
-    if node.lifecycle_state != "active":
-        raise ValueError("node is deactivated")
-    body.identity.node_id = node_id
-    inserted = observation_store.append(
-        db, node_id=node_id, observation_id=str(body.identity.observation_id),
-        sequence_number=body.identity.sequence_number, event_time_utc=body.context.event_time_utc,
-        received_time_utc=received_at or datetime.now(UTC),
-        payload_json=observation_payload_json(body),
-    )
-    if inserted or received_at is not None:
-        db.commit()
-    return inserted
-
-
-def list_observations_page(
-    db: Session, node_id: str | None = None, *, observation_id: str | None = None,
-    page: int = 1, page_size: int = DEFAULT_OBSERVATION_PAGE_SIZE,
-    order: ObservationListOrder = "newest", snapshot_id: int | None = None,
-    received_from: datetime | None = None, received_before: datetime | None = None,
-):
-    result = observation_store.page(
-        db, node_id=node_id.upper() if node_id is not None else None,
-        observation_id=observation_id, page=page, page_size=page_size, order=order,
-        snapshot_id=snapshot_id, received_from=received_from, received_before=received_before,
-    )
-    items = [
-        ObservationView(
-            **json.loads(row.payload_json),
-            received_time_utc=(
-                row.received_time_utc if row.received_time_utc.tzinfo is not None
-                else row.received_time_utc.replace(tzinfo=UTC)
-            ),
-        )
-        for row in result.items
-    ]
-    return PageResult(
-        items=items, total=result.total, page=result.page, page_size=result.page_size,
-        total_pages=result.total_pages, order=result.order, snapshot_id=result.snapshot_id,
-    )
-
-
-def list_observations(
-    db: Session, node_id: str | None, limit: int, *,
-    observation_id: str | None = None, order: ObservationListOrder = "newest",
-):
-    page_size = min(max(limit, 1), MAX_OBSERVATION_PAGE_SIZE)
-    return list_observations_page(
-        db, node_id, observation_id=observation_id, page=1, page_size=page_size, order=order,
-    ).items
-
-
-def count_observations(db: Session, node_id: str | None = None, *, observation_id: str | None = None) -> int:
-    return observation_store.count(
-        db, node_id=node_id.upper() if node_id is not None else None, observation_id=observation_id,
-    )
-
-
-def latest_observation_received_at(
-    db: Session, node_id: str | None = None, *, observation_id: str | None = None,
-):
-    return observation_store.latest(
-        db, node_id=node_id.upper() if node_id is not None else None, observation_id=observation_id,
-    )
-
-
-def count_unique_observations(
-    db: Session, node_id: str | None = None, *, observation_id: str | None = None,
-) -> int:
-    return observation_store.count_unique(
-        db, node_id=node_id.upper() if node_id is not None else None,
-        observation_id=observation_id, per_device=False,
-    )
 
 
 def apply_reported(

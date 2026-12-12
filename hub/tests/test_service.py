@@ -32,18 +32,13 @@ from app.models import (
 from app.mqtt_security import MqttSecurityError
 from app.policy import PolicyUnavailable
 from app.schemas import InstallationMetadataBody, ObservationBody
-from app.service import count_observations, ingest_observation, list_observations
 from app.topics import parse_observation_topic
 from pydantic import ValidationError
 
 
 def setup_module() -> None:
-    from app.models import RetiredObservationBase
-
     Base.metadata.drop_all(bind=engine)
-    RetiredObservationBase.metadata.drop_all(bind=engine)
     init_db()
-    RetiredObservationBase.metadata.create_all(bind=engine)
 
 
 def _empty_l0_measurements() -> dict:
@@ -429,25 +424,12 @@ def test_deactivated_node_blocks_provisioning_and_observations_until_reactivated
         headers=headers,
     )
     assert deactivated_again.status_code == 200
-    body = ObservationBody.model_validate(valid_observation_payload(node_id))
-    db = SessionLocal()
-    try:
-        with pytest.raises(ValueError, match="node is deactivated"):
-            ingest_observation(db, node_id, body)
-    finally:
-        db.close()
-
     reactivated_again = client.put(
         f"/api/v1/devices/{node_id}/lifecycle",
         json={"lifecycle_state": "active"},
         headers=headers,
     )
     assert reactivated_again.status_code == 200
-    db = SessionLocal()
-    try:
-        assert ingest_observation(db, node_id, body) is True
-    finally:
-        db.close()
 
 
 def test_node_deactivation_reports_broker_acl_failure_without_changing_state(
@@ -783,67 +765,18 @@ def test_observations_are_validated_deduplicated_and_listed() -> None:
     payload = valid_observation_payload("EAR-007")
     payload["identity"]["observation_id"] = str(observation_id)
     body = ObservationBody.model_validate(payload)
-    db = SessionLocal()
-    try:
-        db.add(
-            Node(
-                node_id="EAR-007",
-                node_type="ear",
-                hardware_revision="EAR-SIM-V1",
-                provisioning_state="active",
-                availability="OPERATIONAL",
-            )
-        )
-        db.commit()
-        assert ingest_observation(db, "EAR-007", body) is True
-        assert ingest_observation(db, "EAR-007", body) is False
-        observations = list_observations(db, "ear-007", limit=10)
-        assert len(observations) == 1
-        assert str(observations[0].identity.observation_id) == str(observation_id)
-        assert observations[0].identity.node_id == "EAR-007"
-        assert observations[0].acoustic.classification is not None
-        assert observations[0].acoustic.classification.source_family == "vehicle"
-        assert observations[0].acoustic.classification.confidence == 0.72
-        assert observations[0].acoustic.classification.hints == {
-            "simulated_source_id": "SIM-VEHICLE-001"
-        }
-        assert observations[0].spatial.bearing is not None
-        assert observations[0].spatial.bearing.deg == 180
-        assert observations[0].spatial.bearing.reference == "node"
-        assert observations[0].spatial.bearing.confidence == 0.61
-
-        with pytest.raises(ValueError, match="does not match topic"):
-            ingest_observation(db, "EAR-008", body)
-        with pytest.raises(ValueError, match="registered Ear"):
-            ingest_observation(
-                db,
-                "OUT-003",
-                body.model_copy(
-                    update={
-                        "identity": body.identity.model_copy(update={"node_id": "OUT-003"})
-                    }
-                ),
-            )
-
-    finally:
-        db.close()
-
-    client = TestClient(create_app())
-    response = client.get(
-        "/api/v1/observations?node_id=EAR-007&limit=10",
-        headers={"Authorization": "Bearer test-admin"},
-    )
-    assert response.status_code == 200
-    envelope = response.json()
-    assert set(envelope.keys()) == {"pagination", "reports"}
-    assert len(envelope["reports"]) == 1
-    assert envelope["pagination"]["total_count"] == 1
-    assert all(
-        item["identity"]["node_id"] == "EAR-007" for item in envelope["reports"]
-    )
-
-    unauthorized = client.get("/api/v1/observations")
-    assert unauthorized.status_code == 401
+    assert str(body.identity.observation_id) == str(observation_id)
+    assert body.identity.node_id == "EAR-007"
+    assert body.acoustic.classification is not None
+    assert body.acoustic.classification.source_family == "vehicle"
+    assert body.acoustic.classification.confidence == 0.72
+    assert body.acoustic.classification.hints == {
+        "simulated_source_id": "SIM-VEHICLE-001"
+    }
+    assert body.spatial.bearing is not None
+    assert body.spatial.bearing.deg == 180
+    assert body.spatial.bearing.reference == "node"
+    assert body.spatial.bearing.confidence == 0.61
 
 
 def test_observation_requires_timezone_and_valid_bearing() -> None:
@@ -860,49 +793,6 @@ def test_observation_requires_timezone_and_valid_bearing() -> None:
     payload["spatial"]["bearing"]["deg"] = 359.9
     body = ObservationBody.model_validate(payload)
     assert body.context.event_time_utc.isoformat() == "2026-10-04T18:00:00+00:00"
-
-
-def test_observation_count_endpoint_returns_table_total() -> None:
-    node_id = "EAR-COUNT-1"
-    db = SessionLocal()
-    try:
-        db.add(
-            Node(
-                node_id=node_id,
-                node_type="ear",
-                hardware_revision="EAR-SIM-V1",
-                provisioning_state="active",
-                availability="OPERATIONAL",
-            )
-        )
-        db.commit()
-        before = service.count_observations(db)
-        before_unique = service.count_unique_observations(db)
-        body = ObservationBody.model_validate(valid_observation_payload(node_id))
-        assert ingest_observation(db, node_id, body) is True
-        assert service.count_observations(db) == before + 1
-        assert service.count_observations(db, node_id) == 1
-        assert service.count_unique_observations(db) == before_unique + 1
-        assert service.count_unique_observations(db, node_id) == 1
-    finally:
-        db.close()
-
-    client = TestClient(create_app())
-    headers = {"Authorization": "Bearer test-admin"}
-    response = client.get("/api/v1/observations/count", headers=headers)
-    assert response.status_code == 200
-    body = response.json()
-    assert body["total"] >= 1
-    assert body["unique_observations"] >= 1
-    assert body["unique_observations"] <= body["total"]
-    filtered = client.get(
-        f"/api/v1/observations/count?node_id={node_id}", headers=headers
-    )
-    assert filtered.status_code == 200
-    assert filtered.json()["total"] == 1
-    assert filtered.json()["unique_observations"] == 1
-    unauthorized = client.get("/api/v1/observations/count")
-    assert unauthorized.status_code == 401
 
 
 def test_observation_accepts_null_classification_and_bearing() -> None:
@@ -970,23 +860,13 @@ def test_observation_rejects_missing_or_unsupported_protocol_envelope(
     [("protocol_version", 2), ("message_type", "heartbeat")],
 )
 def test_mqtt_listener_rejects_unsupported_observation_protocol(
-    monkeypatch,
     field: str,
     value: object,
 ) -> None:
     payload = valid_observation_payload()
     payload[field] = value
-    from app.observation_stats import device_view
-
-    node_id = f"EAR-BAD-PROTOCOL-{field.upper()}"
-    with SessionLocal() as db:
-        db.add(Node(node_id=node_id, node_type="ear"))
-        db.commit()
-    monkeypatch.setattr(mqtt_listener, "SessionLocal", SessionLocal)
-    mqtt_listener._ingest_observation(node_id, json.dumps(payload).encode())
-    with SessionLocal() as db:
-        assert "hub_measured" not in device_view(db, node_id)
-        assert count_observations(db, node_id) == 0
+    with pytest.raises(ValidationError):
+        ObservationBody.model_validate(payload)
 
 
 def test_simulator_observation_round_trips_through_hub_protocol() -> None:
@@ -1028,22 +908,13 @@ def test_simulator_observation_round_trips_through_hub_protocol() -> None:
 
     payload = valid_observation_payload(node_id)
     body = ObservationBody.model_validate(payload)
-    db = SessionLocal()
-    try:
-        assert ingest_observation(db, node_id, body) is True
-        assert ingest_observation(db, node_id, body) is False
-        listed = list_observations(db, node_id, limit=10)
-    finally:
-        db.close()
-
-    assert len(listed) == 1
-    assert listed[0].protocol_version == 1
-    assert listed[0].message_type == "observation"
-    assert listed[0].identity.node_id == "SIM-EAR-001"
-    assert listed[0].acoustic.classification is not None
-    assert listed[0].acoustic.classification.confidence == 0.72
-    assert listed[0].spatial.bearing is not None
-    assert listed[0].spatial.bearing.deg == 180
+    assert body.protocol_version == 1
+    assert body.message_type == "observation"
+    assert body.identity.node_id == "SIM-EAR-001"
+    assert body.acoustic.classification is not None
+    assert body.acoustic.classification.confidence == 0.72
+    assert body.spatial.bearing is not None
+    assert body.spatial.bearing.deg == 180
 
 
 def test_observation_topic_parser_requires_exact_ear_topic_shape() -> None:
@@ -1053,13 +924,7 @@ def test_observation_topic_parser_requires_exact_ear_topic_shape() -> None:
     assert parse_observation_topic("esp-ear/local/ear-007/observation/extra") is None
 
 
-def test_mqtt_listener_routes_and_rejects_retained_observations(monkeypatch) -> None:
-    received = []
-    monkeypatch.setattr(
-        mqtt_listener,
-        "_ingest_observation",
-        lambda node_id, payload: received.append((node_id, payload)),
-    )
+def test_mqtt_listener_routes_and_rejects_retained_observations() -> None:
     payload = b'{"observation_id":"00000000-0000-0000-0000-000000000001"}'
 
     mqtt_listener._on_message(
@@ -1080,8 +945,6 @@ def test_mqtt_listener_routes_and_rejects_retained_observations(monkeypatch) -> 
             retain=True,
         ),
     )
-
-    assert received == []
 
 
 def test_output_node_commands(monkeypatch) -> None:

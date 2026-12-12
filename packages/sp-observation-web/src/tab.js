@@ -7,8 +7,14 @@
     earlierIntervalLabel = "Earlier event interval",
     summarizeObservationLifecycles, observationLifecycleDurationCell, formatObservationDurationMs,
   }) {
-      root.innerHTML = `          <div class="toolbar">
-            <div><div class="refresh-heading"><h2>Observations</h2><time id="observation-updated" hidden></time></div><p id="observation-refresh-status" class="notice" aria-live="polite"></p></div>
+      root.innerHTML = `          <div class="refresh-heading"><h2>Observations</h2><time id="observation-updated" hidden></time></div>
+          <div class="observation-subtabs" role="tablist" aria-label="Observations">
+            <button id="observation-subtab-reports" class="secondary" type="button" role="tab" aria-selected="true" aria-controls="observation-panel">Observations</button>
+            <button id="observation-subtab-statistics" class="secondary" type="button" role="tab" aria-selected="false" aria-controls="observation-statistics-panel" tabindex="-1">Statistics</button>
+          </div>
+          <div id="observation-panel" role="tabpanel" aria-labelledby="observation-subtab-reports">
+          <div class="toolbar">
+            <div><p id="observation-refresh-status" class="notice" aria-live="polite"></p></div>
             <div class="toolbar-actions">
               <label for="observation-auto-refresh">
                 <input id="observation-auto-refresh" type="checkbox" checked>
@@ -23,21 +29,6 @@
             <article class="overview-card"><span>Loaded reports</span><strong id="hub-observation-count">—</strong></article>
             <article class="overview-card"><span>Latest</span><strong id="latest-observation-card">—</strong></article>
           </div>
-          <details id="observation-retained-stats" aria-label="Retained observation statistics">
-            <summary>Observation Statistics</summary>
-            <div class="obs-stats-body">
-              <p class="notice">Complete retained Observation history under a frozen snapshot. Loads only when you expand this panel (can be slow on large history).</p>
-              <div class="obs-stats-actions">
-                <button id="refresh-observation-stats" class="secondary" type="button">Refresh statistics</button>
-              </div>
-              <p id="observation-stats-status" class="notice" aria-live="polite">Expand to load complete retained-history statistics.</p>
-              <div id="observation-stats-table-wrap" class="table-wrap"></div>
-              <p id="observation-stats-legend" class="notice" hidden>
-                Unique = distinct (node_id, observation_id); Completed = retained END or COMPLETE; Open = no retained END/COMPLETE (may be uncertain after prune); durations from END/COMPLETE episode_duration_ms.
-              </p>
-              <ul id="observation-stats-notes" aria-live="polite"></ul>
-            </div>
-          </details>
           <section>
             <h3>Observation timeline</h3>
             <p class="notice">Initially shows the newest 200 reports. Load older reports as needed, or search retained history by reception time (UTC). Node, Observation ID and emission filters apply to loaded reports. Click a timeline slot to highlight its reports and pause Auto-refresh.</p>
@@ -99,6 +90,21 @@
               <pre id="latest-observation-json">Loading latest observation report…</pre>
             </details>
           </section>
+          </div>
+          <div id="observation-statistics-panel" role="tabpanel" aria-labelledby="observation-subtab-statistics" hidden>
+            <div class="obs-stats-body">
+              <p class="notice">Complete retained Observation history under a frozen snapshot. Loads only when you open Statistics (can be slow on large history).</p>
+              <div class="obs-stats-actions">
+                <button id="refresh-observation-stats" class="secondary" type="button">Refresh statistics</button>
+              </div>
+              <p id="observation-stats-status" class="notice" aria-live="polite">Open Statistics to load complete retained-history statistics.</p>
+              <div id="observation-stats-table-wrap" class="table-wrap"></div>
+              <p id="observation-stats-legend" class="notice" hidden>
+                Unique = distinct (node_id, observation_id); Completed = retained END or COMPLETE; Open = no retained END/COMPLETE (may be uncertain after prune); durations from END/COMPLETE episode_duration_ms.
+              </p>
+              <ul id="observation-stats-notes" aria-live="polite"></ul>
+            </div>
+          </div>
         `;
       const document = root.ownerDocument;
       function el(tag, text, className) {
@@ -783,7 +789,7 @@
 
         if (observationStatsState.status === 'idle') {
           status.className = 'notice';
-          status.textContent = 'Expand to load complete retained-history statistics.';
+          status.textContent = 'Open Statistics to load complete retained-history statistics.';
           return;
         }
         if (observationStatsState.status === 'loading') {
@@ -1018,14 +1024,41 @@
       document.getElementById('refresh-observation-stats').addEventListener('click', () => {
         refreshObservationStatistics({ force: true });
       });
-      document.getElementById('observation-retained-stats').addEventListener('toggle', (event) => {
-        if (!event.currentTarget.open) return;
+      const observationSubtabs = [
+        document.getElementById('observation-subtab-reports'),
+        document.getElementById('observation-subtab-statistics'),
+      ];
+      function selectObservationSubtab(button) {
+        const statistics = button.id === 'observation-subtab-statistics';
+        for (const tab of observationSubtabs) {
+          const selected = tab === button;
+          tab.setAttribute('aria-selected', String(selected));
+          tab.tabIndex = selected ? 0 : -1;
+        }
+        document.getElementById('observation-panel').hidden = statistics;
+        document.getElementById('observation-statistics-panel').hidden = !statistics;
+        if (!statistics) return;
         if (observationStatsState.status === 'idle' || observationStatsState.status === 'error') {
           refreshObservationStatistics({ force: true });
         } else {
           renderObservationStatistics();
         }
-      });
+      }
+      for (const tab of observationSubtabs) {
+        tab.addEventListener('click', () => selectObservationSubtab(tab));
+        tab.addEventListener('keydown', (event) => {
+          const index = observationSubtabs.indexOf(tab);
+          let next = index;
+          if (event.key === 'ArrowRight') next = (index + 1) % observationSubtabs.length;
+          else if (event.key === 'ArrowLeft') next = (index - 1 + observationSubtabs.length) % observationSubtabs.length;
+          else if (event.key === 'Home') next = 0;
+          else if (event.key === 'End') next = observationSubtabs.length - 1;
+          else return;
+          event.preventDefault();
+          observationSubtabs[next].focus();
+          selectObservationSubtab(observationSubtabs[next]);
+        });
+      }
       document.getElementById('observation-filter-node').addEventListener('change', () => {
         readObservationFiltersFromDom();
         updateObservationFilterOptions(observationViewState.items);

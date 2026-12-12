@@ -154,7 +154,9 @@ on disk until O6.
 Observations serves `GET /api/v1/weather`. The grid is equirectangular on a
 sphere of radius 6371 km, about 111.195 km per degree of latitude. The default
 cell is 10 km and the minimum is 5 km. East-west width is that length at the
-cell centre. The cell id is `{size_metres}:{lat_index}:{lon_index}`, so a
+cell centre, so longitude spacing widens toward the poles. Near 60°N a 10 km
+cell covers about twice as many degrees of longitude as the same cell at the
+equator. The cell id is `{size_metres}:{lat_index}:{lon_index}`, so a
 configuration change cannot reuse records written for another size. Against
 WGS84 the projection is about 0.5 percent, roughly 50 m on a 10 km cell. That
 is the projection approximation, not supplier accuracy. Stored coordinates are

@@ -10,8 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import SessionLocal
-from app.schemas import ObservationBody
-from app.service import apply_reported, ingest_observation
+from app.service import apply_reported
 from app.topics import parse_node_id_from_topic, topic_root
 
 log = logging.getLogger("hub-bootstrap.mqtt")
@@ -163,21 +162,6 @@ def _on_message(client: mqtt.Client, userdata, msg: mqtt.MQTTMessage) -> None:
         )
     except Exception:
         log.exception("failed to apply reported state for %s", node_id)
-    finally:
-        db.close()
-
-
-def _ingest_observation(node_id: str, message: bytes) -> None:
-    """Payload helper for tests. The listener does not subscribe to Observation topics."""
-    db: Session = SessionLocal()
-    try:
-        body = ObservationBody.model_validate_json(message)
-        inserted = ingest_observation(db, node_id, body, received_at=datetime.now(UTC))
-        if not inserted:
-            log.info("duplicate observation %s from %s ignored", body.identity.observation_id, node_id)
-    except ValueError as exc:
-        db.rollback()
-        log.warning("%s", exc)
     finally:
         db.close()
 
