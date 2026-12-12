@@ -2,7 +2,6 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from sensor_platform.device_monitor import bind_monitor_models
-from sensor_platform.observation import ReportColumns
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
@@ -334,17 +333,7 @@ class InstallationMetadata(Base):
     )
 
 
-class ObservationCounterColumns:
-    received: Mapped[int] = mapped_column(Integer, default=0)
-    accepted: Mapped[int] = mapped_column(Integer, default=0)
-    rejected: Mapped[int] = mapped_column(Integer, default=0)
-    duplicates: Mapped[int] = mapped_column(Integer, default=0)
-    created: Mapped[int] = mapped_column(Integer, default=0)
-    published: Mapped[int] = mapped_column(Integer, default=0)
-    publish_failures: Mapped[int] = mapped_column(Integer, default=0)
-
-
-class DeviceObservationStats(ObservationCounterColumns, Base):
+class DeviceObservationStats(Base):
     __tablename__ = "device_observation_stats"
 
     node_id: Mapped[str] = mapped_column(
@@ -352,12 +341,14 @@ class DeviceObservationStats(ObservationCounterColumns, Base):
     )
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    hub_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     device_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     device_baseline: Mapped[str | None] = mapped_column(Text)
+    created: Mapped[int] = mapped_column(Integer, default=0)
+    published: Mapped[int] = mapped_column(Integer, default=0)
+    publish_failures: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class DeviceObservationBucket(ObservationCounterColumns, Base):
+class DeviceObservationBucket(Base):
     __tablename__ = "device_observation_buckets"
 
     node_id: Mapped[str] = mapped_column(
@@ -366,8 +357,10 @@ class DeviceObservationBucket(ObservationCounterColumns, Base):
     resolution_s: Mapped[int] = mapped_column(Integer, primary_key=True)
     slot: Mapped[int] = mapped_column(Integer, primary_key=True)
     bucket: Mapped[int] = mapped_column(Integer)
-    has_hub: Mapped[bool] = mapped_column(default=False)
     has_device: Mapped[bool] = mapped_column(default=False)
+    created: Mapped[int] = mapped_column(Integer, default=0)
+    published: Mapped[int] = mapped_column(Integer, default=0)
+    publish_failures: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class BootstrapToken(Base):
@@ -450,46 +443,6 @@ class ReportedState(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
-
-
-class Observation(ReportColumns, Base):
-    """Existing Hub report table pending the ownership cutover."""
-
-
-class RegionalEnvironmentalContext(Base):
-    """Hub-owned regional weather snapshot (not part of acoustic Observation rows)."""
-
-    __tablename__ = "regional_environmental_contexts"
-    __table_args__ = (
-        Index(
-            "ix_regional_env_region_valid",
-            "region_id",
-            "valid_from",
-            "valid_until",
-        ),
-        CheckConstraint("availability IN ('ok', 'unavailable', 'stale')"),
-        CheckConstraint("source_mode IN ('live', 'historical')"),
-    )
-
-    context_id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid4())
-    )
-    region_id: Mapped[str] = mapped_column(String(64), index=True)
-    provider: Mapped[str] = mapped_column(String(64))
-    latitude: Mapped[float] = mapped_column(Float)
-    longitude: Mapped[float] = mapped_column(Float)
-    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    valid_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    temperature_c: Mapped[float | None] = mapped_column(Float, nullable=True)
-    relative_humidity_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
-    wind_speed_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
-    wind_direction_deg: Mapped[float | None] = mapped_column(Float, nullable=True)
-    wind_gusts_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
-    pressure_hpa: Mapped[float | None] = mapped_column(Float, nullable=True)
-    precipitation_mm: Mapped[float | None] = mapped_column(Float, nullable=True)
-    availability: Mapped[str] = mapped_column(String(16), default="ok")
-    source_mode: Mapped[str] = mapped_column(String(16))
 
 
 (

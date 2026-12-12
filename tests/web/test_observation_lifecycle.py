@@ -406,9 +406,10 @@ def test_observation_view_wires_statistics_separately_from_recent_200() -> None:
 
     assert "observation-lifecycle.js" in html
     assert "createSPObservationTab" in html
-    assert 'id="observation-retained-stats"' in tab
+    assert 'id="observation-statistics-panel"' in tab
+    assert 'id="observation-subtab-statistics"' in tab
     assert 'id="refresh-observation-stats"' in tab
-    assert "Loads only when you expand this panel" in tab
+    assert "Loads only when you open Statistics" in tab
     assert "Initially shows the newest 200 reports" in tab
     assert "page_size=200&order=newest" in tab
     assert "requireSnapshot: true" in html

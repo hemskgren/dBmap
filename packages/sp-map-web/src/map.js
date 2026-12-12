@@ -608,15 +608,40 @@ export function createMapView(options) {
     }
   }
 
-  function rememberItem(entry, id, layer, label) {
-    const content = document.createElement("span");
-    content.textContent = label;
-    content.style.whiteSpace = "pre-line";
+  function rememberItem(entry, id, layer, label, link) {
+    const content = document.createElement("div");
+    const text = document.createElement("span");
+    text.textContent = label;
+    text.style.whiteSpace = "pre-line";
+    content.append(text);
+    if (typeof link === "string" && link.startsWith("/") && !link.startsWith("//")) {
+      const anchor = document.createElement("a");
+      anchor.href = link;
+      anchor.textContent = "Event details";
+      anchor.addEventListener("click", (event) => {
+        const opener = globalThis.opener;
+        if (opener && !opener.closed) {
+          event.preventDefault();
+          opener.location.href = anchor.href;
+          opener.focus();
+        }
+      });
+      content.append(document.createElement("br"), anchor);
+    }
     const popup = layer.getPopup && layer.getPopup();
     if (popup && popup.setContent) updatePopup(popup, content);
     else if (layer.bindPopup) layer.bindPopup(content);
     entry.items.set(id, layer);
     return layer;
+  }
+
+  function pathStyle(object) {
+    const style = {color: object.color ? markerColor(object.color) : "#334155"};
+    if (typeof object.weight === "number") style.weight = object.weight;
+    if (typeof object.opacity === "number") style.opacity = object.opacity;
+    if (typeof object.fillOpacity === "number") style.fillOpacity = object.fillOpacity;
+    if (typeof object.dashArray === "string" && object.dashArray) style.dashArray = object.dashArray;
+    return style;
   }
 
   function drawObject(entry, object) {
@@ -632,8 +657,8 @@ export function createMapView(options) {
       entry.items.delete(id);
       existing = null;
     }
-    const style = {color: markerColor(object.color)};
-    if (!object.color) style.color = "#334155";
+    const style = pathStyle(object);
+    const link = object.link;
     if (object.kind === "polyline" && Array.isArray(object.positions)) {
       const positions = object.positions.filter((pair) => (
         Array.isArray(pair) && validPosition(pair[0], pair[1])
@@ -641,12 +666,13 @@ export function createMapView(options) {
       if (positions.length < 2) return;
       if (existing && existing.setLatLngs) {
         existing.setLatLngs(positions);
-        rememberItem(entry, id, existing, label);
+        if (existing.setStyle) existing.setStyle(style);
+        rememberItem(entry, id, existing, label, link);
         return;
       }
       const line = Leaflet.polyline(positions, style).addTo(entry.group);
       line.spMapKind = object.kind;
-      rememberItem(entry, id, line, label);
+      rememberItem(entry, id, line, label, link);
       return;
     }
     if (!validPosition(object.latitude, object.longitude)) return;
@@ -657,7 +683,8 @@ export function createMapView(options) {
       if (existing && existing.setLatLng) {
         existing.setLatLng([object.latitude, object.longitude]);
         if (existing.setRadius) existing.setRadius(object.radius);
-        rememberItem(entry, id, existing, label);
+        if (existing.setStyle) existing.setStyle(style);
+        rememberItem(entry, id, existing, label, link);
         return;
       }
       const circle = Leaflet.circle([object.latitude, object.longitude], {
@@ -665,7 +692,7 @@ export function createMapView(options) {
         ...style,
       }).addTo(entry.group);
       circle.spMapKind = object.kind;
-      rememberItem(entry, id, circle, label);
+      rememberItem(entry, id, circle, label, link);
       return;
     }
     if (object.kind !== "marker") return;
@@ -675,14 +702,14 @@ export function createMapView(options) {
         className: "",
         html: `<div class="sp-map-object" style="background:${style.color}"></div>`,
       }));
-      rememberItem(entry, id, existing, label);
+      rememberItem(entry, id, existing, label, link);
       return;
     }
     const marker = Leaflet.marker([object.latitude, object.longitude], {
       icon: Leaflet.divIcon({ className: "", html: `<div class="sp-map-object" style="background:${style.color}"></div>` }),
     }).addTo(entry.group);
     marker.spMapKind = object.kind;
-    rememberItem(entry, id, marker, label);
+    rememberItem(entry, id, marker, label, link);
   }
 
   async function reloadLayer(entry) {

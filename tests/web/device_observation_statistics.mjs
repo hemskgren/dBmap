@@ -108,7 +108,7 @@ assert.doesNotMatch(unavailableRoot.text(), /received 99/);
 
 let hubAdmissionRequests = 0;
 const hubOwnedRoot = new Element("section");
-const hubOwned = globalThis.mountDBMapDeviceObservationStatistics({
+assert.throws(() => globalThis.mountDBMapDeviceObservationStatistics({
   root: hubOwnedRoot,
   deviceId: "EAR-003",
   statistics: {
@@ -131,10 +131,7 @@ const hubOwned = globalThis.mountDBMapDeviceObservationStatistics({
   },
   request: async () => {
     hubAdmissionRequests += 1;
-    throw new Error("Hub-owned counters must not request Observations.");
+    throw new Error("A non-Observations source must not request admission.");
   },
-});
-await hubOwned.admissionStatistics.initialLoad;
+}), /admission statistics source was invalid/);
 assert.equal(hubAdmissionRequests, 0);
-assert.match(hubOwnedRoot.text(), /Measured by the Hub report subscriber/);
-assert.match(hubOwnedRoot.text(), /Received 5/);

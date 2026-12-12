@@ -49,33 +49,16 @@
     });
 
     const admission = document.createElement("section");
-    const source = statistics.server_measured_source;
+    if (statistics.server_measured_source !== "observations") {
+      throw new Error("The admission statistics source was invalid.");
+    }
     const admissionOptions = {
       root: admission,
       nodeId: deviceId,
-      request: source === "observations" ? request : undefined,
+      request,
       labels: ADMISSION_LABELS,
-      description: source === "hub"
-        ? "Measured by the Hub report subscriber while Hub owns report intake."
-        : "Measured independently by the Observations MQTT subscriber.",
+      description: "Measured independently by the Observations MQTT subscriber.",
     };
-    if (source === "hub") {
-      admissionOptions.statistics = {
-        started_at: statistics.server_measured_started_at,
-        updated_at: statistics.server_measured_updated_at,
-        server_measured: statistics.server_measured,
-        aggregations: (statistics.aggregations || []).map((window) => ({
-          resolution_seconds: window.resolution_seconds,
-          retention_seconds: window.retention_seconds,
-          buckets: (window.buckets || []).map((bucket) => ({
-            start: bucket.start,
-            server_measured: bucket.server_measured,
-          })),
-        })),
-      };
-    } else if (source !== "observations") {
-      throw new Error("The admission statistics source was invalid.");
-    }
     const admissionStatistics = global.createSPObservationAdmissionStatistics({
       ...admissionOptions,
     });

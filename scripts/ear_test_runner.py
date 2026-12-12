@@ -9,7 +9,7 @@ import sys
 import time
 from collections.abc import Callable
 
-from lib.ear_test.collect import poll_http_once, reconcile_sqlite
+from lib.ear_test.collect import mark_http_complete, poll_http_once
 from lib.ear_test.job import JobController
 from lib.ear_test.models import JobMetadata, PauseRecord, PeriodRecord
 from lib.ear_test.outputs import write_job_outputs
@@ -39,7 +39,7 @@ DEFAULT_FINAL_COLLECTION_PAUSE_SECONDS = 8.0
 def finalize_job(controller: JobController, *, ca_file: str | None = None) -> None:
     """Reconcile (best-effort), reassociate, write shared outputs, clear ACTIVE."""
     reassociate_observations(controller)
-    reconcile_sqlite(controller)
+    mark_http_complete(controller)
     reassociate_observations(controller)
     persist_controller(controller)
     summary = write_job_outputs(controller)
@@ -382,7 +382,7 @@ def run_job_sequence(
         )
         controller.complete_current_period()
         persist_controller(controller)
-        reconcile_sqlite(controller)
+        mark_http_complete(controller)
         reassociate_observations(controller)
         persist_controller(controller)
         last_completed = period

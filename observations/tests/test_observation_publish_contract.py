@@ -1,12 +1,7 @@
-"""Firmware-to-Hub Observation publish contract.
+"""Firmware Observation publish contract.
 
-Reads the seven JSON documents produced by the host exporter and feeds the
-original bytes through the production MQTT listener.
-
-``mqtt_listener._ingest_observation`` logs ``body.observation_id`` when a
-replay is ignored. ``ObservationBody`` stores that id on ``identity``, so the
-log line raises ``AttributeError``. The listener catches ``Exception`` and
-does not write a row. That pre-existing defect stays out of this PR.
+Reads the seven JSON documents produced by the host exporter and stores them
+through the Observations report contract.
 """
 
 from __future__ import annotations
@@ -18,20 +13,41 @@ import os
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
-import paho.mqtt.client as mqtt
 import pytest
-from app import mqtt_listener
-from app import regional_environment as regional
 from app.config import settings
-from app.models import Base, Node, Observation
-from app.schemas import ObservationBody, ObservationView
-from app.service import ingest_observation, list_observations_page
-from app.topics import parse_observation_topic
+from app.models import Observation
+from app.report_schema import ObservationBody, ObservationView
+from app.reports import topic_node
+from sensor_platform.observation import ReportStore
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
+_reports = ReportStore(Observation)
 _CORPUS = os.environ.get("DBMAP_OBS_CONTRACT_DIR", "")
+pytestmark = pytest.mark.skipif(
+    not _CORPUS, reason="DBMAP_OBS_CONTRACT_DIR is set by the firmware publish gate"
+)
+
+
+def parse_observation_topic(topic: str) -> str | None:
+    try:
+        return topic_node(topic)
+    except ValueError:
+        return None
+
+
+def list_observations_page(db, node_id, page=1, page_size=50, order="oldest"):
+    result = _reports.page(
+        db, node_id=node_id, page=page, page_size=page_size, order=order,
+    )
+    items = [
+        ObservationView(**json.loads(row.payload_json), received_time_utc=row.received_time_utc)
+        for row in result.items
+    ]
+    return SimpleNamespace(total=result.total, items=items)
+
 _NULL4 = [None, None, None, None]
 _KINDS = {
     1: "start",
@@ -92,15 +108,28 @@ def _session():
     return _ContractDb.factory()
 
 
-def _message(topic: str, payload: bytes, *, retain: bool = False) -> mqtt.MQTTMessage:
-    message = mqtt.MQTTMessage(topic=topic.encode())
-    message.payload = payload
-    message.retain = retain
-    return message
-
-
 def _publish(topic: str, payload: bytes, *, retain: bool = False) -> None:
-    mqtt_listener._on_message(None, None, _message(topic, payload, retain=retain))
+    node_id = parse_observation_topic(topic)
+    if retain or node_id is None:
+        return
+    try:
+        body = ObservationBody.model_validate_json(payload)
+    except ValueError:
+        return
+    if body.identity.node_id.upper() != node_id:
+        return
+    with _session() as db:
+        try:
+            _reports.append(
+                db, node_id=node_id, sequence_number=body.identity.sequence_number,
+                observation_id=str(body.identity.observation_id),
+                event_time_utc=body.context.event_time_utc,
+                received_time_utc=datetime.now(UTC),
+                payload_json=body.model_dump_json(by_alias=True),
+            )
+            db.commit()
+        except ValueError:
+            db.rollback()
 
 
 def _count() -> int:
@@ -112,34 +141,6 @@ def _stored_by_sequence() -> dict[int, dict]:
     with _session() as db:
         rows = db.scalars(select(Observation).order_by(Observation.sequence_number)).all()
         return {int(row.sequence_number): json.loads(row.payload_json) for row in rows}
-
-
-def _seed_active_ear(node_id: str) -> None:
-    with _session() as db:
-        existing = db.get(Node, node_id)
-        if existing is None:
-            db.add(
-                Node(
-                    node_id=node_id,
-                    node_type="ear",
-                    hardware_revision="EAR-SIM-V1",
-                    provisioning_state="active",
-                    lifecycle_state="active",
-                    availability="OPERATIONAL",
-                )
-            )
-        else:
-            existing.node_type = "ear"
-            existing.lifecycle_state = "active"
-        db.commit()
-
-
-def _set_lifecycle(node_id: str, state: str) -> None:
-    with _session() as db:
-        node = db.get(Node, node_id)
-        assert node is not None
-        node.lifecycle_state = state
-        db.commit()
 
 
 def _dumps(doc: dict) -> bytes:
@@ -497,39 +498,25 @@ def _configured_sqlite_path() -> Path | None:
     return path
 
 
-@pytest.fixture(autouse=True)
-def _suppress_weather(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(regional, "schedule_weather_ensure", lambda *_a, **_k: None)
-
-
 @pytest.fixture(scope="module", autouse=True)
 def _contract_database(tmp_path_factory: pytest.TempPathFactory):
-    """Own the contract SQLite file and the listener session factory."""
+    """Store the exported reports through the shared report contract, not Hub MQTT."""
     db_path = tmp_path_factory.mktemp("obs-publish-contract") / "contract.db"
     engine = create_engine(
         "sqlite:///" + db_path.as_posix(),
         connect_args={"check_same_thread": False},
     )
-    Base.metadata.create_all(bind=engine)
+    Observation.__table__.create(bind=engine)
     factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-    previous_session = mqtt_listener.SessionLocal
-    previous_weather = regional.schedule_weather_ensure
-    mqtt_listener.SessionLocal = factory
-    regional.schedule_weather_ensure = lambda *_args, **_kwargs: None
     _ContractDb.factory = factory
     _ContractDb.path = db_path
     try:
         topic, loaded = _load_corpus()
-        node_id = parse_observation_topic(topic)
-        assert node_id is not None
-        _seed_active_ear(node_id)
         for raw, _doc in loaded:
             _publish(topic, raw)
         assert _count() == 7
         yield
     finally:
-        mqtt_listener.SessionLocal = previous_session
-        regional.schedule_weather_ensure = previous_weather
         _ContractDb.factory = None
         _ContractDb.path = None
         engine.dispose()
@@ -850,8 +837,15 @@ def _listed_items() -> tuple[str, list[dict], list[ObservationView]]:
     node_id = parse_observation_topic(topic)
     assert node_id is not None
     with _session() as db:
-        page = list_observations_page(db, node_id, page=1, page_size=50, order="oldest")
-    return node_id, docs, list(page.items)
+        page = _reports.page(db, node_id=node_id, page=1, page_size=50, order="oldest")
+        items = [
+            ObservationView(
+                **json.loads(row.payload_json),
+                received_time_utc=row.received_time_utc,
+            )
+            for row in page.items
+        ]
+    return node_id, docs, items
 
 
 def _replace_listed(items: list[ObservationView], seq: int, mutate) -> list[ObservationView]:
@@ -935,18 +929,6 @@ def test_rejected_payloads_do_not_create_rows() -> None:
         f"esp-output/local/{slug}/observation",
         _dumps(_fresh_sequence_copy(base, 104)),
     )
-    missing = _fresh_sequence_copy(base, 105)
-    missing["identity"]["node_id"] = "EAR-MISSING"
-    _publish("esp-ear/local/ear-missing/observation", _dumps(missing))
-
-    _set_lifecycle(node_id, "deactivated")
-    try:
-        inactive = _fresh_sequence_copy(base, 106)
-        inactive["identity"]["node_id"] = node_id
-        _publish(topic, _dumps(inactive))
-    finally:
-        _set_lifecycle(node_id, "active")
-
     unknown = _fresh_sequence_copy(base, 107)
     unknown["identity"]["node_id"] = node_id
     unknown["acoustic"]["measurements"]["not_a_field"] = 1
@@ -991,9 +973,20 @@ def test_same_sequence_replay_and_conflict() -> None:
     body = ObservationBody.model_validate(doc)
     conflict_body = ObservationBody.model_validate(conflict)
     with _session() as db:
-        assert ingest_observation(db, node_id, body) is False
+        assert _reports.append(
+            db, node_id=node_id, sequence_number=body.identity.sequence_number,
+            observation_id=str(body.identity.observation_id),
+            event_time_utc=body.context.event_time_utc, received_time_utc=datetime.now(UTC),
+            payload_json=body.model_dump_json(by_alias=True),
+        ) is False
         with pytest.raises(ValueError, match="different observation_id"):
-            ingest_observation(db, node_id, conflict_body)
+            _reports.append(
+                db, node_id=node_id, sequence_number=conflict_body.identity.sequence_number,
+                observation_id=str(conflict_body.identity.observation_id),
+                event_time_utc=conflict_body.context.event_time_utc,
+                received_time_utc=datetime.now(UTC),
+                payload_json=conflict_body.model_dump_json(by_alias=True),
+            )
         db.rollback()
     assert _stored_by_sequence()[seq] == before
 

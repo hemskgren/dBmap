@@ -14,7 +14,6 @@ from app.logging_config import configure_logging
 from app.mqtt_listener import start_mqtt_thread
 from app.mqtt_security import ensure_broker_security
 from app.mqtt_telemetry import active_broker, start_mqtt_telemetry
-from app.regional_environment import start_weather_worker
 from app.service import monitoring_api, reconcile_broker_lifecycle
 from app.sp_security import inventory, local_outbound, security
 
@@ -50,7 +49,6 @@ async def _lifespan(_app: FastAPI):
     # Start after import/create_app so tests can disable Device Monitor first.
     # MQTT may already be running; Device Monitor tolerates MQTT being down.
     start_device_monitor_thread()
-    start_weather_worker()
     with security.run(), local_outbound():
         yield
 

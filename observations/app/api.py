@@ -20,6 +20,7 @@ from app.config import settings
 from app.database_status import database_status
 from app.db import get_db
 from app.event_schema import (
+    DeleteResult,
     EventListEnvelope,
     EventView,
     EventWriteBody,
@@ -27,6 +28,8 @@ from app.event_schema import (
 )
 from app.event_service import (
     create_event,
+    delete_event,
+    delete_events,
     event_view,
     get_event,
     list_events,
@@ -39,7 +42,7 @@ from app.report_schema import (
     ObservationListEnvelope,
     PaginationMeta,
 )
-from app.reports import admissions, public_report, store
+from app.reports import admissions, delete_reports, public_report, store
 from app.schemas import (
     NAMESPACE_PATTERN,
     MapObjectCreateBody,
@@ -50,6 +53,14 @@ from app.schemas import (
     MapObjectView,
 )
 from app.sp_security import security, track_configured
+from app.weather_service import (
+    all_event_ids,
+    cutoff_from_hours,
+    event_ids_older_than,
+    read_stored_weather,
+    read_weather,
+    weather_ids_for,
+)
 
 router = APIRouter()
 
@@ -396,6 +407,7 @@ def read_events(
         order=order,
         snapshot_id=snapshot_id,
     )
+    ids = weather_ids_for(db, [item.event_id for item in result.items])
     return EventListEnvelope(
         pagination=PaginationMeta(
             total_count=result.total,
@@ -405,7 +417,7 @@ def read_events(
             order=result.order,
             snapshot_id=result.snapshot_id,
         ),
-        events=[event_view(item) for item in result.items],
+        events=[event_view(item, ids.get(item.event_id, [])) for item in result.items],
     )
 
 
@@ -442,3 +454,83 @@ def put_event(
     db: Session = Depends(get_db),
 ) -> EventWriteResult:
     return update_event(db, event_id, body)
+
+
+@router.delete(
+    "/api/v1/events/{event_id}",
+    response_model=DeleteResult,
+)
+def remove_event(
+    event_id: str,
+    _: Principal = Depends(require_policy("events.admin", "events")),
+    db: Session = Depends(get_db),
+) -> DeleteResult:
+    delete_event(db, event_id)
+    return DeleteResult(deleted=1, remaining=len(all_event_ids(db)))
+
+
+@router.delete(
+    "/api/v1/events",
+    response_model=DeleteResult,
+)
+def remove_events(
+    older_than_hours: float | None = Query(default=None, ge=0),
+    _: Principal = Depends(require_policy("events.admin", "events")),
+    db: Session = Depends(get_db),
+) -> DeleteResult:
+    if older_than_hours is None or older_than_hours == 0:
+        selected = all_event_ids(db)
+    else:
+        selected = event_ids_older_than(db, cutoff_from_hours(older_than_hours))
+    deleted = delete_events(db, selected)
+    return DeleteResult(deleted=deleted, remaining=len(all_event_ids(db)))
+
+
+@router.get(
+    "/api/v1/weather",
+    dependencies=[Depends(require_policy("weather.read", "weather"))],
+)
+def get_weather(
+    latitude: float | None = Query(default=None, ge=-90, le=90),
+    longitude: float | None = Query(default=None, ge=-180, le=180),
+    at: AwareDatetime | None = None,
+    ensure: bool = False,
+    record_id: str | None = None,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Weather for one geographic point, or one stored record.
+
+    ``record_id`` returns that historical record and does not contact the supplier.
+    A point query snaps coordinates to the configured grid. ``ensure=true`` may
+    retrieve a missing hour; Event Details must not set it.
+    """
+    if record_id:
+        return read_stored_weather(db, record_id)
+    if latitude is None or longitude is None:
+        raise HTTPException(status_code=422, detail="latitude and longitude are required")
+    return read_weather(db, latitude=latitude, longitude=longitude, at=at, ensure=ensure)
+
+
+@router.delete(
+    "/api/v1/observations",
+    response_model=DeleteResult,
+)
+def remove_observations(
+    node_id: str | None = None,
+    observation_id: str | None = None,
+    older_than_hours: float | None = Query(default=None, ge=0),
+    _: Principal = Depends(require_policy("observations.admin", "observations")),
+    db: Session = Depends(get_db),
+) -> DeleteResult:
+    if (node_id is None) != (observation_id is None):
+        raise HTTPException(status_code=422, detail="provide both node_id and observation_id")
+    if older_than_hours is not None and node_id is not None:
+        raise HTTPException(status_code=422, detail="selectors cannot be combined with older_than_hours")
+    received_before = None
+    if older_than_hours not in (None, 0):
+        received_before = cutoff_from_hours(older_than_hours)
+    deleted, remaining = delete_reports(
+        db, node_id=node_id.upper() if node_id else None, observation_id=observation_id,
+        received_before=received_before,
+    )
+    return DeleteResult(deleted=deleted, remaining=remaining)

@@ -40,6 +40,7 @@ allow if {
 		"firmware.catalog.read",
 		"map_objects.read",
 		"events.read",
+		"weather.read",
 	}
 }
 

@@ -44,6 +44,7 @@ Sequential manual publication is the supported execution model.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -82,6 +83,195 @@ def _iso(value: datetime | None) -> str | None:
     return value.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+_LOCALIZATION_FIELDS = (
+    "bearing_selection_mode",
+    "common_epoch_utc",
+    "common_epoch_participating_ears",
+    "common_epoch_excluded_ears",
+    "forward_pair_count",
+    "aligned_forward_pair_count",
+    "consensus_pair_count",
+    "consensus_selected_ears",
+    "association_member_ears",
+    "ears_with_usable_bearing",
+    "forward_intersection_ears",
+    "outlier_pairs",
+    "outlier_pair_ears",
+    "intra_ear_bearing_conflicts",
+    "min_intersection_angle_deg",
+    "best_intersection_angle_deg",
+    "network_geometric_sensitivity_m",
+    "geometric_sensitivity_definition",
+    "pair_geometry_sensitivity",
+    "network_class",
+)
+
+
+def _json_ready(value: Any) -> Any:
+    """Keep analysis JSON finite and free of live report payloads."""
+    if value is None or isinstance(value, str | bool):
+        return value
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, list):
+        return [_json_ready(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _json_ready(item) for key, item in value.items()}
+    return None
+
+
+def _report_assessment(report: Any) -> dict[str, Any] | None:
+    if not isinstance(report, dict):
+        return None
+    acoustic = report.get("acoustic")
+    if isinstance(acoustic, dict) and isinstance(acoustic.get("assessment"), dict):
+        return acoustic["assessment"]
+    assessment = report.get("assessment")
+    return assessment if isinstance(assessment, dict) else None
+
+
+def _compact_assessment(raw: dict[str, Any]) -> dict[str, Any] | None:
+    schema = raw.get("schema")
+    if schema == "ear_hyp_v2" and isinstance(raw.get("path"), list):
+        path = []
+        for node in raw["path"]:
+            if not isinstance(node, dict) or not isinstance(node.get("id"), str) or not node["id"]:
+                continue
+            entry: dict[str, Any] = {"id": node["id"]}
+            confidence = node.get("confidence")
+            if (
+                isinstance(confidence, int | float)
+                and not isinstance(confidence, bool)
+                and math.isfinite(float(confidence))
+            ):
+                entry["confidence"] = float(confidence)
+            path.append(entry)
+        if not path:
+            return None
+        body: dict[str, Any] = {"schema": schema, "path": path}
+        if "confidence" in path[-1]:
+            body["reported_confidence"] = path[-1]["confidence"]
+        return body
+    primary = raw.get("primary")
+    if schema == "ear_hyp_v1" and isinstance(primary, dict):
+        family = primary.get("family")
+        if not isinstance(family, str) or not family:
+            return None
+        body = {"schema": schema, "primary": family}
+        tier = primary.get("tier")
+        if isinstance(tier, str) and tier:
+            body["tier"] = tier
+        confidence = primary.get("confidence")
+        if (
+            isinstance(confidence, int | float)
+            and not isinstance(confidence, bool)
+            and math.isfinite(float(confidence))
+        ):
+            body["reported_confidence"] = float(confidence)
+        return body
+    return None
+
+
+def _member_assessment(member: Any) -> dict[str, Any] | None:
+    chosen = None
+    for report in getattr(member, "reports", None) or []:
+        compact = _compact_assessment(_report_assessment(report) or {})
+        if compact is not None:
+            chosen = compact
+    return chosen
+
+
+def _assessment_label(compact: dict[str, Any]) -> str:
+    path = compact.get("path")
+    if isinstance(path, list) and path:
+        return " > ".join(str(node.get("id")) for node in path if isinstance(node, dict))
+    primary = compact.get("primary")
+    tier = compact.get("tier")
+    if isinstance(primary, str) and isinstance(tier, str) and tier:
+        return f"{primary} ({tier})"
+    return primary if isinstance(primary, str) else ""
+
+
+def assessment_summary(members: list[Any]) -> dict[str, Any] | None:
+    """Event-level view of assessments the devices already reported.
+
+    This is not an association score and it does not combine confidences.
+    """
+    rows = []
+    labels: list[str] = []
+    for member in members:
+        compact = _member_assessment(member)
+        if compact is None:
+            continue
+        label = _assessment_label(compact)
+        row = {
+            "device_id": member.node_id,
+            "observation_id": member.observation_id,
+            "label": label,
+            "schema": compact.get("schema"),
+        }
+        if "reported_confidence" in compact:
+            row["reported_confidence"] = compact["reported_confidence"]
+        if "path" in compact:
+            row["path"] = compact["path"]
+        if "primary" in compact:
+            row["primary"] = compact["primary"]
+        rows.append(row)
+        if label:
+            labels.append(label)
+    if not rows:
+        return None
+    distinct = sorted(set(labels))
+    return {
+        "contributors": rows,
+        "labels": distinct,
+        "disagreement": len(distinct) > 1,
+        "association_policy": "assessment is not an acoustic association input",
+    }
+
+
+def assessment_text(members: list[Any]) -> str | None:
+    summary = assessment_summary(members)
+    if summary is None:
+        return None
+    parts = []
+    for row in summary["contributors"]:
+        confidence = row.get("reported_confidence")
+        suffix = f" ({confidence:.2f})" if isinstance(confidence, float) else ""
+        parts.append(f"{row['device_id']}: {row['label']}{suffix}")
+    if summary["disagreement"]:
+        parts.append("disagreement")
+    return "; ".join(parts)
+
+
+def _member_summary(member: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "device_id": member.node_id,
+        "observation_id": member.observation_id,
+    }
+    for name in ("report_count", "sequence_gaps"):
+        value = getattr(member, name, None)
+        if isinstance(value, int) and not isinstance(value, bool):
+            body[name] = value
+    if isinstance(getattr(member, "lifecycle_complete", None), bool):
+        body["lifecycle_complete"] = member.lifecycle_complete
+    start = _iso(getattr(member, "interval_start", None))
+    end = _iso(getattr(member, "interval_end", None))
+    if start is not None:
+        body["interval_start_utc"] = start
+    if end is not None:
+        body["interval_end_utc"] = end
+    classification = getattr(member, "classification", None)
+    if isinstance(classification, dict) and classification:
+        body["classification"] = _json_ready(classification)
+    assessment = _member_assessment(member)
+    if assessment is not None:
+        body["assessment"] = assessment
+    return body
+
+
 def _finite_position(localization: Any) -> dict[str, Any] | None:
     if localization is None:
         return None
@@ -102,6 +292,32 @@ def _finite_position(localization: Any) -> dict[str, Any] | None:
     ]
     if notes:
         body["quality_notes"] = notes
+    contributors = [
+        ear for ear in (getattr(localization, "contributing_ears", None) or [])
+        if isinstance(ear, str) and ear
+    ]
+    body["contributing_ears"] = contributors
+    body["contributor_count"] = len(contributors)
+    evaluated = _iso(getattr(localization, "evaluation_time_utc", None))
+    if evaluated is not None:
+        body["evaluation_time_utc"] = evaluated
+    calibrated = getattr(localization, "calibrated_uncertainty_m", None)
+    body["calibrated_uncertainty_available"] = (
+        isinstance(calibrated, int | float)
+        and not isinstance(calibrated, bool)
+        and math.isfinite(float(calibrated))
+    )
+    if body["calibrated_uncertainty_available"]:
+        body["calibrated_uncertainty_m"] = float(calibrated)
+    details = getattr(localization, "details", None)
+    if isinstance(details, dict):
+        selected = {
+            key: _json_ready(details.get(key))
+            for key in _LOCALIZATION_FIELDS
+            if key in details
+        }
+        if selected:
+            body["diagnostics"] = selected
     return body
 
 
@@ -157,22 +373,46 @@ def records_from_result(result: Any, *, source_hub_id: str) -> list[dict[str, An
             continue
         starts = [item.interval_start for item in candidate.members if item.interval_start is not None]
         ends = [item.interval_end for item in candidate.members if item.interval_end is not None]
+        summaries = [_member_summary(item) for item in candidate.members]
+        report_count = sum(
+            item["report_count"] for item in summaries if isinstance(item.get("report_count"), int)
+        )
         analysis: dict[str, Any] = {
             "analysis_ref": analysis_ref,
             "score": candidate.score,
             "score_breakdown": dict(candidate.score_breakdown),
             "qualitative_uncertainty": candidate.qualitative_uncertainty,
             "evidence_notes": [note for note in candidate.evidence_notes if isinstance(note, str)],
+            "member_count": len(summaries),
+            "observation_count": len(summaries),
+            "members": summaries,
             "provenance": provenance,
         }
+        if any("report_count" in item for item in summaries):
+            analysis["report_count"] = report_count
+        interval_start = _iso(min(starts) if starts else None)
+        interval_end = _iso(max(ends) if ends else None)
+        if interval_start is not None and interval_end is not None:
+            analysis["duration_seconds"] = int(
+                (max(ends) - min(starts)).total_seconds()
+            )
+        summary = assessment_summary(list(candidate.members))
+        if summary is not None:
+            analysis["assessment"] = summary
+        bearings = [
+            item for item in candidate.members
+            if getattr(item, "bearing_deg", None) is not None
+        ]
+        if any(hasattr(item, "bearing_deg") for item in candidate.members):
+            analysis["available_bearing_count"] = len(bearings)
         localization = _finite_position(candidate.localization)
         if localization is not None:
             analysis["localization"] = localization
         records.append({
             "state": state,
             "members": members,
-            "interval_start_utc": _iso(min(starts) if starts else None),
-            "interval_end_utc": _iso(max(ends) if ends else None),
+            "interval_start_utc": interval_start,
+            "interval_end_utc": interval_end,
             "analysis_ref": analysis_ref,
             "analysis": analysis,
             "promoted_at": _iso(promotion_time) if state == "promoted" else None,
@@ -251,6 +491,96 @@ def match_publication(record: dict[str, Any], events: list[dict[str, Any]]) -> P
             event_ids=tuple(event["event_id"] for event in referenced),
         )
     return PublicationDecision("create")
+
+
+def _parse_utc(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip().replace("Z", "+00:00")
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed.astimezone(UTC)
+
+
+def representative_location(
+    record: dict[str, Any],
+    nodes: dict[str, Any],
+    fallback: tuple[float, float] | None,
+) -> tuple[float, float] | None:
+    """Published estimate, else the mean of contributing installations, else fallback."""
+    analysis = record.get("analysis") if isinstance(record.get("analysis"), dict) else {}
+    localization = analysis.get("localization") if isinstance(analysis.get("localization"), dict) else {}
+    latitude = localization.get("latitude")
+    longitude = localization.get("longitude")
+    if localization.get("position_withheld") is not True and _coordinate(latitude, longitude):
+        return float(latitude), float(longitude)
+    points = []
+    for member in record.get("members") or []:
+        if not isinstance(member, dict):
+            continue
+        node = nodes.get(str(member.get("device_id") or ""))
+        installation = node.get("installation") if isinstance(node, dict) else None
+        if not isinstance(installation, dict):
+            continue
+        if _coordinate(installation.get("latitude"), installation.get("longitude")):
+            points.append((float(installation["latitude"]), float(installation["longitude"])))
+    if points:
+        return (
+            sum(point[0] for point in points) / len(points),
+            sum(point[1] for point in points) / len(points),
+        )
+    return fallback
+
+
+def validity_hours(record: dict[str, Any], *, now: datetime) -> list[datetime]:
+    """UTC hours overlapping the Event interval. A missing interval uses the current hour."""
+    start = _parse_utc(record.get("interval_start_utc"))
+    end = _parse_utc(record.get("interval_end_utc"))
+    if start is None and end is None:
+        return [now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)]
+    if start is None:
+        start = end
+    if end is None:
+        end = start
+    assert start is not None and end is not None
+    cursor = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    last = end.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    if last < cursor:
+        cursor, last = last, cursor
+    hours = []
+    while cursor <= last:
+        hours.append(cursor)
+        cursor += timedelta(hours=1)
+    return hours
+
+
+def _coordinate(latitude: Any, longitude: Any) -> bool:
+    return (
+        isinstance(latitude, (int, float)) and isinstance(longitude, (int, float))
+        and not isinstance(latitude, bool) and not isinstance(longitude, bool)
+        and -90 <= float(latitude) <= 90 and -180 <= float(longitude) <= 180
+    )
+
+
+def stamp_persistent_event_refs(
+    content: dict[str, Any], matches: dict[str, dict[str, Any]],
+) -> None:
+    """Attach an already stored Event id to map markers. Does not create Events."""
+    markers = list(content.get("events") or []) + list(content.get("localizations") or [])
+    for marker in markers:
+        if not isinstance(marker, dict):
+            continue
+        ref = marker.get("event_id") if isinstance(marker.get("event_id"), str) else marker.get("id")
+        match = matches.get(ref) if isinstance(ref, str) else None
+        if not isinstance(match, dict):
+            continue
+        event_id = match.get("event_id")
+        if isinstance(event_id, str) and event_id:
+            marker["persistent_event_id"] = event_id
+        summary = match.get("weather_summary")
+        if isinstance(summary, str) and summary:
+            marker["weather_summary"] = summary
 
 
 def summarize_outcomes(rows: list[dict[str, str]]) -> list[str]:

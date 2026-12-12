@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from sensor_platform.observation import ReportStore
 from sensor_platform.observation.counters import AdmissionStore
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -52,6 +53,24 @@ def accept_report(
         observation_id=str(body.identity.observation_id), event_time_utc=body.context.event_time_utc,
         received_time_utc=received_at, payload_json=body.model_dump_json(by_alias=True, exclude=exclude),
     )
+
+
+def delete_reports(
+    db: Session, *, node_id: str | None, observation_id: str | None,
+    received_before: datetime | None,
+) -> tuple[int, int]:
+    """Delete report rows only. Admission, events, weather, and security stay."""
+    statement = delete(Observation)
+    if node_id is not None:
+        statement = statement.where(
+            Observation.node_id == node_id, Observation.observation_id == observation_id,
+        )
+    if received_before is not None:
+        statement = statement.where(Observation.received_time_utc < received_before)
+    deleted = int(db.execute(statement).rowcount or 0)
+    db.commit()
+    remaining = store.count(db, node_id=node_id, observation_id=observation_id)
+    return deleted, remaining
 
 
 def public_report(row: Observation) -> ObservationView:

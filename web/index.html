@@ -200,26 +200,33 @@
         margin: 0.25rem 0 0;
         font-size: 0.82rem;
       }
-      #observation-retained-stats {
-        margin-top: 0.6rem;
-        padding: 0.55rem 0.75rem 0.75rem;
+      #tab-observations > .refresh-heading,
+      #tab-events > .refresh-heading { margin: 0 0 0.65rem; }
+      #tab-observations .observation-subtabs,
+      #tab-events .event-subtabs {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 0.45rem;
+        overflow-x: auto;
+        margin: 0 0 0.6rem;
+        padding: 0 0 0.2rem;
       }
-      #observation-retained-stats > summary {
-        cursor: pointer;
-        font-weight: 650;
-        font-size: 1.02rem;
+      #tab-observations .observation-subtabs button,
+      #tab-events .event-subtabs button {
+        flex: 0 0 auto;
+        color: #183153;
+        background: #e6edf7;
       }
-      #observation-retained-stats[open] {
-        padding-bottom: 0.85rem;
+      #tab-observations .observation-subtabs button[aria-selected="true"],
+      #tab-events .event-subtabs button[aria-selected="true"] {
+        color: #fff;
+        background: #2457a7;
       }
-      #observation-retained-stats .obs-stats-body {
-        margin-top: 0.55rem;
-      }
-      #observation-retained-stats .obs-stats-body > .notice:first-child {
+      #observation-statistics-panel .obs-stats-body > .notice:first-child {
         margin: 0 0 0.45rem;
         font-size: 0.82rem;
       }
-      #observation-retained-stats .obs-stats-actions {
+      #observation-statistics-panel .obs-stats-actions {
         display: flex;
         flex-wrap: wrap;
         gap: 0.5rem;
@@ -515,8 +522,6 @@
         gap: 0.55rem;
         padding: 0.4rem 0.65rem;
       }
-      #tab-events .event-subtabs { display: flex; gap: 0.45rem; margin: 0 0 0.75rem; }
-      #tab-events .event-subtabs button[aria-selected="true"] { color: #fff; background: #2457a7; }
       #event-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.55rem 0.85rem; }
       #event-filters label { margin: 0; font-size: 0.8rem; }
       #event-filters input, #event-filters select { width: auto; min-width: 10rem; }
@@ -6247,47 +6252,176 @@
       });
       document.getElementById('registration-route').addEventListener('change', updateProvisionHubUrl);
       const observationTab = createDBMapObservationTab(document.getElementById('tab-observations'));
-      function renderEventAnalysis(event, panel) {
-        const analysis = event.analysis || {};
-        const heading = document.createElement('h4');
-        heading.textContent = 'Association';
-        panel.append(heading);
-        const note = document.createElement('p');
-        note.className = 'notice';
-        note.textContent = 'Association score, promotion, and localization describe this analysis run. They are not an independent measurement of acoustic accuracy.';
-        panel.append(note);
+      function eventFacts(rows) {
         const list = document.createElement('dl');
         list.className = 'event-facts';
-        const add = (term, value) => {
-          if (value == null || value === '') return;
+        for (const [term, value] of rows) {
+          if (value == null || value === '') continue;
           const dt = document.createElement('dt');
           dt.textContent = term;
           const dd = document.createElement('dd');
-          dd.textContent = value;
+          dd.textContent = String(value);
           list.append(dt, dd);
-        };
-        add('Analysis reference', event.analysis_ref);
-        if (Number.isFinite(analysis.score)) add('Association score', String(analysis.score));
-        if (analysis.score_breakdown && typeof analysis.score_breakdown === 'object') {
-          add('Score breakdown', Object.entries(analysis.score_breakdown).map(([key, value]) => `${key}=${value}`).join(', '));
         }
-        add('Association uncertainty', analysis.qualitative_uncertainty);
-        const localization = analysis.localization;
-        if (localization && localization.position_withheld !== true
-            && Number.isFinite(localization.latitude) && Number.isFinite(localization.longitude)) {
-          add('Estimated position', `${localization.latitude}, ${localization.longitude}`);
-          add('Localization status', localization.status);
+        return list;
+      }
+      function eventSection(title, rows, note) {
+        const section = document.createElement('section');
+        const heading = document.createElement('h4');
+        heading.textContent = title;
+        section.append(heading);
+        if (note) {
+          const paragraph = document.createElement('p');
+          paragraph.className = 'notice';
+          paragraph.textContent = note;
+          section.append(paragraph);
         }
-        panel.append(list);
-        if (Array.isArray(analysis.evidence_notes) && analysis.evidence_notes.length) {
-          const evidence = document.createElement('ul');
-          for (const item of analysis.evidence_notes) {
-            const row = document.createElement('li');
-            row.textContent = item;
-            evidence.append(row);
-          }
-          panel.append(evidence);
+        if (rows.length) section.append(eventFacts(rows));
+        return section;
+      }
+      function eventDetails(title, lines) {
+        if (!lines.length) return null;
+        const box = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = title;
+        const list = document.createElement('ul');
+        for (const line of lines) {
+          const item = document.createElement('li');
+          item.textContent = line;
+          list.append(item);
         }
+        box.append(summary, list);
+        return box;
+      }
+      function renderWeather(event, panel) {
+        const section = eventSection('Weather', [], 'Historical weather referenced by this Event. Opening details does not request a new forecast.');
+        const body = document.createElement('div');
+        section.append(body);
+        panel.append(section);
+        const ids = Array.isArray(event.weather_record_ids) ? event.weather_record_ids : [];
+        if (!ids.length) {
+          body.textContent = 'No weather reference is stored for this Event.';
+          return;
+        }
+        for (const id of ids) {
+          const block = document.createElement('div');
+          block.textContent = 'Loading stored weather…';
+          body.append(block);
+          api(`/api/v1/weather?record_id=${encodeURIComponent(id)}`).then((record) => {
+            block.replaceChildren();
+            const condition = record.condition || 'Unknown condition';
+            const rows = [
+              ['Condition', condition],
+              ['Temperature', record.temperature_c == null ? '' : `${record.temperature_c} °C`],
+              ['Relative humidity', record.relative_humidity_pct == null ? '' : `${record.relative_humidity_pct} %`],
+              ['Wind', record.wind_speed_ms == null ? '' : `${record.wind_speed_ms} m/s${record.wind_direction_deg == null ? '' : ` from ${record.wind_direction_deg}°`}`],
+              ['Wind gusts', record.wind_gusts_ms == null ? '' : `${record.wind_gusts_ms} m/s`],
+              ['Precipitation', record.precipitation_mm == null ? '' : `${record.precipitation_mm} mm`],
+              ['Pressure', record.pressure_hpa == null ? '' : `${record.pressure_hpa} hPa`],
+            ];
+            block.append(eventFacts(rows));
+            const technical = eventDetails('Weather record', [
+              record.supplier_id ? `Supplier: ${record.supplier_id}` : '',
+              record.cell_id ? `Geographic cell: ${record.cell_id}` : '',
+              `Validity: ${record.valid_from || '?'} – ${record.valid_until || '?'}`,
+              record.retrieved_at ? `Retrieved: ${record.retrieved_at}` : '',
+              `Record: ${record.record_id || id}`,
+            ].filter(Boolean));
+            if (technical) block.append(technical);
+          }).catch(() => {
+            block.textContent = `Weather record ${id} is not available.`;
+          });
+        }
+      }
+      function renderEventAnalysis(event, panel) {
+        const analysis = event.analysis || {};
+        const provenance = analysis.provenance || {};
+        const parameters = provenance.parameters || {};
+        const localization = analysis.localization || {};
+        const diagnostics = localization.diagnostics || {};
+        const members = Array.isArray(analysis.members) ? analysis.members : [];
+        const assessment = analysis.assessment || {};
+        const contributors = Array.isArray(assessment.contributors) ? assessment.contributors : [];
+        const duration = Number.isFinite(analysis.duration_seconds)
+          ? `${Math.round(analysis.duration_seconds)} s` : '';
+        panel.append(eventSection('Summary', [
+          ['Interval', event.interval_start_utc ? `${event.interval_start_utc} – ${event.interval_end_utc || '?'}` : ''],
+          ['Duration', duration],
+          ['Devices', analysis.member_count],
+          ['Observations', analysis.observation_count],
+          ['Reports', analysis.report_count],
+          ['Association score', Number.isFinite(analysis.score) ? analysis.score : ''],
+          ['Localization', localization.status || ''],
+        ], 'These figures describe the stored analysis. They are not a calibrated measurement of Event accuracy.'));
+        const assessmentRows = contributors.map((row) => [
+          row.device_id,
+          `${row.label || 'unlabelled'}${row.reported_confidence == null ? '' : ` (reported confidence ${row.reported_confidence})`}`,
+        ]);
+        if (assessment.disagreement === true) assessmentRows.push(['Disagreement', 'Contributing devices reported different classifications.']);
+        const assessmentSection = eventSection('Assessment', assessmentRows,
+          contributors.length
+            ? 'Reported by the contributing devices. Assessment is separate from the association score and does not add acoustic association points.'
+            : 'No assessment was stored for the contributing Observations.');
+        panel.append(assessmentSection);
+        const association = eventSection('Association', [
+          ['Score', Number.isFinite(analysis.score) ? analysis.score : ''],
+          ['Breakdown', analysis.score_breakdown ? Object.entries(analysis.score_breakdown).map(([key, value]) => `${key}=${value}`).join(', ') : ''],
+          ['Uncertainty', analysis.qualitative_uncertainty],
+          ['Long-range SIM-EAR option', parameters.allow_long_range_sim_ears == null ? '' : String(parameters.allow_long_range_sim_ears)],
+          ['Association radius', parameters.max_association_distance_m == null ? '' : `${parameters.max_association_distance_m} m`],
+          ['Temporal gap', parameters.association_temporal_gap_seconds == null ? '' : `${parameters.association_temporal_gap_seconds} s`],
+          ['Minimum devices', parameters.min_ears_for_event],
+          ['Promotion score', parameters.min_promote_score],
+        ], 'Association score is not acoustic accuracy.');
+        const evidence = eventDetails('Association evidence', Array.isArray(analysis.evidence_notes) ? analysis.evidence_notes : []);
+        if (evidence) association.append(evidence);
+        panel.append(association);
+        const positioned = localization.position_withheld !== true
+          && Number.isFinite(localization.latitude) && Number.isFinite(localization.longitude);
+        const localizationSection = eventSection('Localization', [
+          ['Status', localization.status || 'unavailable'],
+          ['Estimated position', positioned ? `${localization.latitude}, ${localization.longitude}` : ''],
+          ['Contributors', Array.isArray(localization.contributing_ears) ? localization.contributing_ears.join(', ') : ''],
+          ['Bearing selection', diagnostics.bearing_selection_mode || localization.selection_method],
+          ['Common epoch', diagnostics.common_epoch_utc],
+          ['Available bearings', analysis.available_bearing_count],
+          ['Consensus devices', Array.isArray(diagnostics.consensus_selected_ears) ? diagnostics.consensus_selected_ears.join(', ') : ''],
+          ['Calibrated uncertainty', localization.calibrated_uncertainty_available ? `${localization.calibrated_uncertainty_m} m` : 'not available'],
+        ], 'Localization quality and geometric sensitivity are not a calibrated position accuracy.');
+        const geometry = [];
+        if (diagnostics.forward_pair_count != null) geometry.push(`Forward intersections: ${diagnostics.forward_pair_count}`);
+        if (diagnostics.aligned_forward_pair_count != null) geometry.push(`Aligned forward pairs: ${diagnostics.aligned_forward_pair_count}`);
+        if (diagnostics.network_geometric_sensitivity_m != null) {
+          geometry.push(`Geometric sensitivity: ${diagnostics.network_geometric_sensitivity_m} m (${diagnostics.geometric_sensitivity_definition || 'not a geographic uncertainty radius'})`);
+        }
+        if (Array.isArray(diagnostics.common_epoch_excluded_ears) && diagnostics.common_epoch_excluded_ears.length) {
+          geometry.push(`Excluded: ${diagnostics.common_epoch_excluded_ears.map((item) => item.ear_id || item.reason || JSON.stringify(item)).join(', ')}`);
+        }
+        if (Array.isArray(diagnostics.outlier_pairs) && diagnostics.outlier_pairs.length) {
+          geometry.push(`Outlier pairs: ${diagnostics.outlier_pairs.join(', ')}`);
+        }
+        if (Array.isArray(localization.quality_notes)) geometry.push(...localization.quality_notes);
+        const geometryBox = eventDetails('Geometry and exclusions', geometry);
+        if (geometryBox) localizationSection.append(geometryBox);
+        panel.append(localizationSection);
+        renderWeather(event, panel);
+        const quality = members.map((member) => {
+          if (member.lifecycle_complete == null && member.sequence_gaps == null) return '';
+          const complete = member.lifecycle_complete === false ? 'incomplete lifecycle' : 'lifecycle complete';
+          const gaps = member.sequence_gaps ? `${member.sequence_gaps} sequence gaps` : 'no sequence gaps';
+          return `${member.device_id}: ${complete}, ${gaps}, ${member.report_count ?? '?'} reports`;
+        }).filter(Boolean);
+        panel.append(eventSection('Data quality', quality.length ? quality.map((line) => ['Member', line]) : [
+          ['Lifecycle', 'Not recorded on this Event.'],
+        ], 'Counts are for this Event’s members. They are not analysis-run totals.'));
+        const source = provenance.source_hub_id ? `Source installation: ${provenance.source_hub_id}` : '';
+        const technical = eventDetails('Technical provenance', [
+          source,
+          event.analysis_ref ? `Analysis reference: ${event.analysis_ref}` : '',
+          provenance.snapshot_id == null ? '' : `Snapshot: ${provenance.snapshot_id}`,
+          provenance.complete_snapshot == null ? '' : `Complete snapshot: ${provenance.complete_snapshot}`,
+        ].filter(Boolean));
+        if (technical) panel.append(technical);
       }
       eventTab = window.createSPEventTab({
         root: document.getElementById('tab-events'),
@@ -6300,6 +6434,11 @@
         },
       });
       eventTab.start();
+      const requestedEvent = new URLSearchParams(window.location.search).get('event');
+      if (requestedEvent) {
+        setActiveTab('events');
+        eventTab.focus(requestedEvent);
+      }
       document.getElementById('refresh-users').addEventListener('click', refreshUsers);
       document.getElementById('refresh-groups').addEventListener('click', refreshGroups);
       document.querySelectorAll('[data-tab]').forEach((button) => {
