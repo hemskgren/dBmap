@@ -98,15 +98,18 @@ const STYLE = `
 .sp-map-shell .sp-map-frame { position: relative; min-height: 16rem; }
 .sp-map-shell .sp-map-canvas { width: 100%; height: 100%; min-height: 320px; }
 .sp-map-shell .popup-meta { margin: 0.1rem 0 0; color: var(--muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
-.sp-map-shell .sp-map-popup-heading { margin: 0; font-size: 1rem; font-weight: 700; }
-.sp-map-shell .sp-map-popup-secondary { margin: 0.05rem 0 0; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
-.sp-map-shell .sp-map-popup-body { margin: 0.28rem 0 0; font-size: 0.88rem; white-space: pre-line; }
+.sp-map-shell .sp-map-popup-heading { margin: 0; font-size: 1.05rem; font-weight: 700; line-height: 1.15; }
+.sp-map-shell .sp-map-popup-secondary { margin: 0; color: var(--muted); font-size: 0.78rem; font-weight: 400; line-height: 1.2; }
+.sp-map-shell .sp-map-popup-group { margin: 0.32rem 0 0; font-size: 0.86rem; line-height: 1.25; }
+.sp-map-shell .sp-map-popup-group + .sp-map-popup-group { margin-top: 0; }
+.sp-map-shell .sp-map-popup-body { margin: 0.28rem 0 0; font-size: 0.86rem; line-height: 1.25; white-space: pre-line; }
+.sp-map-shell .sp-map-popup-link { display: inline-block; margin-top: 0.4rem; font-weight: 650; }
 .sp-map-shell .popup-row { margin: 0.06rem 0; font-size: 0.84rem; line-height: 1.3; }
 .sp-map-shell .status-online { color: var(--online); font-weight: 650; }
 .sp-map-shell .status-offline { color: var(--offline); font-weight: 650; }
 .sp-map-shell .popup-list { margin: 0.25rem 0 0; padding-left: 1.05rem; }
 .sp-map-shell .popup-list li { margin: 0.15rem 0; }
-.sp-map-shell .leaflet-popup-content { min-width: 12rem; max-width: min(18rem, 72vw); margin: 0.55rem 0.7rem !important; }
+.sp-map-shell .leaflet-popup-content { min-width: 16rem; max-width: min(26rem, 86vw); margin: 0.4rem 0.65rem !important; }
 .sp-map-shell .leaflet-popup-content-wrapper { border-radius: 10px; }
 .sp-map-shell .legend {
   position: absolute; z-index: 500; left: 0.75rem; bottom: 2.6rem;
@@ -236,6 +239,7 @@ function readDecoration(decorate, group) {
   const badge = value.badge == null || value.badge === "" ? "" : String(value.badge);
   return {
     badge,
+    showBadgeInPopup: value.showBadgeInPopup !== false,
     details,
     color: markerColor(value.color),
     glyph: markerGlyph(value.glyph),
@@ -266,7 +270,7 @@ function popupHtml(group, decoration) {
     const extra = note ? `<br>${escapeHtml(note)}` : "";
     return `<li><strong>${escapeHtml(device.device_id)}</strong> · <span class="status-${status}">${status}</span>${extra}</li>`;
   }).join("");
-  const badge = decoration.badge
+  const badge = decoration.badge && decoration.showBadgeInPopup
     ? `<p class="popup-row">${escapeHtml(decoration.badge)}</p>`
     : "";
   const position = `${group.latitude.toFixed(5)}, ${group.longitude.toFixed(5)}`;
@@ -618,6 +622,7 @@ export function createMapView(options) {
         if (!line || line.text == null || line.text === "") continue;
         const row = document.createElement("p");
         const emphasis = line.emphasis === "heading" || line.emphasis === "secondary"
+          || line.emphasis === "group"
           ? line.emphasis : "body";
         row.className = `sp-map-popup-${emphasis}`;
         row.textContent = String(line.text);
@@ -632,6 +637,7 @@ export function createMapView(options) {
     if (typeof link === "string" && link.startsWith("/") && !link.startsWith("//")) {
       const anchor = document.createElement("a");
       anchor.href = link;
+      anchor.className = "sp-map-popup-link";
       anchor.textContent = "Event details";
       anchor.addEventListener("click", (event) => {
         const opener = globalThis.opener;
@@ -641,7 +647,7 @@ export function createMapView(options) {
           opener.focus();
         }
       });
-      content.append(document.createElement("br"), anchor);
+      content.append(anchor);
     }
     const popup = layer.getPopup && layer.getPopup();
     if (popup && popup.setContent) updatePopup(popup, content);

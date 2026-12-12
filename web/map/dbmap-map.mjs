@@ -69,8 +69,10 @@ export function decorateDevices({devices}, stats, supportsObservations, events) 
   const types = new Set(devices.map(device => device.node_type?.toLowerCase()));
   const type = types.size > 1 ? 'mixed' : [...types][0];
   const kind = Object.hasOwn(colors, type) ? type : 'other';
+  const showType = kind !== 'ear';
   let unique = 0;
   let reports = 0;
+  let membershipTotal = events ? 0 : null;
   for (const device of devices) {
     const entry = stats?.get(device.device_id);
     const deviceUnique = entry?.unique.size || 0;
@@ -82,15 +84,17 @@ export function decorateDevices({devices}, stats, supportsObservations, events) 
       : device.last_seen_at || 'never';
     const observations = stats ? badge(deviceUnique, deviceReports) : null;
     const membership = events ? events.get(device.device_id)?.size || 0 : null;
+    if (events) membershipTotal += membership;
     details[device.device_id] = [
       device.display_name !== device.device_id ? device.display_name : '',
-      device.node_type, device.installation?.label,
+      showType ? device.node_type : '',
       `Last seen: ${seen}`,
-      supportsObservations ? activityText(membership, observations) : '',
+      supportsObservations ? `${activityText(membership, observations)} · 15 min` : '',
     ].filter(Boolean).join(' · ');
   }
-  return {color: colors[kind], glyph: glyphs[kind], details,
-    badge: supportsObservations ? (stats ? badge(unique, reports) : '—') : ''};
+  const observations = stats ? badge(unique, reports) : null;
+  return {color: colors[kind], glyph: glyphs[kind], details, showBadgeInPopup: false,
+    badge: supportsObservations ? activityText(membershipTotal, observations) : ''};
 }
 
 function coordinates(value) {
@@ -208,15 +212,15 @@ export function popupLines(entry) {
     if (distribution) lines.push({text: distribution, emphasis: 'secondary'});
   }
   const interval = clockRange(entry);
-  if (interval) lines.push({text: interval});
+  if (interval) lines.push({text: interval, emphasis: 'group'});
   const state = typeof entry.state === 'string' && entry.state
     ? `${entry.state.charAt(0).toUpperCase()}${entry.state.slice(1)}` : '';
   const score = entry.score == null || entry.score === '' ? '' : `Score ${entry.score}`;
   const stateLine = [state, score].filter(Boolean).join(' · ');
-  if (stateLine) lines.push({text: stateLine});
+  if (stateLine) lines.push({text: stateLine, emphasis: 'group'});
   const contributors = entry.contributing_ears || entry.localization_contributing_ears || [];
   const status = entry.localization_status || (entry.status === 'weak' || entry.status === 'useful' ? entry.status : '');
-  if (status) lines.push({text: `Localization: ${status} · ${contributors.length} contributors`});
+  if (status) lines.push({text: `Localization: ${status} · ${contributors.length} contributors`, emphasis: 'group'});
   const weather = weatherText(entry);
   if (weather) lines.push({text: weather});
   return lines;

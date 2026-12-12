@@ -183,9 +183,10 @@ selector and use its layer checkboxes to control which layers are visible.
 Zoom Fit frames the visible data on demand. The 60-second Auto refresh can be
 paused independently of the Refresh button.
 
-The orange badge shows unique Observations and raw reports, for example
-`3 (37)`, within the last 15 minutes by Hub reception time. An em dash
-indicates unavailable statistics. A device marker adds `E: 1, O: 3 (37)`.
+The marker badge reads `E: 1, O: 3 (37)`. A device popup shows that summary
+once, with the 15-minute window, and does not repeat the badge. Devices that
+share a position keep one pin; the badge totals those devices, and each
+device keeps its own summary. An em dash indicates unavailable statistics.
 `E` is the number of distinct persisted Events that include that device,
 counted once per device from membership and not from localization
 contribution. The Map reads `GET /api/v1/events` once per refresh with

@@ -37,14 +37,19 @@ await assert.rejects(collectPages(async path => {
 const devices = [{device_id:'EAR-1', node_type:'EAR'}, {device_id:'EAR-2', node_type:'EAR'}];
 const group = {devices};
 const decoration = decorateDevices(group, observationStats(reports), true);
-assert.equal(decoration.badge, '4 (537)');
-assert.match(decoration.details['EAR-2'], /E: —, O: 2 \(37\)/);
-assert.equal(decorateDevices(group, observationStats([]), true).badge, '0 (0)');
-assert.match(decorateDevices(group, observationStats([]), true).details['EAR-1'], /E: —, O: 0 \(0\)/);
-assert.match(decorateDevices(group, undefined, true).details['EAR-1'], /E: —, O: —/);
-assert.equal(decorateDevices(group, undefined, true).badge, '—');
+assert.equal(decoration.badge, 'E: —, O: 4 (537)');
+assert.equal(decoration.showBadgeInPopup, false);
+assert.match(decoration.details['EAR-2'], /E: —, O: 2 \(37\) · 15 min/);
+assert.equal(/\bear\b/i.test(decoration.details['EAR-2']), false);
+assert.equal(decorateDevices(group, observationStats([]), true).badge, 'E: —, O: 0 (0)');
+assert.match(decorateDevices(group, observationStats([]), true).details['EAR-1'], /Last seen:.*E: —, O: 0 \(0\) · 15 min/);
+assert.match(decorateDevices(group, undefined, true).details['EAR-1'], /E: —, O: — · 15 min/);
+assert.equal(decorateDevices(group, undefined, true).badge, 'E: —, O: —');
 assert.equal(decorateDevices(group, undefined, false).badge, '');
 assert.equal(decorateDevices(group, observationStats([]), false).details['EAR-1'].includes('E:'), false);
+const output = decorateDevices({devices: [{device_id: 'OUT-1', node_type: 'Output'}]}, observationStats([]), true, new Map());
+assert.match(output.details['OUT-1'], /Output · Last seen:/);
+assert.equal(output.badge, 'E: 0, O: 0 (0)');
 const membership = eventCounts([
   {event_id: 'one', members: [
     {device_id: 'EAR-1', observation_id: 'a'},
@@ -58,8 +63,10 @@ const membership = eventCounts([
 ]);
 assert.equal(membership.get('EAR-1').size, 2);
 assert.equal(membership.get('EAR-2').size, 1);
-assert.match(decorateDevices(group, observationStats([]), true, membership).details['EAR-1'], /E: 2, O: 0 \(0\)/);
-assert.match(decorateDevices(group, observationStats([]), true, membership).details['EAR-2'], /E: 1, O: 0 \(0\)/);
+const shared = decorateDevices(group, observationStats([]), true, membership);
+assert.equal(shared.badge, 'E: 3, O: 0 (0)');
+assert.match(shared.details['EAR-1'], /E: 2, O: 0 \(0\) · 15 min/);
+assert.match(shared.details['EAR-2'], /E: 1, O: 0 \(0\) · 15 min/);
 const route = {points:[{lat:10,lon:20},{lat:11,lon:21}]};
 const analysis = {observations:[{id:'one',lat:10,lon:20,signal_level_dbfs:-11}]};
 assert.equal(layerObjects(route)[0].kind, 'polyline');
@@ -102,6 +109,8 @@ assert.deepEqual(agreed.map(line => line.text), [
   'Localization: weak · 2 contributors', 'Snow · −1.6°C · Wind 5.1 m/s',
 ]);
 assert.equal(agreed[2].emphasis, 'secondary');
+assert.equal(agreed[3].emphasis, 'group');
+assert.equal(agreed[5].emphasis, 'group');
 const evolving = popupLines({membership_ear_count: 3, assessment: {contributors: [
   {device_id: 'A', path: [{id: 'AIRCRAFT'}, {id: 'Helicopter'}]},
   {device_id: 'B', path: [{id: 'AIRCRAFT'}, {id: 'Helicopter'}]},
