@@ -89,7 +89,7 @@ Current Ear payloads are acoustic. The observation envelope does not yet accept 
 | Events | Observations stores Events with state `candidate` or `promoted`. `scripts/observation_publish.py publish events` writes them from a manual analysis run. A promoted Event cannot return to `candidate`. |
 | Tracks | Not a stored resource. `identity.track_id` remains report metadata. `scripts/hub_event_track.py` summarizes observation lifecycles. It does not create Events or Tracks. |
 | Weather | Observations stores shared Weather records. An Event reference points at a record. The measurement is not a field inside the Event analysis document. |
-| Map Objects | Observations stores temporary Map Objects. The Local Map can show device markers and a published analysis layer when `SP_MAP_ENABLED=true`. Publication does not create a permanent Events layer. |
+| Map Objects | Observations stores temporary Map Objects. The Local Map can show device markers and a published analysis layer when `SP_MAP_ENABLED=true`. Event details can focus that layer by persistent Event id. Publication does not create a permanent Events layer. |
 | Infrastructure monitoring | The optional `operations` Compose profile owns infrastructure and Docker runtime diagnostics. Hub remains functional when Operations is absent. |
 | Regional | The Regional installation runs Regional Hub, web, OPA, and Nginx. It does not run Observations and does not receive Local reports automatically. |
 

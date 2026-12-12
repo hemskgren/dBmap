@@ -1083,10 +1083,31 @@
         document.write(`<script src="${join('/device-observation-statistics.js')}"><\/script>`);
         document.write(`<script src="${join('/observation-lifecycle.js')}"><\/script>`);
         document.write(`<script src="${join('/sp-event.js')}"><\/script>`);
+        document.write(`<script src="${join('/view-location.js')}"><\/script>`);
       })();
     </script>
     <script>
       const authToken = { value: '' };
+      let applyingLocation = false;
+      const EVENT_LINK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      window.spMapOpenPath = (href) => {
+        if (!authToken.value || document.getElementById('dashboard').hidden) return false;
+        let url;
+        try {
+          url = new URL(href, window.location.origin);
+        } catch (_error) {
+          return false;
+        }
+        if (url.origin !== window.location.origin || url.hash !== '#events') return false;
+        const eventId = url.searchParams.get('event') || '';
+        if (!EVENT_LINK_ID.test(eventId)) return false;
+        applyingLocation = true;
+        setActiveTab('events', false);
+        eventTab?.focus(eventId);
+        applyingLocation = false;
+        writeView('pushState');
+        return true;
+      };
       let currentRole = '';
       let securityView;
       let eventTab;
@@ -1119,8 +1140,7 @@
       const mapButton = document.getElementById('open-map');
       if (window.SP_MAP_ENABLED !== true) mapButton.hidden = true;
       mapButton.addEventListener('click', () => {
-        const mapHref = `${publicBasePath}/map/`.replace(/\/{2,}/g, '/');
-        window.openSPMapWindow?.(mapHref);
+        window.openSPMapWindow?.(mapWindowHref());
       });
 
       function formatApiDetail(detail) {
@@ -2387,9 +2407,7 @@
           document.getElementById(`tab-button-${name}`).tabIndex = selected ? 0 : -1;
           document.getElementById(`tab-${name}`).hidden = !selected;
         }
-        if (updateLocation && window.location.hash !== `#${activeTab}`) {
-          window.history.replaceState(null, '', `#${activeTab}`);
-        }
+        if (updateLocation) writeView('pushState');
         if (activeTab === 'hub' || activeTab === 'devices') refreshHubStatus();
         if (activeTab === 'operations') refreshOperationsStatus();
         if (activeTab === 'devices') refreshDevices();
@@ -2415,6 +2433,23 @@
         if (activeTab === 'firmware') refreshFirmwareCatalog();
         if (activeTab === 'observations') observationTab.select();
         if (activeTab === 'events') eventTab?.select();
+      }
+
+      function mapWindowHref() {
+        if (!window.name || window.name === 'dbmap-map') window.name = 'dbmap-web';
+        return `${publicBasePath}/map/`.replace(/\/{2,}/g, '/');
+      }
+
+      function selectedEventId() {
+        return activeTabName === 'events' && typeof eventTab?.getSelected === 'function'
+          ? eventTab.getSelected() : '';
+      }
+
+      function writeView(mode) {
+        if (typeof window.dbmapViewLocation !== 'function') return;
+        const next = window.dbmapViewLocation(window.location.href, activeTabName, selectedEventId());
+        const current = window.location.pathname + window.location.search + window.location.hash;
+        if (next !== current) window.history[mode](null, '', next);
       }
 
       function sourceLabel(source) {
@@ -5976,12 +6011,15 @@
         observationTab.start();
         eventTab?.start();
         const requestedEvent = new URLSearchParams(window.location.search).get('event');
+        applyingLocation = true;
         if (requestedEvent && ['admin', 'viewer'].includes(role)) {
-          setActiveTab('events');
+          setActiveTab('events', false);
           eventTab?.focus(requestedEvent);
         } else {
-          setActiveTab('hub');
+          setActiveTab('hub', false);
         }
+        applyingLocation = false;
+        writeView('replaceState');
         refreshTimer = window.setInterval(() => {
           refreshHubStatus();
           if (activeTabName === 'observations') observationTab.refresh({ force: false });
@@ -6339,6 +6377,87 @@
           });
         }
       }
+      function mapNotice(text) {
+        const node = document.createElement('p');
+        node.className = 'notice';
+        node.textContent = text;
+        return node;
+      }
+
+      async function openPublishedLayer(layer, eventId, choices) {
+        const popup = window.openSPMapWindow?.(mapWindowHref());
+        if (!popup) {
+          choices.replaceChildren(mapNotice('The Map window could not be opened. The Event is unchanged.'));
+          return;
+        }
+        const request = {viewId: layer.viewId, layerId: layer.layerId, focusKey: eventId};
+        for (let attempt = 0; attempt < 80; attempt += 1) {
+          if (popup.closed) return;
+          if (typeof popup.spMapShowEvent === 'function') {
+            await popup.spMapShowEvent(request);
+            popup.focus();
+            return;
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 50));
+        }
+        choices.replaceChildren(mapNotice('The Map window did not become ready. The Event is unchanged.'));
+      }
+
+      async function chooseMapLayer(eventId, choices, button) {
+        choices.replaceChildren();
+        button.disabled = true;
+        try {
+          const mapModule = await import(`${publicBasePath}/map/dbmap-map.mjs`);
+          const page = await api('/api/v1/map-objects');
+          if (!Array.isArray(page.objects)) throw new Error('Map Objects unavailable.');
+          const layers = mapModule.publishedLayersForEvent(page.objects, eventId);
+          if (!layers.length) {
+            choices.append(mapNotice('No active published layer includes this Event. The Event remains available.'));
+            return;
+          }
+          if (layers.length === 1) {
+            await openPublishedLayer(layers[0], eventId, choices);
+            return;
+          }
+          choices.append(mapNotice('Several active layers include this Event. Choose one.'));
+          for (const layer of layers) {
+            const choice = document.createElement('button');
+            choice.type = 'button';
+            choice.className = 'secondary';
+            choice.textContent = layer.title || 'Published layer';
+            choice.addEventListener('click', () => openPublishedLayer(layer, eventId, choices));
+            choices.append(choice);
+          }
+        } catch (_error) {
+          choices.append(mapNotice('Map layers could not be read. The Event is unchanged.'));
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      function appendShowOnMap(section, eventId) {
+        if (window.SP_MAP_ENABLED !== true || !eventId) return;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.style.display = 'inline-flex';
+        button.style.alignItems = 'center';
+        button.style.gap = '0.4rem';
+        const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        icon.setAttribute('viewBox', '0 0 16 16');
+        icon.setAttribute('width', '16');
+        icon.setAttribute('height', '16');
+        icon.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('fill', 'currentColor');
+        path.setAttribute('d', 'M1.5 3.2 6 1.5l4 1.7 4.5-1.7V12.8L10 14.5 6 12.8 1.5 14.5V3.2Zm4.5-.3v9.1l4 1.7V4.6L6 2.9Z');
+        icon.append(path);
+        button.append(icon, document.createTextNode('Show on Map'));
+        const choices = document.createElement('div');
+        button.addEventListener('click', () => chooseMapLayer(eventId, choices, button));
+        section.append(button, choices);
+      }
+
       function renderEventAnalysis(event, panel) {
         const analysis = event.analysis || {};
         const provenance = analysis.provenance || {};
@@ -6409,6 +6528,7 @@
         if (Array.isArray(localization.quality_notes)) geometry.push(...localization.quality_notes);
         const geometryBox = eventDetails('Geometry and exclusions', geometry);
         if (geometryBox) localizationSection.append(geometryBox);
+        appendShowOnMap(localizationSection, event.event_id);
         panel.append(localizationSection);
         renderWeather(event, panel);
         const quality = members.map((member) => {
@@ -6434,6 +6554,9 @@
         formatTime: formatSeen,
         requestEvents: (query) => api(`/api/v1/events?${query}`),
         renderAnalysis: renderEventAnalysis,
+        onSelect() {
+          if (!applyingLocation && activeTabName === 'events') writeView('pushState');
+        },
         onOpenMember(_deviceId, observationId) {
           setActiveTab('observations');
           observationTab.focusObservation(observationId);
@@ -6459,7 +6582,20 @@
         });
       });
       window.addEventListener('hashchange', () => {
-        if (!document.getElementById('dashboard').hidden) setActiveTab(window.location.hash.slice(1), false);
+        if (document.getElementById('dashboard').hidden) return;
+        applyingLocation = true;
+        setActiveTab(window.location.hash.slice(1), false);
+        applyingLocation = false;
+        writeView('replaceState');
+      });
+      window.addEventListener('popstate', () => {
+        if (document.getElementById('dashboard').hidden) return;
+        applyingLocation = true;
+        setActiveTab(window.location.hash.slice(1), false);
+        if (activeTabName === 'events') {
+          eventTab?.focus(new URLSearchParams(window.location.search).get('event') || '');
+        }
+        applyingLocation = false;
       });
       document.getElementById('logout').addEventListener('click', () => {
         window.clearInterval(refreshTimer);
@@ -6497,7 +6633,7 @@
         operationsDetailPanel.replaceChildren();
         observationTab.clear();
         document.getElementById('dashboard').hidden = true;
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        window.history.replaceState(null, '', window.location.pathname);
         document.getElementById('admin-panel').hidden = true;
         document.getElementById('tab-button-users').hidden = true;
         document.getElementById('tab-button-groups').hidden = true;

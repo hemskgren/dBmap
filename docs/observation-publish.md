@@ -145,7 +145,7 @@ The Event analysis document keeps the association score unchanged and adds an Ev
 
 The estimated position is a distinct marker. A dashed circle uses a larger geographic radius for weak localization and a smaller one for useful localization. Those radii are qualitative. They are not calibrated uncertainty, a confidence radius, or a detection range, and geometric sensitivity is not drawn as that radius. Dotted lines connect every Event member to the estimate. A localization contributor uses a stronger purple line. A member that did not contribute uses an orange line. Each device is drawn once. Events that share a device keep a separate line to each estimate. Other devices remain on the device layer.
 
-The Map shows devices and the published analysis layer. It does not keep a permanent Events layer, select an Event, or filter the view by time.
+The Map shows devices and the published analysis layer. Devices View fits device locations. An analysis layer fits positioned Events and their quality rings; membership lines and unrelated device locations do not expand that fit. Event details can open an active layer with Show on Map when the Map is enabled. The action matches the persistent Event id and does not store a Map Object id on the Event. The Map does not keep a permanent Events layer and does not filter the view by time. Automatic refresh keeps the current viewport.
 
 ## Map Objects HTTP API
 
