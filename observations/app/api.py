@@ -57,6 +57,7 @@ from app.weather_service import (
     all_event_ids,
     cutoff_from_hours,
     event_ids_older_than,
+    read_stored_weather,
     read_weather,
     weather_ids_for,
 )
@@ -490,13 +491,23 @@ def remove_events(
     dependencies=[Depends(require_policy("weather.read", "weather"))],
 )
 def get_weather(
-    latitude: float = Query(ge=-90, le=90),
-    longitude: float = Query(ge=-180, le=180),
+    latitude: float | None = Query(default=None, ge=-90, le=90),
+    longitude: float | None = Query(default=None, ge=-180, le=180),
     at: AwareDatetime | None = None,
     ensure: bool = False,
+    record_id: str | None = None,
     db: Session = Depends(get_db),
 ) -> dict:
-    """Weather for one geographic point. The service snaps it to the configured grid."""
+    """Weather for one geographic point, or one stored record.
+
+    ``record_id`` returns that historical record and does not contact the supplier.
+    A point query snaps coordinates to the configured grid. ``ensure=true`` may
+    retrieve a missing hour; Event Details must not set it.
+    """
+    if record_id:
+        return read_stored_weather(db, record_id)
+    if latitude is None or longitude is None:
+        raise HTTPException(status_code=422, detail="latitude and longitude are required")
     return read_weather(db, latitude=latitude, longitude=longitude, at=at, ensure=ensure)
 
 

@@ -65,6 +65,17 @@ def test_grid_size_and_distinct_areas_do_not_share_records(monkeypatch):
         assert stockholm.json()["cell_id"] != sodertalje.json()["cell_id"]
         denied = client.delete("/api/v1/events/missing", headers=VIEWER)
         assert denied.status_code == 403
+        calls = client.adapter.calls
+        stored = client.get(
+            "/api/v1/weather", headers=VIEWER,
+            params={"record_id": stockholm.json()["record_id"]},
+        )
+        assert stored.status_code == 200
+        assert stored.json()["record_id"] == stockholm.json()["record_id"]
+        assert stored.json()["condition"] == "rain"
+        assert client.adapter.calls == calls
+        missing = client.get("/api/v1/weather", headers=ADMIN, params={"record_id": "missing"})
+        assert missing.status_code == 404
 
 
 def test_shared_weather_survives_one_event_and_leaves_with_the_last(monkeypatch):

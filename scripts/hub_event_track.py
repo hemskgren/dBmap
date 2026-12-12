@@ -501,11 +501,19 @@ def format_environmental_context_lines(weather: dict[str, Any] | None) -> list[s
     wind_speed = weather.get("wind_speed_ms")
     wind_dir = weather.get("wind_direction_deg")
     lines.append(f"  snapshot={fetched}")
+    condition = weather.get("condition")
+    gusts = weather.get("wind_gusts_ms")
+    precipitation = weather.get("precipitation_mm")
+    pressure = weather.get("pressure_hpa")
     lines.append(
-        f"  temp={temp if temp is not None else '-'}°C  "
+        f"  condition={condition if condition else '-'}  "
+        f"temp={temp if temp is not None else '-'}°C  "
         f"humidity={humidity if humidity is not None else '-'}%  "
         f"wind={wind_speed if wind_speed is not None else '-'} m/s "
         f"@ {wind_dir if wind_dir is not None else '-'}°"
+        + (f"  gusts={gusts} m/s" if gusts is not None else "")
+        + (f"  precipitation={precipitation} mm" if precipitation is not None else "")
+        + (f"  pressure={pressure} hPa" if pressure is not None else "")
     )
     return lines
 

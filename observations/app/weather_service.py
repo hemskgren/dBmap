@@ -46,6 +46,22 @@ def read_weather(
     return snapshot.as_dict()
 
 
+def read_stored_weather(db: Session, record_id: str) -> dict:
+    """Return one stored weather record. This does not contact the supplier."""
+    if not settings.weather_enabled:
+        raise HTTPException(status_code=404, detail="weather is disabled")
+    store = weather_store()
+    row = store.get(db, record_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="weather record not found")
+    supplier = db.scalar(
+        select(WeatherSupplier).where(WeatherSupplier.supplier_id == row.supplier_id)
+    )
+    if supplier is None:
+        raise HTTPException(status_code=404, detail="weather record not found")
+    return store._snapshot(row, supplier, from_cache=True, availability="ok").as_dict()
+
+
 def weather_ids_for(db: Session, event_ids: list[str]) -> dict[str, list[str]]:
     grouped: dict[str, list[str]] = {event_id: [] for event_id in event_ids}
     if not event_ids:

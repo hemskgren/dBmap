@@ -24,6 +24,7 @@ from lib.event_publish import (
     match_publication,
     records_from_result,
     resolve_relative_window,
+    stamp_persistent_event_refs,
 )
 
 
@@ -179,3 +180,59 @@ def test_records_include_candidates_without_position():
     assert "published_at" not in records[0]["analysis"]["provenance"]
     assert "localization" not in records[0]["analysis"]
     assert "payload" not in records[0]["analysis"]
+    assert records[0]["analysis"]["score"] == 4
+    assert "assessment" not in records[0]["analysis"]
+
+
+def test_assessment_is_preserved_without_changing_the_score():
+    member = SimpleNamespace(
+        node_id="SIM-EAR-004", observation_id="obs-1",
+        interval_start=datetime(2026, 5, 1, tzinfo=UTC),
+        interval_end=datetime(2026, 5, 1, 0, 2, tzinfo=UTC),
+        report_count=4, lifecycle_complete=True, sequence_gaps=0,
+        reports=[{"acoustic": {"assessment": {
+            "schema": "ear_hyp_v2",
+            "path": [{"id": "aircraft", "confidence": 0.4}, {"id": "helicopter", "confidence": 0.7}],
+        }}}],
+        classification={"source_family": "helicopter", "confidence": 0.9, "association_policy": "ignored"},
+    )
+    candidate = SimpleNamespace(
+        status="Promoted", candidate_id="cand-1", event_id="event-1",
+        members=[member], score=5, score_breakdown={"temporal": 2, "installation": 2, "bearing": 1},
+        qualitative_uncertainty="moderate", evidence_notes=["joined"],
+        localization=SimpleNamespace(
+            status="weak", latitude=59.3, longitude=18.1, selection_method="consensus",
+            quality_notes=["spread"], contributing_ears=["SIM-EAR-004", "SIM-EAR-005"],
+            evaluation_time_utc=datetime(2026, 5, 1, tzinfo=UTC),
+            calibrated_uncertainty_m=None,
+            details={"bearing_selection_mode": "common_epoch", "position_withheld": False},
+        ),
+        updated_at=datetime(2026, 5, 1, tzinfo=UTC),
+    )
+    result = SimpleNamespace(
+        correlation=SimpleNamespace(
+            candidates=[candidate], events=[],
+            parameters={"allow_long_range_sim_ears": False},
+        ),
+        snapshot=SimpleNamespace(snapshot_id=9, fetch_meta={"complete_snapshot": True}),
+    )
+    analysis = records_from_result(result, source_hub_id="se-sth-01")[0]["analysis"]
+    assert analysis["score"] == 5
+    assert analysis["score_breakdown"] == {"temporal": 2, "installation": 2, "bearing": 1}
+    assert analysis["assessment"]["disagreement"] is False
+    assert analysis["assessment"]["contributors"][0]["label"] == "aircraft > helicopter"
+    assert analysis["assessment"]["association_policy"].startswith("assessment is not")
+    assert analysis["members"][0]["classification"]["association_policy"] == "ignored"
+    assert "reports" not in analysis["members"][0]
+    assert analysis["duration_seconds"] == 120
+    assert analysis["localization"]["contributor_count"] == 2
+    assert analysis["localization"]["calibrated_uncertainty_available"] is False
+    content = {"events": [{"id": "event-1"}], "localizations": [{"event_id": "event-1"}]}
+    stamp_persistent_event_refs(content, {})
+    assert "persistent_event_id" not in content["events"][0]
+    stamp_persistent_event_refs(content, {"event-1": {
+        "event_id": "be51fdbb-2929-4681-a5f8-c213aab259c4",
+        "weather_summary": "rain, 11°C",
+    }})
+    assert content["localizations"][0]["persistent_event_id"].startswith("be51fdbb")
+    assert content["events"][0]["id"] == "event-1"

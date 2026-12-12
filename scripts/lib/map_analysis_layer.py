@@ -286,6 +286,8 @@ def serialize_analysis_map_layer(
 
     published_count = 0
     withheld_count = 0
+    from lib.event_publish import assessment_text
+
     for event in events:
         localization = event.localization
         published = localization_is_published(localization)
@@ -304,7 +306,23 @@ def serialize_analysis_map_layer(
             "membership_observation_ids": list(event.observation_ids),
             "status": "promoted",
             "score": event.score,
+            "report_count": sum(int(member.report_count) for member in event.members),
         }
+        member_starts = [
+            member.interval_start for member in event.members if member.interval_start is not None
+        ]
+        member_ends = [
+            member.interval_end for member in event.members if member.interval_end is not None
+        ]
+        interval_start = _iso_utc(min(member_starts) if member_starts else None)
+        interval_end = _iso_utc(max(member_ends) if member_ends else None)
+        if interval_start is not None:
+            event_marker["interval_start_utc"] = interval_start
+        if interval_end is not None:
+            event_marker["interval_end_utc"] = interval_end
+        summary = assessment_text(list(event.members))
+        if summary is not None:
+            event_marker["assessment_summary"] = summary
         promoted_at = _iso_utc(event.promoted_at or event.created_at)
         if promoted_at is not None:
             event_marker["time_utc"] = promoted_at
@@ -351,7 +369,15 @@ def serialize_analysis_map_layer(
             "coordinate_source": "published_localization",
             "selection_method": localization.selection_method,
             "not_ground_truth": True,
+            "score": event.score,
+            "state": "promoted",
         }
+        if interval_start is not None:
+            loc_marker["interval_start_utc"] = interval_start
+        if interval_end is not None:
+            loc_marker["interval_end_utc"] = interval_end
+        if event_marker.get("assessment_summary"):
+            loc_marker["assessment_summary"] = event_marker["assessment_summary"]
         loc_marker.update(localization_evidence_fields(localization))
         loc_time = _iso_utc(localization.evaluation_time_utc)
         if loc_time is not None:

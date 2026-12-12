@@ -73,32 +73,106 @@ function coordinates(value) {
   return [value?.lat, value?.lon];
 }
 
-export function layerObjects(content) {
+export const LOCALIZATION_QUALITY_RADIUS_M = {weak: 800, useful: 250};
+const ESTIMATE_COLOR = '#6d28d9';
+const CONTRIBUTOR_COLOR = '#7c3aed';
+const MEMBER_COLOR = '#ea580c';
+const EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const QUALITY_NOTE = 'Dashed circle: qualitative localization quality only. A larger circle is weak and a smaller circle is useful. It is not a calibrated uncertainty area, confidence radius, or detection range. Dotted lines show which devices contributed to the estimate.';
+
+function finitePair(entry) {
+  const latitude = Number(entry?.lat);
+  const longitude = Number(entry?.lon);
+  return Number.isFinite(latitude) && Number.isFinite(longitude) ? [latitude, longitude] : null;
+}
+
+function eventLink(entry, base) {
+  const id = entry?.persistent_event_id;
+  return typeof id === 'string' && EVENT_ID.test(id) ? `${base || ''}/?event=${id}#events` : '';
+}
+
+function summaryLines(entry) {
+  const devices = entry.membership_ear_count ?? (entry.membership_ear_ids || []).length;
+  const observations = entry.membership_observation_count
+    ?? (entry.membership_observation_ids || []).length;
+  const contributors = entry.contributing_ears || entry.localization_contributing_ears || [];
+  const status = entry.localization_status || entry.status;
+  return [
+    entry.interval_start_utc || entry.interval_end_utc
+      ? `Interval: ${entry.interval_start_utc || '?'} – ${entry.interval_end_utc || '?'}` : '',
+    entry.common_epoch_utc ? `Localization epoch: ${entry.common_epoch_utc}` : '',
+    entry.state || entry.status ? `State: ${entry.state || entry.status}` : '',
+    devices || observations ? `Devices: ${devices}; observations: ${observations}` : '',
+    entry.assessment_summary ? `Assessment: ${entry.assessment_summary}` : '',
+    entry.score == null ? '' : `Association score: ${entry.score}`,
+    status ? `Localization: ${status}; contributors: ${contributors.length}` : '',
+    entry.weather_summary ? `Weather: ${entry.weather_summary}` : '',
+    entry.persistent_event_id ? `Event: ${entry.persistent_event_id}` : '',
+    QUALITY_NOTE,
+  ].filter(Boolean);
+}
+
+export function layerObjects(content, options = {}) {
   const objects = [];
-  const position = entry => ({latitude: entry?.lat, longitude: entry?.lon});
+  const base = options.eventBase || '';
   if (Array.isArray(content.points) && content.points.length > 1) {
     objects.push({id: 'route', kind: 'polyline', color: '#15803d',
       positions: content.points.map(coordinates),
       label: [content.title || 'Ground-truth route', content.description].filter(Boolean).join('\n')});
   }
-  for (const [collection, title, color] of [
-    ['observations', 'Observation', '#2457a7'],
-    ['events', 'Event', '#ea580c'],
-    ['localizations', 'Estimated localization', '#7c3aed'],
-  ]) {
-    if (!Array.isArray(content[collection])) continue;
-    for (const [index, entry] of content[collection].entries()) {
-      if (!entry || typeof entry !== 'object') continue;
-      const fields = [entry.label || title, entry.node_id, entry.time_utc || entry.event_time_utc,
-        entry.confidence == null ? '' : `Confidence: ${entry.confidence}`];
-      objects.push({id: `${collection}:${entry.id ?? entry.observation_id ?? entry.event_id ?? index}`,
-        kind: 'marker', color, ...position(entry), label: fields.filter(Boolean).join('\n')});
+  const localizations = Array.isArray(content.localizations) ? content.localizations : [];
+  const contributors = new Set(localizations.flatMap(entry => entry?.contributing_ears || []));
+  const observations = Array.isArray(content.observations) ? content.observations : [];
+  for (const [index, entry] of observations.entries()) {
+    const position = finitePair(entry);
+    if (!entry || !position) continue;
+    const contributor = contributors.has(entry.node_id);
+    const member = Boolean(entry.event_id);
+    objects.push({
+      id: `observations:${entry.id ?? index}`,
+      kind: 'marker',
+      color: contributor ? CONTRIBUTOR_COLOR : member ? MEMBER_COLOR : '#2457a7',
+      latitude: position[0], longitude: position[1],
+      label: [entry.label || entry.node_id || 'Observation',
+        contributor ? 'Localization contributor' : member ? 'Event member' : 'Observation',
+      ].filter(Boolean).join('\n'),
+    });
+  }
+  for (const [index, entry] of localizations.entries()) {
+    const position = finitePair(entry);
+    if (!entry || !position) continue;
+    const status = entry.status;
+    if (status !== 'weak' && status !== 'useful') continue;
+    const label = [entry.label || 'Estimated position', ...summaryLines(entry)].join('\n');
+    const link = eventLink(entry, base);
+    objects.push({
+      id: `localizations:${entry.id ?? index}`, kind: 'marker', color: ESTIMATE_COLOR,
+      latitude: position[0], longitude: position[1], label, link,
+    });
+    objects.push({
+      id: `quality:${entry.id ?? index}`, kind: 'circle', color: ESTIMATE_COLOR,
+      latitude: position[0], longitude: position[1],
+      radius: LOCALIZATION_QUALITY_RADIUS_M[status],
+      dashArray: '6 8', weight: 1.5, opacity: 0.75, fillOpacity: 0.12,
+      label, link,
+    });
+    for (const observation of observations) {
+      if (!contributors.has(observation?.node_id) || observation.event_id !== entry.event_id) continue;
+      const origin = finitePair(observation);
+      if (!origin) continue;
+      objects.push({
+        id: `contribution:${entry.id}:${observation.node_id}`,
+        kind: 'polyline', color: CONTRIBUTOR_COLOR, dashArray: '2 6', weight: 2, opacity: 0.85,
+        positions: [origin, position],
+        label: `${observation.node_id} contributed to the estimate. This line is not a bearing ray.`,
+      });
     }
   }
   return objects;
 }
 
-export function mapCatalog(objects) {
+export function mapCatalog(objects, options = {}) {
+  const base = options.eventBase || '';
   const views = new Map();
   const layers = new Map();
   for (const object of objects) {
@@ -111,7 +185,8 @@ export function mapCatalog(objects) {
     const id = JSON.stringify([viewId, meta.layer || object.id]);
     // The API orders newest publications first.
     if (layers.has(id)) continue;
-    layers.set(id, {id, title: meta.title || meta.layer, load: () => layerObjects(object.content)});
+    layers.set(id, {id, title: meta.title || meta.layer,
+      load: () => layerObjects(object.content, {eventBase: base})});
     views.get(viewId).layerIds.push(id);
   }
   return {views: [...views.values()].sort((a, b) => a.title.localeCompare(b.title)), layers: [...layers.values()]};
@@ -150,7 +225,14 @@ async function start(root) {
     get tileProvider() {
       return JSON.parse(window.DBMAP_MAP_TILE_PROVIDER || 'null');
     },
-    showDevicesWithLayers: false,
+    showDevicesWithLayers: true,
+    legend: [
+      {color: '#6d28d9', glyph: 'dot', label: 'Estimated position'},
+      {color: '#7c3aed', glyph: 'dot', label: 'Localization contributor'},
+      {color: '#ea580c', glyph: 'dot', label: 'Event member, not a contributor'},
+      {color: '#2457a7', glyph: 'dot', label: 'Other device'},
+      {label: 'Dashed circle: weak (larger) or useful (smaller) localization quality. Not a calibrated uncertainty or detection range.'},
+    ],
     async loadDevices() {
       const now = Date.now();
       const reports = capabilities.observations ? collectPages(get, '/api/v1/observations', 'reports', {
@@ -170,7 +252,7 @@ async function start(root) {
     loadCatalog: capabilities.mapObjects ? async () => {
       const result = await get('/api/v1/map-objects');
       if (!Array.isArray(result?.objects)) throw new Error('Map Objects unavailable.');
-      return mapCatalog(result.objects);
+      return mapCatalog(result.objects, {eventBase: base});
     } : undefined,
     async confirmEnabled() {
       const response = await fetch(`${base}/display-config.js`, {cache: 'no-store'});

@@ -133,7 +133,15 @@ An Event list snapshot fixes which stored rows are included. A later revision of
 
 ## Weather references
 
-Same-installation publication resolves one representative point per Event and asks the destination `GET /api/v1/weather?ensure=true` for each UTC hour the Event interval covers. The point is the published estimate when localization is published, otherwise the mean of contributing installation coordinates, otherwise `DBMAP_WEATHER_REGION_LATITUDE` and `DBMAP_WEATHER_REGION_LONGITUDE`. The destination stores the shared weather record and the Event reference. A later publication keeps an existing reference for that hour. A fetch failure still publishes the Event, with no reference for the hours that failed. A different `--publish-target` omits weather record ids.
+Same-installation publication resolves one representative point per Event and asks the destination `GET /api/v1/weather?ensure=true` for each UTC hour the Event interval covers. The point is the published estimate when localization is published, otherwise the mean of contributing installation coordinates, otherwise `DBMAP_WEATHER_REGION_LATITUDE` and `DBMAP_WEATHER_REGION_LONGITUDE`. The destination stores the shared weather record and the Event reference. A later publication keeps an existing reference for that hour. A fetch failure still publishes the Event, with no reference for the hours that failed. A different `--publish-target` omits weather record ids. `GET /api/v1/weather?record_id=` reads one stored record and does not contact the supplier. Event Details uses that form. It does not send `ensure=true`.
+
+The Event analysis document keeps the association score unchanged and adds an Event-level summary of assessments the member Observations already reported, plus member intervals, report counts, lifecycle completeness, sequence gaps, association settings, and the localization diagnostics that belong to that Event. It does not copy raw Observation reports. Assessment is not an association input. A later publication of the same members can add this summary without changing the Event id, membership, or existing weather references. Repeating that same analysis is unchanged.
+
+## Map presentation
+
+`publish map` still publishes a temporary analysis layer without creating or modifying Events. When a marker already corresponds to a stored Event, the layer records that Event id and a short summary of its stored weather. The analysis reference (`event-` or `cand-`) stays the transient id. The Map uses it only as the overlay identity.
+
+The estimated position is a distinct marker. A dashed circle uses a larger geographic radius for weak localization and a smaller one for useful localization. Those radii are qualitative. They are not calibrated uncertainty, a confidence radius, or a detection range, and geometric sensitivity is not drawn as that radius. Dotted lines connect localization contributors to the estimate. Event members that did not contribute stay visible without a line. Other devices remain on the device layer. A permanent Events map layer is a future capability and is not created here.
 
 ## Map Objects HTTP API
 

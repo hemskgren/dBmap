@@ -47,6 +47,26 @@ const analysis = {observations:[{id:'one',lat:10,lon:20,signal_level_dbfs:-11}]}
 assert.equal(layerObjects(route)[0].kind, 'polyline');
 assert.equal(layerObjects(analysis)[0].kind, 'marker');
 assert.doesNotMatch(JSON.stringify(layerObjects(analysis)), /dbfs|-11/i);
+const rich = {
+  observations: [
+    {id:'a', lat:59.35, lon:18.05, node_id:'SIM-A', event_id:'event-1'},
+    {id:'b', lat:59.33, lon:18.12, node_id:'SIM-B', event_id:'event-1'},
+    {id:'c', lat:59.32, lon:18.05, node_id:'SIM-C', event_id:'event-1'},
+  ],
+  localizations: [{
+    id:'loc-1', lat:59.34, lon:18.08, status:'weak', event_id:'event-1', score:5,
+    contributing_ears:['SIM-A','SIM-B'], membership_ear_ids:['SIM-A','SIM-B','SIM-C'],
+    persistent_event_id:'be51fdbb-2929-4681-a5f8-c213aab259c4',
+  }],
+};
+const drawn = layerObjects(rich, {eventBase: ''});
+assert.equal(drawn.filter(item => item.kind === 'circle').length, 1);
+assert.equal(drawn.find(item => item.kind === 'circle').radius, 800);
+assert.equal(drawn.filter(item => item.kind === 'polyline').length, 2);
+assert.equal(drawn.filter(item => item.kind === 'marker' && item.color === '#ea580c').length, 1);
+assert.match(drawn.find(item => item.id === 'localizations:loc-1').link, /event=be51fdbb/);
+const withheld = layerObjects({localizations:[{id:'x', lat:1, lon:2, status:'unavailable', contributing_ears:['SIM-A']}]});
+assert.equal(withheld.length, 0);
 const rows = [
   {id:'route',namespace:'demo',metadata:{kind:'map-layer',dataset:'demo',layer:'route'},content:route},
   {id:'analysis',namespace:'demo',metadata:{kind:'map-layer',dataset:'demo',layer:'analysis'},content:analysis},

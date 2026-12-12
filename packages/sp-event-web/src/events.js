@@ -161,7 +161,8 @@
       add('Interval', `${formatTime(event.interval_start_utc)} – ${formatTime(event.interval_end_utc)}`);
       add('Updated', formatTime(event.updated_at));
       if (event.promoted_at) add('Promoted', formatTime(event.promoted_at));
-      if (Array.isArray(event.weather_record_ids) && event.weather_record_ids.length) {
+      if (typeof renderAnalysis !== 'function'
+          && Array.isArray(event.weather_record_ids) && event.weather_record_ids.length) {
         add('Weather', event.weather_record_ids.join(', '));
       }
       panel.append(facts);
@@ -319,6 +320,11 @@
       select() {
         document.getElementById('event-auto-refresh').checked = state.autoRefresh;
         refresh({ force: state.autoRefresh || !state.pagination });
+      },
+      focus(eventId) {
+        state.selectedId = eventId || null;
+        state.page = 1;
+        refresh({ force: true });
       },
       start() {
         state.autoRefresh = true;
