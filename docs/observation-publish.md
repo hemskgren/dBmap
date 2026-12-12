@@ -1,8 +1,8 @@
 # Observation publishing CLI
 
 Laptop / Hub-host tool that runs the existing Cross-EAR `analyze()` pipeline on a
-**complete** Hub Observation snapshot and optionally publishes an
-**analysis-only** overlay to Map Objects for the Hub map dataset selector.
+**complete** Observations snapshot and optionally publishes an
+**analysis-only** overlay to Map Objects for the map dataset selector.
 
 Map Objects are temporary and expire at their configured TTL. `publish events` stores durable Events through the Observations Events API.
 
@@ -10,7 +10,7 @@ Map Objects are temporary and expire at their configured TTL. `publish events` s
 
 - Hub reachable over HTTPS with project `.env` (`DBMAP_LAN_IP`, `DBMAP_ADMIN_TOKEN`, CA).
 - Observations service running (it starts with the default Compose project) for `publish map`.
-- Ears (or SIM-EAR) must have already ingested Observation reports into Hub.
+- Ears (or SIM-EAR) must have already delivered Observation reports to Observations.
 
 ## Read-only analysis
 
@@ -22,7 +22,7 @@ uv run python scripts/hub_event_track.py brief
 
 `analyze` is compact by default; `--detailed` retains the full diagnostic
 report. Both commands use the same inclusive, timezone-required ISO datetime
-format and filter report `event_time_utc` after fetching a complete Hub snapshot:
+format and filter report `event_time_utc` after fetching a complete Observations snapshot:
 
 ```bash
 uv run python scripts/observation_publish.py analyze \
@@ -57,7 +57,7 @@ Layers with another name, dataset, or namespace remain available.
   --ttl-seconds 3600
 ```
 
-Publication stores the layer for a map consumer. Live SP Map integration is deferred.
+Publication stores the layer for the Map. On a Local installation with `SP_MAP_ENABLED=true`, the dataset selector can show that layer.
 
 ### Map semantics
 
@@ -75,7 +75,7 @@ omitted unless a calibrated uncertainty model is present (today: never).
 
 ## Safety notes
 
-- Uses Hub, Events, and Map Objects **HTTPS APIs** only — never Hub SQLite.
+- Uses the Observations, Events, Map Objects, and device **HTTPS APIs** only. It does not open a database file.
 - Incomplete snapshots block both `analyze` and `publish`.
 - Dataset replacement is scoped by namespace, dataset, and layer; the tool never issues a
   namespace-wide clear.
@@ -121,7 +121,7 @@ The source connection fetches Observations, devices, and `GET /api/v1/hub/status
 
 `provenance.source_hub_id` on each published Event is the source installation id from that status response. Matching considers only stored Events with that same source installation, so one Local installation cannot update another's Event when a device id, Observation id, or analysis reference coincides. The Event UUID is created by the destination and is kept across membership growth and promotion. `device_id` remains the source installation's existing device id.
 
-Regional Observations is not activated by this command. A Regional destination requires that installation's Events or Map Objects route and authorization to already be available. Regional execution remains deferred.
+The Regional installation does not run Observations. `--publish-target regional` can write only when that installation already serves the Events or Map Objects route and accepts the Regional token.
 
 ## Publication limitations
 
@@ -135,7 +135,7 @@ An Event list snapshot fixes which stored rows are included. A later revision of
 
 Same-installation publication resolves one representative point per Event and asks the destination `GET /api/v1/weather?ensure=true` for each UTC hour the Event interval covers. The point is the published estimate when localization is published, otherwise the mean of contributing installation coordinates, otherwise `DBMAP_WEATHER_REGION_LATITUDE` and `DBMAP_WEATHER_REGION_LONGITUDE`. The destination stores the shared weather record and the Event reference. A later publication keeps an existing reference for that hour. A fetch failure still publishes the Event, with no reference for the hours that failed. A different `--publish-target` omits weather record ids. `GET /api/v1/weather?record_id=` reads one stored record and does not contact the supplier. Event Details uses that form. It does not send `ensure=true`.
 
-Event intervals keep the sub-second precision of the member report times. `--since` and `--until` compare `event_time_utc` and are inclusive. A whole-second `--until` such as `2026-12-12T11:57:33Z` is 11:57:33.000000Z, so a report at `11:57:33.079784Z` is outside that bound. The verified independent-detection snapshot has 102 reports for the three member Observations. Republishing with the stored interval after it had been truncated to `11:57:33Z` kept 101 of them and left out `SIM-EAR-004` sequence 42, the END report at `2026-12-12T11:57:33.079784Z`. That comparison uses `event_time_utc`, not the Hub receipt time. Repeating the analysis with `--until 2026-12-12T11:57:33.079784Z` includes all 102 reports.
+Event intervals keep the sub-second precision of the member report times. `--since` and `--until` compare `event_time_utc` and are inclusive. A whole-second `--until` is that second with zero microseconds, so a report later in the same second is outside the bound. The comparison uses `event_time_utc`, not the time the report was received.
 
 The Event analysis document keeps the association score unchanged and adds an Event-level summary of assessments the member Observations already reported, plus member intervals, report counts, lifecycle completeness, sequence gaps, association settings, and the localization diagnostics that belong to that Event. It does not copy raw Observation reports. Assessment is not an association input. A later publication of the same members can add this summary without changing the Event id, membership, or existing weather references. Repeating that same analysis is unchanged.
 
@@ -143,9 +143,9 @@ The Event analysis document keeps the association score unchanged and adds an Ev
 
 `publish map` still publishes a temporary analysis layer without creating or modifying Events. When a marker already corresponds to a stored Event, the layer records that Event id and a short summary of its stored weather. The analysis reference (`event-` or `cand-`) stays the transient id. The Map uses it only as the overlay identity.
 
-The estimated position is a distinct marker. A dashed circle uses a larger geographic radius for weak localization and a smaller one for useful localization. Those radii are qualitative. They are not calibrated uncertainty, a confidence radius, or a detection range, and geometric sensitivity is not drawn as that radius. Dotted lines connect every Event member to the estimate. A localization contributor uses a stronger purple line. A member that did not contribute uses an orange line. Each device is drawn once. Events that share a device keep a separate line to each estimate. Other devices remain on the device layer. A permanent Events map layer is a future capability and is not created here.
+The estimated position is a distinct marker. A dashed circle uses a larger geographic radius for weak localization and a smaller one for useful localization. Those radii are qualitative. They are not calibrated uncertainty, a confidence radius, or a detection range, and geometric sensitivity is not drawn as that radius. Dotted lines connect every Event member to the estimate. A localization contributor uses a stronger purple line. A member that did not contribute uses an orange line. Each device is drawn once. Events that share a device keep a separate line to each estimate. Other devices remain on the device layer.
 
-Selecting an Event, highlighting its relationships, filtering the Map by time, and advanced decluttering are future Map improvements. They are not implemented.
+The Map shows devices and the published analysis layer. It does not keep a permanent Events layer, select an Event, or filter the view by time.
 
 ## Map Objects HTTP API
 
@@ -199,9 +199,9 @@ place means that list was unavailable; a zero is a completed count. The
 legend states the same abbreviations. Published acoustic levels are omitted
 from map popups.
 
-Regional Web uses the same client with its own device inventory. Regional
-Observation counts and publication views remain disabled pending activation
-of those capabilities.
+Regional Web uses the same client with its own device inventory. The Regional
+installation does not run Observations, so it does not show Observation
+counts or publication views.
 
 The Web service accepts an optional `DBMAP_MAP_TILE_PROVIDER` JSON setting
 for the basemap. Set it in the installation environment and recreate only

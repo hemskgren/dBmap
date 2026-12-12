@@ -61,8 +61,10 @@ and [ADR 0003](../../adr/0003-critical-observation-path-and-shared-evidence.md) 
 | Generic Analysis Scheduler / Resource Manager | Not implemented (`proposed` direction in ADR 0003) |
 | Tier / priority analysis policy | Not implemented |
 | Contract catalog / multi-engine bus | Not implemented |
-| Hub-persisted Event/Track entities | Not implemented (protocol Event ID reserved) |
+| Track resource | Not implemented. A report may include `identity.track_id`. That field is metadata on the stored report, not a Track API. |
 | Critical Observation Path | **EAR product** proposal (ADR 0003) — must **not** become Platform-owned policy |
+
+Observations stores persistent Events outside this firmware map. An Event is `candidate` or `promoted` and is written by publication. The device protocol does not allocate that Event.
 
 Evidence acquisition/retention vs deferred analysis scheduling is an
 **architectural principle** for future Platform work; it is not a shipped

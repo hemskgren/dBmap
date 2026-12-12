@@ -44,10 +44,12 @@ Architecture Decision Records may keep the decision, the rationale, the
 alternatives, and the consequences, including an earlier decision. Release
 notes and changelogs may keep historical change records.
 
-When a change alters system behavior, update the affected product
-documentation in the same change. Correct or remove a description that no
-longer matches the system. Do not leave the old description in place with a
-phase note or a completion annotation.
+When a change alters system architecture, service ownership, an API or
+protocol contract, configuration, security, or operational behavior, update
+the affected product documentation in the same change. The implementation
+must not leave that documentation describing obsolete behavior. Correct or
+remove a description that no longer matches the system. Do not leave the old
+description in place with a phase note or a completion annotation.
 
 ## Where to learn the system
 

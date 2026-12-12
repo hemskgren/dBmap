@@ -26,9 +26,9 @@ unknown versions rather than silently interpreting them as version 1.
 | --- | --- |
 | Node ID | Assigned by the hub. Physical Outputs use `OUT-<sequence>`, physical Ears use `EAR-<sequence>`, and simulated Ears use `SIM-EAR-<sequence>` (for example `SIM-EAR-001`). The sequence is at least three digits and may grow. IDs are case-insensitive for API lookup; MQTT topic node slugs are lowercase. |
 | Observation ID | UUID in `identity.observation_id`. It labels one observation episode on the Ear; the same ID may appear on multiple MQTT payloads when emissions share an episode (different `sequence_number` values). |
-| Sequence number | Monotonic per Ear in `identity.sequence_number`. Together with `identity.node_id` it is the hub deduplication key: re-publishing the same pair does not create another row. A conflicting `observation_id` for an already stored sequence is rejected. |
-| Event ID | Reserved for a future hub-correlated event. No event message, allocation rule, or API is currently implemented. |
-| Track ID | Optional UUID in `identity.track_id`. Labels physical or acoustic continuity across Observation report episodes on one Ear. Omitted or null on older firmware. Hub accepts and stores the value; it does not mint tracks or correlate Events from it yet. Report rotation keeps the same `track_id` while minting a new `observation_id`. Platform terminology: [Sensor Platform architecture](./sensor-platform-architecture.md). |
+| Sequence number | Monotonic per Ear in `identity.sequence_number`. Together with `identity.node_id` it is the Observations deduplication key: re-publishing the same pair does not create another report row. A conflicting `observation_id` for an already stored sequence is rejected. |
+| Event ID | Not a field the device uses to allocate a persistent Event. Observations stores Events at `/api/v1/events` with state `candidate` or `promoted`. Publication writes them. See Event publication matching below. |
+| Track ID | Optional UUID in `identity.track_id`. It labels physical or acoustic continuity across Observation episodes on one Ear. Omitted or null on older firmware. Observations stores the value with the report. It does not mint a Track, and there is no Track API. Report rotation keeps the same `track_id` while minting a new `observation_id`. |
 
 Simulator identities are deliberately separate from physical Ear identities.
 Only simulated Ear registrations may request a `SIM-EAR-*` identity; Output
@@ -71,8 +71,9 @@ v1 payloads (top-level `observation_id`, `duration_ms`, and similar) are
 [Ear simulator — clear observations](./simulator.md#clear-observations-keep-sim-ears).
 
 Required top-level keys: `protocol_version`, `message_type`, `identity`,
-`context`, `acoustic`, `spatial`. The hub validates the envelope, the node
-identity, and Ear registration before persistence.
+`context`, `acoustic`, `spatial`. Observations validates the envelope and
+the device identity against the topic before persistence. Hub remains the
+owner of Ear registration.
 
 ```json
 {
@@ -200,7 +201,7 @@ Path; ADR 0003). Omit the field (or send JSON `null`) on normal Observations.
 Unknown origin strings and unknown context keys are rejected (`extra` forbid).
 
 `context.event_time_utc` must include a timezone and marks the beginning of
-the observation interval; the hub normalizes it to UTC.
+the observation interval. Observations normalizes it to UTC.
 `interval_duration_ms` is the interval length;
 `episode_duration_ms` spans the Ear episode when emissions share an
 `observation_id`. `timing_quality` is `synchronized`, `estimated`, or
@@ -213,15 +214,14 @@ null; when present they use strict nested objects (`extra` forbidden). These
 envelope, not universal platform requirements
 ([Sensor Platform architecture](./sensor-platform-architecture.md)).
 Do not place EAR hypotheses in `classification.hints`. `spatial.position` is
-reserved (currently `null`). A future `unique_tracks` API metric (distinct
-`track_id`) is a separate follow-up; `unique_observations` continues to count
-distinct `observation_id` values only.
+reserved (currently `null`). `unique_observations` counts distinct
+`observation_id` values only. `track_id` is not a separate counted resource.
 
 #### `acoustic.assessment` schemas
 
 | Schema | Shape | Notes |
 | --- | --- | --- |
-| `ear_hyp_v1` | `primary.family` + `tier` (`possible`\|`probable`); optional `alternates` / `clutter` | Legacy EAR hypothesis. Hub still accepts. Does **not** carry per-level confidence. |
+| `ear_hyp_v1` | `primary.family` + `tier` (`possible`\|`probable`); optional `alternates` / `clutter` | Legacy EAR hypothesis. Observations still accepts it. It does **not** carry per-level confidence. |
 | `ear_hyp_v2` | Ordered `path[]` of `{id, confidence}` (0.0–1.0), root→deepest | Progressive taxonomy reporting. Confidence is independent of depth. Not a silent reinterpretation of v1. |
 
 Example `ear_hyp_v2`:
@@ -238,9 +238,9 @@ Example `ear_hyp_v2`:
 }
 ```
 
-A path may stop at a broad node (e.g. only `ALARM`). Hub stores each MQTT report
-as today; refinement keeps the same `identity.observation_id` with a new
-`sequence_number`.
+A path may stop at a broad node (e.g. only `ALARM`). Observations stores each
+accepted MQTT report. Refinement keeps the same `identity.observation_id` with
+a new `sequence_number`.
 
 Retained observations are rejected. Duplicate MQTT delivery is safe when the
 same `(node_id, sequence_number)` pair is reused. Stored `payload_json` preserves
@@ -342,8 +342,8 @@ Distinguish three layers when debugging:
    counters). May occur while MQTT is down.
 2. **MQTT publish attempts** — Ear increments `sequence_number` only when it
    builds and publishes a payload. Refused L0 / missing measurements do **not**
-   create a Hub row; watch Ear logs for refuse / drop counters.
-3. **Hub-accepted records** — one row per unique `(node_id, sequence_number)`.
+   create a stored report; watch Ear logs for refuse / drop counters.
+3. **Stored reports** — Observations keeps one row per unique `(node_id, sequence_number)`.
    Dedup returns success without a second row.
 
 Reconciliation procedure: for a time window, list Ear serial/MQTT sequence
@@ -632,9 +632,11 @@ but is not yet delivered over MQTT, and firmware does not yet apply or
 acknowledge configuration revisions. That synchronization behavior must be
 defined before configuration delivery is treated as operational.
 
-## Hub API surface
+## HTTPS API surface
 
-The current relevant HTTPS API endpoints are:
+Nginx exposes these routes on the installation origin. Device, session, user, and group routes are served by Hub. Observation reports, Events, and Weather are served by Observations.
+
+The current relevant endpoints are:
 
 | Endpoint | Purpose | Authentication |
 | --- | --- | --- |
@@ -649,6 +651,7 @@ The current relevant HTTPS API endpoints are:
 | `PUT /api/v1/devices/{device_id}/lifecycle` | Activate or deactivate the device, including broker authorization. | Admin bearer token |
 | `PUT /api/v1/devices/{device_id}/installation` | Store mandatory WGS84 latitude/longitude and optional placement metadata. | Admin bearer token |
 | `GET /api/v1/observations` | Read persisted observation reports as `{pagination, reports}` (shared pagination contract; collection key remains `reports`). | Admin or viewer bearer token |
+| `GET /api/v1/weather` | Read one shared Weather record by `record_id`, or a grid cell for `latitude` and `longitude`. `record_id` does not contact the supplier. `ensure=true` may retrieve a missing hour for publication. Event Details does not set `ensure`. | Admin or viewer bearer token |
 | `GET /api/v1/events` | Read persistent Events as `{pagination, events}`. Filters: `state` (`candidate` or `promoted`), `device_id`, `observation_id`, `analysis_ref`, and optional overlapping `interval_from` / `interval_until`. | Admin or viewer bearer token |
 | `GET /api/v1/events/{event_id}` | Read one Event, including members and the opaque analysis object. | Admin or viewer bearer token |
 | `POST /api/v1/events` | Create one Event. This is not idempotent; the publisher matches an existing Event and uses PUT. | Admin bearer token |
@@ -720,9 +723,7 @@ Matching is a read followed by one POST or PUT. It does not lock the destination
 
 An Event list snapshot fixes which `events.id` values are included. It does not freeze the later contents of those rows. A revision of an included Event remains visible. An Event created after the snapshot starts is excluded. An interval filter omits an Event that has no endpoint when that bound is set.
 
-The local web UI accepts an admin or viewer bearer token. Viewer access is
-limited to session, Hub status, device summaries, device details, and
-observations; it does not include node list or write actions. Device status
+The local web UI accepts an admin or viewer bearer token. Viewer access follows the GET routes marked for a viewer in the table above, including observations and Events. Write routes stay with the administrator. Device status
 is derived from the most recent Hub keepalive: online within `DBMAP_DEVICE_ONLINE_WINDOW_S` (default 90 seconds),
 otherwise offline. See the [local deployment guide](./local-deployment.md)
 for configuring the two local tokens.
