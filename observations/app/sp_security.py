@@ -13,7 +13,7 @@ from app.db import engine
 SECURITY_BASE_PATH = "/api/v1/security/observations"
 SERVICE_ID = "observations"
 # Both Local participants use the deployment's shared dbmap.authz module.
-POLICY_DIGEST = "c045e8cf1601cc466315bf6fd5e3034d141b0c1253899ce9c2130186e8f64ad7"
+POLICY_DIGEST = "6e821184f6de1682d74d6e91eef3f168660eeae86df8dcf2237d59355c3ac466"
 
 security = SecurityHost(engine, application_revision=os.getenv("SP_APPLICATION_REVISION"))
 
@@ -93,6 +93,7 @@ def policies():
         "map_objects.read",
         "map_objects.write",
         "map_objects.delete",
+        "events.write",
     ):
         yield PolicyDescription(
             id=f"admin/{action}",
@@ -104,6 +105,10 @@ def policies():
     for role, predicate in (("admin", "Authenticated administrator"), ("viewer", "Authenticated viewer")):
         yield PolicyDescription(
             id=f"{role}/observations.read", layer="policy", action="observations.read",
+            predicate=predicate, enforcement="enforced",
+        )
+        yield PolicyDescription(
+            id=f"{role}/events.read", layer="policy", action="events.read",
             predicate=predicate, enforcement="enforced",
         )
     yield PolicyDescription(

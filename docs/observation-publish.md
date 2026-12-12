@@ -4,7 +4,7 @@ Laptop / Hub-host tool that runs the existing Cross-EAR `analyze()` pipeline on 
 **complete** Hub Observation snapshot and optionally publishes an
 **analysis-only** overlay to Map Objects for the Hub map dataset selector.
 
-Map Objects are temporary and expire at their configured TTL. Durable Event history is outside this API.
+Map Objects are temporary and expire at their configured TTL. `publish events` stores durable Events through the Observations Events API.
 
 ## Prerequisites
 
@@ -75,12 +75,26 @@ omitted unless a calibrated uncertainty model is present (today: never).
 
 ## Safety notes
 
-- Uses Hub and Map Objects **HTTPS APIs** only — never Hub SQLite.
+- Uses Hub, Events, and Map Objects **HTTPS APIs** only — never Hub SQLite.
 - Incomplete snapshots block both `analyze` and `publish`.
 - Dataset replacement is scoped by namespace, dataset, and layer; the tool never issues a
   namespace-wide clear.
 - Observation retrieval stays on the observation source and Map Objects publication goes to the selected destination.
 
+
+## Publish events
+
+Publishes open candidates and promoted Events. The persistent Event id is assigned by the destination. Repeating the same analysis does not create another Event.
+
+```bash
+./scripts/observation_publish.py publish events --last 15m
+./scripts/observation_publish.py publish events --last 2h
+./scripts/observation_publish.py publish events \
+  --since 2026-12-11T13:00:00Z \
+  --until 2026-12-11T22:30:00Z
+```
+
+`--last` is resolved once, at the start of that execution, to absolute UTC bounds. It cannot be combined with `--since` or `--until`.
 
 ## Targets
 
@@ -88,11 +102,32 @@ The default source is Local and uses the normal Hub configuration. Pass
 `--target regional` before the command to select the configured Regional
 source. Set `REGIONAL_HUB_URL`, `REGIONAL_ACCESS_TOKEN` (a user session bearer
 token), and `DBMAP_REGIONAL_CA_FILE` or pass `--regional-ca`.
-For publication, `publish map --publish-target regional` selects a Regional
-destination independently of the source. It uses the same Map Objects API
-and requires Regional Observations to be available. That service is not
-activated by O2-E1, so Regional end-to-end execution is deferred.
-Deploy the Regional route and authorization policy when Regional Observations is activated.
+
+`publish map` and `publish events` both accept `--publish-target local` or
+`--publish-target regional`. When it is omitted, the destination is the
+analysis source.
+
+```bash
+./scripts/observation_publish.py --target local publish events \
+  --publish-target regional --last 15m
+
+./scripts/observation_publish.py --target local publish map \
+  --publish-target regional --dataset live-site-a
+```
+
+The source connection fetches Observations, devices, and `GET /api/v1/hub/status`. The destination connection receives the Map Object replacement or the Events reads and writes. Each connection uses HTTPS. Local uses `DBMAP_ADMIN_TOKEN` and the Hub CA (`--ca`, default `shared/trust/ca.crt`). Regional uses `REGIONAL_ACCESS_TOKEN` and the Regional CA (`--regional-ca`). The two tokens are not interchangeable.
+
+`provenance.source_hub_id` on each published Event is the source installation id from that status response. Matching considers only stored Events with that same source installation, so one Local installation cannot update another's Event when a device id, Observation id, or analysis reference coincides. The Event UUID is created by the destination and is kept across membership growth and promotion. `device_id` remains the source installation's existing device id.
+
+Regional Observations is not activated by this command. A Regional destination requires that installation's Events or Map Objects route and authorization to already be available. Regional execution remains deferred.
+
+## Publication limitations
+
+Sequential manual publication is the supported execution model. The script reads matching Events and then sends POST or PUT. That sequence does not lock the destination, so two overlapping executions can both create an Event for the same analysis. There is no general reconciliation or processing engine.
+
+A partial member overlap, a match against more than one Event, or an analysis reference that points at a different Event is a conflict. The script reports it and does not merge or create a duplicate for that result. A shorter window does not remove members or demote an Event. A later candidate result does not rewrite an Event that is already promoted.
+
+An Event list snapshot fixes which stored rows are included. A later revision of an included Event stays visible, and an Event created after the snapshot starts is excluded.
 
 ## Map Objects HTTP API
 

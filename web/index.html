@@ -55,10 +55,10 @@
       .toolbar h2 { margin: 0; }
       .refresh-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.15rem 0.5rem; }
       .refresh-heading time { font-size: 0.8rem; font-weight: 400; color: #526078; }
-      #hub-refresh-status:empty, #refresh-status:empty, #observation-refresh-status:empty {
+      #hub-refresh-status:empty, #refresh-status:empty, #observation-refresh-status:empty, #event-refresh-status:empty {
         display: none;
       }
-      #hub-refresh-status, #refresh-status, #observation-refresh-status {
+      #hub-refresh-status, #refresh-status, #observation-refresh-status, #event-refresh-status {
         min-height: 0;
         margin: 0.25rem 0 0;
       }
@@ -503,6 +503,27 @@
       .deployment-attempt strong { overflow-wrap: anywhere; }
       #tab-observations > section { margin-top: 0.6rem; padding: 0.75rem; }
       #tab-observations > section h3 { margin: 0 0 0.45rem; }
+      #tab-events .obs-stats {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.45rem;
+        margin-bottom: 0.55rem;
+      }
+      #tab-events .obs-stats .overview-card {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.55rem;
+        padding: 0.4rem 0.65rem;
+      }
+      #tab-events .event-subtabs { display: flex; gap: 0.45rem; margin: 0 0 0.75rem; }
+      #tab-events .event-subtabs button[aria-selected="true"] { color: #fff; background: #2457a7; }
+      #event-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.55rem 0.85rem; }
+      #event-filters label { margin: 0; font-size: 0.8rem; }
+      #event-filters input, #event-filters select { width: auto; min-width: 10rem; }
+      #tab-events > section, #event-panel > section { margin-top: 0.6rem; padding: 0.75rem; }
+      .event-facts { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0.25rem 0.75rem; }
+      .event-facts dd { margin: 0; overflow-wrap: anywhere; }
+      .event-pager { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.55rem; }
       #component-details, #operations-service-detail { margin-top: 0.8rem; padding: 1rem; border: 1px solid #d8e0eb; border-radius: 8px; }
       .notice { min-height: 1.5rem; margin: 0.6rem 0; color: #526078; }
       .error { color: #a83232; }
@@ -547,6 +568,7 @@
         .detail-grid, #installation-form, .overview-grid:not(.obs-stats), .component-list, .call-home-routes { grid-template-columns: 1fr; }
         #tab-operations .overview-grid.hub-identity { grid-template-columns: 1fr; }
         #tab-observations .obs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        #tab-events .obs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         #installation-form .actions { grid-column: auto; }
         .toolbar { align-items: flex-start; }
         #create-panel { grid-template-columns: 1fr; }
@@ -601,6 +623,7 @@
           <button id="tab-button-security" type="button" role="tab" aria-selected="false" aria-controls="tab-security" data-tab="security" hidden>Security &amp; Access</button>
           <button id="tab-button-groups" type="button" role="tab" aria-selected="false" aria-controls="tab-groups" data-tab="groups" hidden>Groups</button>
           <button id="tab-button-observations" type="button" role="tab" aria-selected="false" aria-controls="tab-observations" data-tab="observations">Observations</button>
+          <button id="tab-button-events" type="button" role="tab" aria-selected="false" aria-controls="tab-events" data-tab="events" hidden>Events &amp; Tracks</button>
           <button id="tab-button-espconnect" type="button" role="tab" aria-selected="false" aria-controls="tab-espconnect" data-tab="espconnect" hidden>ESPConnect</button>
         </nav>
         <section id="tab-hub" role="tabpanel" aria-labelledby="tab-button-hub">
@@ -1027,6 +1050,7 @@
           </div>
         </section>
         <section id="tab-observations" role="tabpanel" aria-labelledby="tab-button-observations" hidden></section>
+        <section id="tab-events" role="tabpanel" aria-labelledby="tab-button-events" hidden></section>
         <section id="tab-espconnect" role="tabpanel" aria-labelledby="tab-button-espconnect" hidden>
           <div class="espconnect-callout">
             <h2>ESPConnect</h2>
@@ -1053,12 +1077,14 @@
         document.write(`<script src="${join('/sp-observation-admission.js')}"><\/script>`);
         document.write(`<script src="${join('/device-observation-statistics.js')}"><\/script>`);
         document.write(`<script src="${join('/observation-lifecycle.js')}"><\/script>`);
+        document.write(`<script src="${join('/sp-event.js')}"><\/script>`);
       })();
     </script>
     <script>
       const authToken = { value: '' };
       let currentRole = '';
       let securityView;
+      let eventTab;
       let securityLoad = 0;
       let refreshTimer;
       let selectedDeviceId = '';
@@ -2346,7 +2372,7 @@
 
       function setActiveTab(tabName, updateLocation = true) {
         const localRoles = ['admin', 'viewer'].includes(currentRole);
-        const knownTabs = ['hub', 'devices', ...(localRoles ? ['operations', 'users', 'groups', 'firmware', 'observations', 'espconnect'] : [])];
+        const knownTabs = ['hub', 'devices', ...(localRoles ? ['operations', 'users', 'groups', 'firmware', 'observations', 'events', 'espconnect'] : [])];
         if (currentRole === 'admin') knownTabs.push('security');
         const activeTab = knownTabs.includes(tabName) ? tabName : 'hub';
         activeTabName = activeTab;
@@ -2383,6 +2409,7 @@
         if (activeTab === 'groups') refreshGroups();
         if (activeTab === 'firmware') refreshFirmwareCatalog();
         if (activeTab === 'observations') observationTab.select();
+        if (activeTab === 'events') eventTab?.select();
       }
 
       function sourceLabel(source) {
@@ -5921,6 +5948,7 @@
         document.getElementById('admin-panel').hidden = role !== 'admin';
         document.getElementById('tab-observations').hidden = true;
         document.getElementById('tab-button-observations').hidden = !['admin', 'viewer'].includes(role);
+        document.getElementById('tab-button-events').hidden = !['admin', 'viewer'].includes(role);
         document.getElementById('tab-button-operations').hidden = !['admin', 'viewer'].includes(role);
         document.getElementById('tab-button-espconnect').hidden = !['admin', 'viewer'].includes(role);
         document.getElementById('tab-button-firmware').hidden = !['admin', 'viewer'].includes(role);
@@ -5941,10 +5969,12 @@
         selectedDeviceId = '';
         document.getElementById('device-detail').hidden = true;
         observationTab.start();
+        eventTab?.start();
         setActiveTab('hub');
         refreshTimer = window.setInterval(() => {
           refreshHubStatus();
           if (activeTabName === 'observations') observationTab.refresh({ force: false });
+          else if (activeTabName === 'events') eventTab?.refresh({ force: false });
           else if (activeTabName === 'operations') refreshOperationsStatus();
           else if (activeTabName === 'groups') refreshGroups();
           else if (activeTabName === 'firmware') refreshFirmwareCatalog();
@@ -6217,6 +6247,59 @@
       });
       document.getElementById('registration-route').addEventListener('change', updateProvisionHubUrl);
       const observationTab = createDBMapObservationTab(document.getElementById('tab-observations'));
+      function renderEventAnalysis(event, panel) {
+        const analysis = event.analysis || {};
+        const heading = document.createElement('h4');
+        heading.textContent = 'Association';
+        panel.append(heading);
+        const note = document.createElement('p');
+        note.className = 'notice';
+        note.textContent = 'Association score, promotion, and localization describe this analysis run. They are not an independent measurement of acoustic accuracy.';
+        panel.append(note);
+        const list = document.createElement('dl');
+        list.className = 'event-facts';
+        const add = (term, value) => {
+          if (value == null || value === '') return;
+          const dt = document.createElement('dt');
+          dt.textContent = term;
+          const dd = document.createElement('dd');
+          dd.textContent = value;
+          list.append(dt, dd);
+        };
+        add('Analysis reference', event.analysis_ref);
+        if (Number.isFinite(analysis.score)) add('Association score', String(analysis.score));
+        if (analysis.score_breakdown && typeof analysis.score_breakdown === 'object') {
+          add('Score breakdown', Object.entries(analysis.score_breakdown).map(([key, value]) => `${key}=${value}`).join(', '));
+        }
+        add('Association uncertainty', analysis.qualitative_uncertainty);
+        const localization = analysis.localization;
+        if (localization && localization.position_withheld !== true
+            && Number.isFinite(localization.latitude) && Number.isFinite(localization.longitude)) {
+          add('Estimated position', `${localization.latitude}, ${localization.longitude}`);
+          add('Localization status', localization.status);
+        }
+        panel.append(list);
+        if (Array.isArray(analysis.evidence_notes) && analysis.evidence_notes.length) {
+          const evidence = document.createElement('ul');
+          for (const item of analysis.evidence_notes) {
+            const row = document.createElement('li');
+            row.textContent = item;
+            evidence.append(row);
+          }
+          panel.append(evidence);
+        }
+      }
+      eventTab = window.createSPEventTab({
+        root: document.getElementById('tab-events'),
+        formatTime: formatSeen,
+        requestEvents: (query) => api(`/api/v1/events?${query}`),
+        renderAnalysis: renderEventAnalysis,
+        onOpenMember(_deviceId, observationId) {
+          setActiveTab('observations');
+          observationTab.focusObservation(observationId);
+        },
+      });
+      eventTab.start();
       document.getElementById('refresh-users').addEventListener('click', refreshUsers);
       document.getElementById('refresh-groups').addEventListener('click', refreshGroups);
       document.querySelectorAll('[data-tab]').forEach((button) => {

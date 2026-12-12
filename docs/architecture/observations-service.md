@@ -6,7 +6,7 @@
 
 ## Current boundary
 
-The Local Observations process is an independent service. It has its own database, `SecurityHost`, usage collector, and API. Its database file is `/data/observations.db` on the `observations-data` volume. When `DBMAP_OBSERVATIONS_MQTT_ENABLED=true`, it also subscribes to Local EAR Observation reports and owns report admission, storage, and reads. Map Objects are available at `/api/v1/map-objects`. Its Security API is `/api/v1/security/observations`.
+The Local Observations process is an independent service. It has its own database, `SecurityHost`, usage collector, and API. Its database file is `/data/observations.db` on the `observations-data` volume. When `DBMAP_OBSERVATIONS_MQTT_ENABLED=true`, it also subscribes to Local EAR Observation reports and owns report admission, storage, and reads. Map Objects are available at `/api/v1/map-objects`. Persistent Events are available at `/api/v1/events` in the same database. Its Security API is `/api/v1/security/observations`.
 
 Hub owns device identity, installation metadata, lifecycle, device health/keepalive MQTT, and device APIs. The Local `/api/v1/observations` list/count routes go directly to Observations through Nginx.
 

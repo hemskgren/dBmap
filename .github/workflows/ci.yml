@@ -98,6 +98,7 @@ jobs:
           uv build --wheel --out-dir "$RUNNER_TEMP/sp-monitor-artifacts" packages/sp-device-monitor
           uv build --wheel --out-dir "$RUNNER_TEMP/sp-management-artifacts" packages/sp-device-management
           uv build --wheel --out-dir "$RUNNER_TEMP/sp-observation-artifacts" packages/sp-observation
+          uv build --wheel --out-dir "$RUNNER_TEMP/sp-event-artifacts" packages/sp-event
           sh packages/sp-security-web/build.sh "$RUNNER_TEMP/sp-artifacts"
           sh packages/sp-map-web/build.sh "$RUNNER_TEMP/sp-map-artifacts"
 
@@ -147,16 +148,28 @@ jobs:
 
       - name: Exercise the installed Observation wheel outside the checkout
         run: |
-          mkdir -p "$RUNNER_TEMP/sp-observation-consumer"
+          mkdir -p "$RUNNER_TEMP/sp-observation-consumer" "$RUNNER_TEMP/sp-event-consumer"
           cp packages/sp-observation/tests/test_clean_consumer.py "$RUNNER_TEMP/sp-observation-consumer/"
+          cp packages/sp-event/tests/test_clean_consumer.py "$RUNNER_TEMP/sp-event-consumer/"
           cp packages/sp-observation-web/{src/lifecycle.js,src/admission.js,tests/clean-consumer.mjs,tests/admission-clean-consumer.mjs} "$RUNNER_TEMP/sp-observation-consumer/"
+          cp packages/sp-event-web/src/events.js "$RUNNER_TEMP/sp-event-consumer/"
+          cp packages/sp-event-web/tests/clean-consumer.mjs "$RUNNER_TEMP/sp-event-consumer/"
           cp packages/sp-device-monitor/web/counter-stats.js "$RUNNER_TEMP/sp-observation-consumer/"
-          cd "$RUNNER_TEMP/sp-observation-consumer"
-          uv venv
-          uv pip install "$RUNNER_TEMP"/sp-observation-artifacts/*.whl pytest==9.1.1
-          .venv/bin/python -m pytest -q
-          node clean-consumer.mjs lifecycle.js
-          node admission-clean-consumer.mjs counter-stats.js admission.js
+          (
+            cd "$RUNNER_TEMP/sp-observation-consumer"
+            uv venv
+            uv pip install "$RUNNER_TEMP"/sp-observation-artifacts/*.whl pytest==9.1.1
+            .venv/bin/python -m pytest -q
+            node clean-consumer.mjs lifecycle.js
+            node admission-clean-consumer.mjs counter-stats.js admission.js
+          )
+          (
+            cd "$RUNNER_TEMP/sp-event-consumer"
+            uv venv
+            uv pip install "$RUNNER_TEMP"/sp-observation-artifacts/*.whl "$RUNNER_TEMP"/sp-event-artifacts/*.whl pytest==9.1.1
+            .venv/bin/python -m pytest -q
+            node clean-consumer.mjs events.js
+          )
 
       - name: Exercise the same installed wheel in the two Hub applications
         run: |
@@ -186,7 +199,8 @@ jobs:
             "$artifact_context/sp-device-monitor/web" \
             "$artifact_context/sp-device-management/wheels" "$artifact_context/sp-observation/wheels" \
             "$artifact_context/sp-map-web/src" "$artifact_context/sp-map-web/vendor" \
-            "$artifact_context/sp-observation-web/src"
+            "$artifact_context/sp-observation-web/src" \
+            "$artifact_context/sp-event-web/src"
           cp "$RUNNER_TEMP"/sp-artifacts/*.whl "$artifact_context/sp-security/wheels/"
           cp "$RUNNER_TEMP"/sp-monitor-artifacts/*.whl "$artifact_context/sp-device-monitor/wheels/"
           cp "$RUNNER_TEMP"/sp-management-artifacts/*.whl "$artifact_context/sp-device-management/wheels/"
@@ -196,6 +210,7 @@ jobs:
           cp packages/sp-device-monitor/web/counter-stats.js "$artifact_context/sp-device-monitor/web/"
           cp packages/sp-map-web/src/{map,open-window}.js "$artifact_context/sp-map-web/src/"
           cp packages/sp-observation-web/src/{lifecycle,tab,admission}.js "$artifact_context/sp-observation-web/src/"
+          cp packages/sp-event-web/src/events.js "$artifact_context/sp-event-web/src/"
           cp packages/sp-map-web/stamp.py "$artifact_context/sp-map-web/stamp.py"
           cp -a packages/sp-map-web/vendor/leaflet "$artifact_context/sp-map-web/vendor/leaflet"
           revision=$(git rev-parse HEAD)
