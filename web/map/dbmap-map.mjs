@@ -292,6 +292,7 @@ export function layerObjects(content, options = {}) {
     objects.push({
       id: `observations:${entry.id ?? index}`,
       kind: 'marker',
+      bounds: 'context',
       color: contributor ? CONTRIBUTOR_COLOR : member ? MEMBER_COLOR : '#2457a7',
       latitude: position[0], longitude: position[1],
       label: [entry.label || deviceId || 'Observation',
@@ -307,12 +308,16 @@ export function layerObjects(content, options = {}) {
     const lines = popupLines(entry);
     const label = lines.map(line => line.text).join('\n');
     const link = eventLink(entry, base);
+    const focusKey = typeof entry.persistent_event_id === 'string' && EVENT_ID.test(entry.persistent_event_id)
+      ? entry.persistent_event_id : '';
     objects.push({
       id: `localizations:${entry.id ?? index}`, kind: 'marker', color: ESTIMATE_COLOR,
+      bounds: 'focus', focusKey,
       latitude: position[0], longitude: position[1], label, lines, link,
     });
     objects.push({
       id: `quality:${entry.id ?? index}`, kind: 'circle', color: ESTIMATE_COLOR,
+      bounds: 'focus', focusKey,
       latitude: position[0], longitude: position[1],
       radius: LOCALIZATION_QUALITY_RADIUS_M[status],
       dashArray: '6 8', weight: 1.5, opacity: 0.75, fillOpacity: 0.12,
@@ -332,6 +337,8 @@ export function layerObjects(content, options = {}) {
       objects.push({
         id: `membership:${entry.id}:${nodeId}`,
         kind: 'polyline',
+        bounds: 'focus',
+        focusKey,
         color: contributor ? CONTRIBUTOR_COLOR : MEMBER_COLOR,
         dashArray: '2 6',
         weight: contributor ? 2.5 : 2,
@@ -368,6 +375,28 @@ export function mapCatalog(objects, options = {}) {
   return {views: [...views.values()].sort((a, b) => a.title.localeCompare(b.title)), layers: [...layers.values()]};
 }
 
+export function publishedLayersForEvent(objects, eventId) {
+  if (typeof eventId !== 'string' || !EVENT_ID.test(eventId)) return [];
+  const layers = [];
+  const seen = new Set();
+  for (const object of objects || []) {
+    const meta = object?.metadata;
+    if (meta?.kind !== 'map-layer' || !meta.dataset || !object.content) continue;
+    const localizations = Array.isArray(object.content.localizations) ? object.content.localizations : [];
+    if (!localizations.some(entry => entry?.persistent_event_id === eventId)) continue;
+    const viewId = JSON.stringify([object.namespace, meta.dataset]);
+    const layerId = JSON.stringify([viewId, meta.layer || object.id]);
+    if (seen.has(layerId)) continue;
+    seen.add(layerId);
+    layers.push({
+      viewId,
+      layerId,
+      title: [meta.dataset_title || meta.dataset, meta.title || meta.layer].filter(Boolean).join(' · '),
+    });
+  }
+  return layers;
+}
+
 async function start(root) {
   const base = document.querySelector('meta[name="dbmap-base-path"]')?.content || '';
   const attachScript = (src) => new Promise((resolve, reject) => {
@@ -397,7 +426,7 @@ async function start(root) {
   }
   let stats;
   let eventStats;
-  createMapView({
+  const view = createMapView({
     root,
     get tileProvider() {
       return JSON.parse(window.DBMAP_MAP_TILE_PROVIDER || 'null');
@@ -449,6 +478,7 @@ async function start(root) {
     },
     onDisabled: disabled,
   });
+  window.spMapShowEvent = (request) => view.showEvent(request);
 }
 
 if (typeof document !== 'undefined') {

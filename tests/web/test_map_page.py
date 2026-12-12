@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_shared_map_adapter_handles_pagination_and_product_layers() -> None:
     subprocess.run(["node", "--input-type=module", "-"], cwd=ROOT, check=True, input=r"""
 import assert from 'node:assert/strict';
-import {collectPages, decorateDevices, eventCounts, observationStats, layerObjects, mapCatalog, popupLines}
+import {collectPages, decorateDevices, eventCounts, observationStats, layerObjects, mapCatalog, popupLines, publishedLayersForEvent}
   from './web/map/dbmap-map.mjs';
 
 const records = Array.from({length: 537}, (_, i) => ({
@@ -127,6 +127,11 @@ assert.equal(deviceMarkers.length, 3);
 assert.equal(deviceMarkers.filter(item => item.label.startsWith('SIM-A')).length, 1);
 assert.equal(deviceMarkers.filter(item => item.label.startsWith('SIM-B')).length, 1);
 assert.equal(deviceMarkers.filter(item => item.label.startsWith('SIM-C')).length, 1);
+assert.equal(drawn.find(item => item.id === 'localizations:loc-1').bounds, 'focus');
+assert.equal(drawn.find(item => item.id === 'quality:loc-1').focusKey, 'be51fdbb-2929-4681-a5f8-c213aab259c4');
+assert.equal(drawn.find(item => item.id.startsWith('membership:')).bounds, 'focus');
+assert.equal(drawn.find(item => item.id.startsWith('membership:')).focusKey, 'be51fdbb-2929-4681-a5f8-c213aab259c4');
+assert.equal(drawn.find(item => item.id.startsWith('observations:')).bounds, 'context');
 assert.match(drawn.find(item => item.id === 'localizations:loc-1').link, /event=be51fdbb/);
 assert.equal(drawn.find(item => item.id === 'localizations:loc-1').lines.some(line => /dashed circle|epoch|be51fdbb/i.test(line.text)), false);
 globalThis.formatDisplayDateTime = (value) => value.includes('11:53')
@@ -177,4 +182,15 @@ const rows = [
 assert.equal(mapCatalog(rows).views[0].layerIds.length, 2);
 assert.equal(mapCatalog(rows).layers.length, 2);
 assert.equal(mapCatalog([]).views.length, 0);
+const eventId = 'be51fdbb-2929-4681-a5f8-c213aab259c4';
+const published = publishedLayersForEvent([
+  {id: 'older', namespace: 'demo', metadata: {kind: 'map-layer', dataset: 'demo', dataset_title: 'Demo', layer: 'old', title: 'Old'}, content: {localizations: [{persistent_event_id: eventId}]}},
+  {id: 'newer', namespace: 'demo', metadata: {kind: 'map-layer', dataset: 'demo', dataset_title: 'Demo', layer: 'old', title: 'New'}, content: {localizations: [{persistent_event_id: eventId}]}},
+  {id: 'other', namespace: 'demo', metadata: {kind: 'map-layer', dataset: 'other', dataset_title: 'Other', layer: 'layer', title: 'Layer'}, content: {localizations: [{persistent_event_id: eventId}]}},
+  {id: 'unrelated', namespace: 'demo', metadata: {kind: 'map-layer', dataset: 'demo', layer: 'nope'}, content: {localizations: [{persistent_event_id: '00000000-0000-4000-8000-000000000001'}]}},
+], eventId);
+assert.equal(published.length, 2);
+assert.equal(published[0].title, 'Demo · Old');
+assert.equal(published[1].title, 'Other · Layer');
+assert.equal(publishedLayersForEvent(published, 'not-an-event').length, 0);
 """, text=True)

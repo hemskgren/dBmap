@@ -296,7 +296,7 @@ Weather is owned by Observations. `GET /api/v1/weather` snaps coordinates to a c
 
 ## Map
 
-`SP_MAP_ENABLED=true` shows the Map button and serves `/map/`. The Compose default is `false`, which hides the button and does not start the map. The current map reads the paginated Device API. Close a map window left open by an older build before expecting this page. No device or Operations data cleanup is required to use the paginated Devices tab.
+`SP_MAP_ENABLED=true` shows the Map button and serves `/map/`. The Compose default is `false`, which hides the button and does not start the map. The current map reads the paginated Device API. A Map opened from the signed-in Web window can return to that window for Event details. A direct Event link still requires the normal sign-in. Close a map window left open by an older build before expecting this page. No device or Operations data cleanup is required to use the paginated Devices tab.
 
 ## Wipe Hub device data (destructive)
 

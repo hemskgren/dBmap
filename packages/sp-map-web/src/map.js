@@ -519,39 +519,81 @@ export function createMapView(options) {
   let current = null;
   let again = false;
   let closed = false;
+  let focusKey = "";
+  let needsFit = false;
+  let pendingShow = null;
   configureCatalog(options);
+  let catalogSettled = typeof options.loadCatalog !== "function";
 
   function selectedView() {
     return views.find((view) => view.id === selectedViewId) || views[0];
   }
 
-  function visibleBounds() {
-    const bounds = [];
-    for (const marker of map.hasLayer(markerLayer) ? markers.values() : []) {
-      const point = marker.getLatLng();
-      bounds.push([point.lat, point.lng]);
+  function geometryPoints(item) {
+    if (typeof item.getBounds === "function") {
+      const box = item.getBounds();
+      if (box && typeof box.isValid === "function" && box.isValid()) {
+        const southwest = box.getSouthWest();
+        const northeast = box.getNorthEast();
+        return [[southwest.lat, southwest.lng], [northeast.lat, northeast.lng]];
+      }
     }
+    if (typeof item.getLatLng === "function") {
+      const point = item.getLatLng();
+      return [[point.lat, point.lng]];
+    }
+    return [];
+  }
+
+  function visibleLayerItems() {
     const active = new Set(selectedView().layerIds);
+    const items = [];
     for (const [id, entry] of layerEntries) {
       if (!active.has(id) || !map.hasLayer(entry.group)) continue;
-      for (const item of entry.items.values()) {
-        if (typeof item.getLatLng === "function") {
-          const point = item.getLatLng();
-          bounds.push([point.lat, point.lng]);
-        } else if (typeof item.getBounds === "function") {
-          const box = item.getBounds();
-          if (box.isValid()) bounds.push(box.getSouthWest(), box.getNorthEast());
-        }
+      items.push(...entry.items.values());
+    }
+    return items;
+  }
+
+  function viewBounds() {
+    if (selectedViewId === "devices") {
+      return [...markers.values()].flatMap(geometryPoints);
+    }
+    const focus = [];
+    const fallback = [];
+    for (const item of visibleLayerItems()) {
+      if (item.spMapBounds === "omit") continue;
+      const points = geometryPoints(item);
+      if (item.spMapBounds === "focus") focus.push(...points);
+      else fallback.push(...points);
+    }
+    return focus.length ? focus : fallback;
+  }
+
+  function boundsForKey(key) {
+    const bounds = [];
+    for (const item of visibleLayerItems()) {
+      if (item.spMapBounds === "focus" && item.spMapFocusKey === key) {
+        bounds.push(...geometryPoints(item));
       }
     }
     return bounds;
   }
 
+  function fitPadding() {
+    if (selectedViewId === "devices" || !map || typeof map.getSize !== "function") return [36, 36];
+    const size = map.getSize();
+    const width = size && (size.x ?? size.width);
+    const height = size && (size.y ?? size.height);
+    if (!width || !height) return [36, 36];
+    return [Math.round(width * 0.15), Math.round(height * 0.15)];
+  }
+
   function fit(bounds) {
-    const target = bounds || visibleBounds();
+    const target = bounds || viewBounds();
     if (!map || !target.length) return;
     if (target.length === 1) map.setView(target[0], 14);
-    else map.fitBounds(target, { padding: [36, 36], maxZoom: 15 });
+    else map.fitBounds(target, { padding: fitPadding(), maxZoom: 15 });
     fitted = true;
   }
 
@@ -615,7 +657,7 @@ export function createMapView(options) {
     }
   }
 
-  function rememberItem(entry, id, layer, label, link, lines) {
+  function rememberItem(entry, id, layer, label, link, lines, object) {
     const content = document.createElement("div");
     if (Array.isArray(lines) && lines.some((line) => line && line.text)) {
       for (const line of lines) {
@@ -641,10 +683,20 @@ export function createMapView(options) {
       anchor.textContent = "Event details";
       anchor.addEventListener("click", (event) => {
         const opener = globalThis.opener;
-        if (opener && !opener.closed) {
-          event.preventDefault();
-          opener.location.href = anchor.href;
+        if (!opener || opener.closed) return;
+        event.preventDefault();
+        let handled = false;
+        try {
+          handled = typeof opener.spMapOpenPath === "function"
+            && opener.spMapOpenPath(anchor.href) === true;
+        } catch (_error) {
+          handled = false;
+        }
+        if (!handled) opener.location.href = anchor.href;
+        try {
           opener.focus();
+        } catch (_error) {
+          /* The map stays usable when the opener cannot take focus. */
         }
       });
       content.append(anchor);
@@ -652,6 +704,9 @@ export function createMapView(options) {
     const popup = layer.getPopup && layer.getPopup();
     if (popup && popup.setContent) updatePopup(popup, content);
     else if (layer.bindPopup) layer.bindPopup(content);
+    layer.spMapBounds = object && (object.bounds === "focus" || object.bounds === "context" || object.bounds === "omit")
+      ? object.bounds : "";
+    layer.spMapFocusKey = object && typeof object.focusKey === "string" ? object.focusKey : "";
     entry.items.set(id, layer);
     return layer;
   }
@@ -689,12 +744,12 @@ export function createMapView(options) {
       if (existing && existing.setLatLngs) {
         existing.setLatLngs(positions);
         if (existing.setStyle) existing.setStyle(style);
-        rememberItem(entry, id, existing, label, link, lines);
+        rememberItem(entry, id, existing, label, link, lines, object);
         return;
       }
       const line = Leaflet.polyline(positions, style).addTo(entry.group);
       line.spMapKind = object.kind;
-      rememberItem(entry, id, line, label, link, lines);
+      rememberItem(entry, id, line, label, link, lines, object);
       return;
     }
     if (!validPosition(object.latitude, object.longitude)) return;
@@ -706,7 +761,7 @@ export function createMapView(options) {
         existing.setLatLng([object.latitude, object.longitude]);
         if (existing.setRadius) existing.setRadius(object.radius);
         if (existing.setStyle) existing.setStyle(style);
-        rememberItem(entry, id, existing, label, link, lines);
+        rememberItem(entry, id, existing, label, link, lines, object);
         return;
       }
       const circle = Leaflet.circle([object.latitude, object.longitude], {
@@ -714,7 +769,7 @@ export function createMapView(options) {
         ...style,
       }).addTo(entry.group);
       circle.spMapKind = object.kind;
-      rememberItem(entry, id, circle, label, link, lines);
+      rememberItem(entry, id, circle, label, link, lines, object);
       return;
     }
     if (object.kind !== "marker") return;
@@ -724,14 +779,14 @@ export function createMapView(options) {
         className: "",
         html: `<div class="sp-map-object" style="background:${style.color}"></div>`,
       }));
-      rememberItem(entry, id, existing, label, link, lines);
+      rememberItem(entry, id, existing, label, link, lines, object);
       return;
     }
     const marker = Leaflet.marker([object.latitude, object.longitude], {
       icon: Leaflet.divIcon({ className: "", html: `<div class="sp-map-object" style="background:${style.color}"></div>` }),
     }).addTo(entry.group);
     marker.spMapKind = object.kind;
-    rememberItem(entry, id, marker, label, link, lines);
+    rememberItem(entry, id, marker, label, link, lines, object);
   }
 
   async function reloadLayer(entry) {
@@ -792,6 +847,51 @@ export function createMapView(options) {
   async function loadSelectedLayers() {
     const ids = showSelectedLayers();
     await Promise.all(ids.map(id => reloadLayer(layerEntries.get(id))));
+    if (!needsFit || closed) return;
+    needsFit = false;
+    const selected = focusKey ? boundsForKey(focusKey) : [];
+    if (focusKey && !selected.length) {
+      status.textContent = "The selected item has no position in this layer.";
+      fit(viewBounds());
+      return;
+    }
+    fit(focusKey ? selected : viewBounds());
+  }
+
+  async function applyShow() {
+    const request = pendingShow;
+    if (!request) return;
+    pendingShow = null;
+    const viewId = typeof request.viewId === "string" ? request.viewId : "";
+    const view = views.find((item) => item.id === viewId);
+    if (!view) {
+      status.textContent = "The selected layer is no longer available.";
+      return;
+    }
+    selectedViewId = view.id;
+    viewSelect.value = view.id;
+    if (typeof request.layerId === "string" && view.layerIds.includes(request.layerId)) {
+      const hidden = viewVisibility.get(view.id) || new Set();
+      hidden.delete(request.layerId);
+      viewVisibility.set(view.id, hidden);
+    }
+    focusKey = typeof request.focusKey === "string" ? request.focusKey : "";
+    needsFit = true;
+    await loadSelectedLayers();
+  }
+
+  let resolvePendingShow = null;
+
+  function showEvent(request) {
+    pendingShow = request && typeof request === "object" ? request : {};
+    if (catalogSettled) return applyShow();
+    return new Promise((resolve) => {
+      const previous = resolvePendingShow;
+      resolvePendingShow = () => {
+        if (previous) previous();
+        resolve();
+      };
+    });
   }
 
   async function doRefresh() {
@@ -827,8 +927,15 @@ export function createMapView(options) {
       } catch (_error) {
         status.textContent += " · Layers unavailable";
       }
+      catalogSettled = true;
     }
     await loadSelectedLayers();
+    if (pendingShow) await applyShow();
+    if (resolvePendingShow) {
+      const resolve = resolvePendingShow;
+      resolvePendingShow = null;
+      resolve();
+    }
   }
 
   function refresh() {
@@ -886,6 +993,8 @@ export function createMapView(options) {
       : "devices";
     selectedViewId = next;
     viewSelect.value = next;
+    focusKey = "";
+    needsFit = true;
     showSelectedLayers();
     if (current) again = true;
     else {
@@ -906,7 +1015,8 @@ export function createMapView(options) {
     refresh();
   });
   fitButton.addEventListener("click", () => {
-    fit();
+    focusKey = "";
+    fit(viewBounds());
   });
   startTimer();
   const ready = refresh();
@@ -914,6 +1024,7 @@ export function createMapView(options) {
   return {
     refresh,
     fit,
+    showEvent,
     destroy,
     ready,
     getView() {

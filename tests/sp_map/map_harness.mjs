@@ -210,7 +210,13 @@ class MapView {
     this.viewCount += 1;
     return this;
   }
-  fitBounds() { this.fitCount += 1; return this; }
+  fitBounds(bounds, options) {
+    this.fitCount += 1;
+    this.lastBounds = bounds;
+    this.lastFitOptions = options;
+    return this;
+  }
+  getSize() { return {x: 1000, y: 800}; }
   hasLayer(group) { return this._groups.includes(group); }
   removeLayer(group) {
     this._groups = this._groups.filter((item) => item !== group);
@@ -239,12 +245,24 @@ globalThis.L = {
     const line = new Marker(positions[0][0], positions[0][1], options);
     line.kind = "polyline";
     line.positions = positions;
+    const latitudes = positions.map((pair) => pair[0]);
+    const longitudes = positions.map((pair) => pair[1]);
+    line.getBounds = () => ({
+      isValid: () => true,
+      getSouthWest: () => ({lat: Math.min(...latitudes), lng: Math.min(...longitudes)}),
+      getNorthEast: () => ({lat: Math.max(...latitudes), lng: Math.max(...longitudes)}),
+    });
     return line;
   },
   circle(latlng, options) {
     const circle = new Marker(latlng[0], latlng[1], options);
     circle.kind = "circle";
     circle.radius = options.radius;
+    circle.getBounds = () => ({
+      isValid: () => true,
+      getSouthWest: () => ({lat: latlng[0] - 0.02, lng: latlng[1] - 0.02}),
+      getNorthEast: () => ({lat: latlng[0] + 0.02, lng: latlng[1] + 0.02}),
+    });
     return circle;
   },
 };
@@ -335,8 +353,28 @@ const view = mapModule.createMapView({
         radius: 25,
       }];
     },
+  }, {
+    id: "event-layer",
+    load: async () => [
+      {id: "estimate", kind: "marker", bounds: "focus", focusKey: "event-a", latitude: 10, longitude: 10, label: "Estimate"},
+      {id: "ring", kind: "circle", bounds: "focus", focusKey: "event-a", latitude: 10, longitude: 10, radius: 800, label: "Quality"},
+      {id: "other", kind: "marker", bounds: "focus", focusKey: "event-b", latitude: 11, longitude: 11, label: "Other"},
+      {id: "member", kind: "polyline", bounds: "focus", focusKey: "event-a", positions: [[10.3, 10.2], [10, 10]], label: "Member"},
+      {id: "line", kind: "polyline", bounds: "omit", positions: [[10, 10], [70, 70]], label: "Unrelated"},
+      {id: "context", kind: "marker", bounds: "context", latitude: 12, longitude: 12, label: "Context"},
+    ],
+  }, {
+    id: "context-only",
+    load: async () => [
+      {id: "place", kind: "marker", bounds: "context", latitude: 40, longitude: 10, label: "Place"},
+      {id: "span", kind: "polyline", bounds: "omit", positions: [[40, 10], [70, 70]], label: "Span"},
+    ],
   }],
-  views: [{ id: "maintenance", title: "Maintenance", layerIds: ["fence"] }],
+  views: [
+    { id: "maintenance", title: "Maintenance", layerIds: ["fence"] },
+    { id: "events", title: "Events", layerIds: ["event-layer"] },
+    { id: "context-view", title: "Context", layerIds: ["context-only"] },
+  ],
 });
 await view.ready;
 const map = maps.at(-1);
@@ -401,9 +439,9 @@ check("refreshed layer label is literal text", line.getPopup().html instanceof E
   && visibleText(line.getPopup().html) === literalLabel);
 check("layer object reused", fence._layers.includes(line) && fenceLoads === 2);
 check("devices remain with layer", deviceLayer(map)._layers.length === 4);
-check("view change did not refit", map.zoom === 9);
+check("view change fits the layer", map.fitCount === fitCount + 1 && map.zoom === 9);
 host.querySelector("#sp-map-fit").dispatchEvent("click");
-check("explicit fit", map.fitCount === fitCount + 1);
+check("explicit fit", map.fitCount === fitCount + 2);
 
 const live = new Set();
 const originalSet = globalThis.setInterval;
@@ -480,6 +518,34 @@ await late.ready;
 enabled = false;
 await late.refresh();
 check("stops when disabled", disabledNotice === 1 && lateCalls === 1);
+
+function latitudes(bounds) {
+  return (bounds || []).map((point) => point[0]);
+}
+await view.showEvent({viewId: "events", layerId: "event-layer", focusKey: "event-a"});
+const focused = latitudes(map.lastBounds);
+check("selected item fit uses its quality ring", focused.some((lat) => Math.abs(lat - 10.02) < 1e-9));
+check("selected item fit includes the member position", focused.some((lat) => Math.abs(lat - 10.3) < 1e-9));
+check("selected item fit ignores other events and unrelated positions", focused.every((lat) => lat < 10.5));
+check("event fit leaves side padding", map.lastFitOptions.padding[0] === 150 && map.lastFitOptions.padding[1] === 120);
+const focusedCount = map.fitCount;
+await view.refresh();
+check("refresh keeps the viewport", map.fitCount === focusedCount && map.zoom === 9);
+host.querySelector("#sp-map-fit").dispatchEvent("click");
+const layerFit = latitudes(map.lastBounds);
+check("zoom fit includes every positioned event and its members", layerFit.some((lat) => lat === 11) && layerFit.some((lat) => Math.abs(lat - 10.3) < 1e-9) && layerFit.some((lat) => Math.abs(lat - 10.02) < 1e-9));
+check("zoom fit ignores unrelated markers, omitted lines, and devices", layerFit.every((lat) => lat < 20 && lat !== 12));
+await view.showEvent({viewId: "context-view", layerId: "context-only", focusKey: "none"});
+check("unpositioned layer uses its geographic object", map.center[0] === 40 && map.center[1] === 10 && map.zoom === 14);
+check("missing position is explicit", host.querySelector("#sp-map-status").textContent.includes("no position"));
+await view.showEvent({viewId: "missing", focusKey: "event-a"});
+check("missing layer leaves the selection unchanged", host.querySelector("#sp-map-status").textContent.includes("no longer available"));
+host.querySelector("#sp-map-view").value = "devices";
+host.querySelector("#sp-map-view").dispatchEvent("change");
+await delay(0);
+const deviceFit = latitudes(map.lastBounds);
+check("devices view fits device locations", deviceFit.includes(59.3) && deviceFit.every((lat) => lat !== 40 && lat !== 70));
+check("devices view keeps its padding", map.lastFitOptions.padding[0] === 36 && map.lastFitOptions.padding[1] === 36);
 view.destroy();
 
 console.log(`sp-map harness passed (${checks.length} checks)`);

@@ -4,7 +4,7 @@
  */
 (function (global) {
   function createSPEventTab({
-    root, requestEvents, formatTime, renderAnalysis, onOpenMember,
+    root, requestEvents, formatTime, renderAnalysis, onOpenMember, onSelect,
   }) {
     const state = {
       autoRefresh: true,
@@ -123,6 +123,7 @@
           state.selectedId = event.event_id;
           state.autoRefresh = false;
           document.getElementById('event-auto-refresh').checked = false;
+          if (typeof onSelect === 'function') onSelect(state.selectedId);
           renderList();
           renderDetails();
         });
@@ -324,7 +325,11 @@
       focus(eventId) {
         state.selectedId = eventId || null;
         state.page = 1;
+        if (typeof onSelect === 'function') onSelect(state.selectedId || '');
         refresh({ force: true });
+      },
+      getSelected() {
+        return state.selectedId || '';
       },
       start() {
         state.autoRefresh = true;
