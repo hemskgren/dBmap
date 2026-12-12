@@ -334,8 +334,8 @@ export function layerObjects(content, options = {}) {
         kind: 'polyline',
         color: contributor ? CONTRIBUTOR_COLOR : MEMBER_COLOR,
         dashArray: '2 6',
-        weight: contributor ? 2.5 : 1,
-        opacity: contributor ? 0.9 : 0.35,
+        weight: contributor ? 2.5 : 2,
+        opacity: contributor ? 0.9 : 0.8,
         positions: [origin, position],
         label: `${nodeId} · ${contributor ? 'contributor' : 'member'}`,
       });
@@ -409,8 +409,8 @@ async function start(root) {
       {color: '#ea580c', glyph: 'dot', label: 'Event member, not a contributor'},
       {color: '#2457a7', glyph: 'dot', label: 'Other device'},
       {label: 'Dashed circle: weak (larger) or useful (smaller) localization quality. Not a calibrated uncertainty or detection range.'},
-      {label: 'Stronger dotted line: localization contributor connected to the estimate.'},
-      {label: 'Thinner dotted line: Event member that did not contribute to the estimate.'},
+      {label: 'Purple dotted line: localization contributor connected to the estimate.'},
+      {label: 'Orange dotted line: Event member that did not contribute to the estimate.'},
       ...(capabilities.observations ? [{
         label: 'E: distinct Events that include this device. O: distinct Observations (report count). Both cover the last 15 minutes. An em dash means that count is unavailable.',
       }] : []),

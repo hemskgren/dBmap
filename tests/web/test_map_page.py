@@ -92,8 +92,8 @@ assert.equal(lines.length, 3);
 const byNode = Object.fromEntries(lines.map(item => [item.id.split(':').at(-1), item]));
 assert.equal(byNode['SIM-A'].weight, 2.5);
 assert.equal(byNode['SIM-B'].weight, 2.5);
-assert.equal(byNode['SIM-C'].weight, 1);
-assert.equal(byNode['SIM-C'].opacity, 0.35);
+assert.equal(byNode['SIM-C'].weight, 2);
+assert.equal(byNode['SIM-C'].opacity, 0.8);
 assert.equal(byNode['SIM-C'].color, '#ea580c');
 assert.equal(drawn.filter(item => item.kind === 'marker' && item.color === '#ea580c').length, 1);
 const sharedEvents = layerObjects({
@@ -116,7 +116,8 @@ assert.deepEqual(sharedLines.map(item => item.id).sort(), [
   'membership:loc-2:SIM-A', 'membership:loc-2:SIM-C',
 ]);
 assert.equal(sharedLines.find(item => item.id === 'membership:loc-1:SIM-A').weight, 2.5);
-assert.equal(sharedLines.find(item => item.id === 'membership:loc-2:SIM-A').weight, 1);
+assert.equal(sharedLines.find(item => item.id === 'membership:loc-2:SIM-A').weight, 2);
+assert.equal(sharedLines.find(item => item.id === 'membership:loc-2:SIM-A').opacity, 0.8);
 assert.notDeepEqual(
   sharedLines.find(item => item.id === 'membership:loc-1:SIM-A').positions[1],
   sharedLines.find(item => item.id === 'membership:loc-2:SIM-A').positions[1],
