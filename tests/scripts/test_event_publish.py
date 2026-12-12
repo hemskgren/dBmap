@@ -32,6 +32,7 @@ def _event(event_id, members, **kwargs):
         "event_id": event_id,
         "state": kwargs.get("state", "candidate"),
         "analysis_ref": kwargs.get("analysis_ref"),
+        "analysis": kwargs.get("analysis"),
         "members": [
             {"device_id": device, "observation_id": observation}
             for device, observation in members
@@ -79,6 +80,22 @@ def test_shorter_window_and_promoted_candidate_do_not_rewrite():
     assert candidate.action == "unchanged"
     unrelated = _event("other", [("ear-z", "obs-9")])
     assert match_publication(_record([("ear-a", "obs-1"), ("ear-b", "obs-2")], state="promoted"), [stored, unrelated]).action == "unchanged"
+
+
+def test_source_installation_scopes_matching():
+    members = [("EAR-004", "obs-1")]
+    stored = _event(
+        "from-a", members, analysis_ref="cand-1",
+        analysis={"provenance": {"source_hub_id": "local-a"}},
+    )
+    other = _record(members, analysis_ref="cand-1")
+    other["analysis"] = {"provenance": {"source_hub_id": "local-b"}}
+    assert match_publication(other, [stored]).action == "create"
+    same = _record(members, analysis_ref="cand-1")
+    same["analysis"] = {"provenance": {"source_hub_id": "local-a"}}
+    matched = match_publication(same, [stored])
+    assert matched.action == "update"
+    assert matched.event_id == "from-a"
 
 
 def test_partial_overlap_and_multiple_events_conflict():

@@ -11,8 +11,10 @@ Members are `(device_id, observation_id)`. In this product `device_id` is the
 existing Local device id carried on the analysis object as `node_id`. No new
 identifier is created.
 
-For one analysis candidate, load stored Events that share a member or the same
-`analysis_ref`.
+For one analysis candidate, consider stored Events with the same
+`provenance.source_hub_id` that share a member or the same `analysis_ref`.
+An Event from another source installation is not a match, even when a device
+id, Observation id, or analysis reference coincides.
 
 - No stored Event intersects the members, and the analysis reference is unused:
   create an Event.
@@ -182,8 +184,20 @@ def _keys(members: list[dict[str, str]]) -> set[tuple[str, str]]:
     return {(item["device_id"], item["observation_id"]) for item in members}
 
 
+def _source_hub_id(body: dict[str, Any]) -> str | None:
+    analysis = body.get("analysis")
+    provenance = analysis.get("provenance") if isinstance(analysis, dict) else None
+    hub_id = provenance.get("source_hub_id") if isinstance(provenance, dict) else None
+    if isinstance(hub_id, str) and hub_id.strip():
+        return hub_id.strip()
+    return None
+
+
 def match_publication(record: dict[str, Any], events: list[dict[str, Any]]) -> PublicationDecision:
     """Return create, update, unchanged, or conflict for one analysis result."""
+    source = _source_hub_id(record)
+    if source is not None:
+        events = [event for event in events if _source_hub_id(event) == source]
     incoming = _keys(record["members"])
     ref = record.get("analysis_ref")
     intersecting = []

@@ -117,7 +117,7 @@ analysis source.
 
 The source connection fetches Observations, devices, and `GET /api/v1/hub/status`. The destination connection receives the Map Object replacement or the Events reads and writes. Each connection uses HTTPS. Local uses `DBMAP_ADMIN_TOKEN` and the Hub CA (`--ca`, default `shared/trust/ca.crt`). Regional uses `REGIONAL_ACCESS_TOKEN` and the Regional CA (`--regional-ca`). The two tokens are not interchangeable.
 
-`provenance.source_hub_id` on each published Event is the source installation id from that status response. The Event UUID is created by the destination and is kept across membership growth and promotion. `device_id` remains the source installation's existing device id. The same device id string on another Local installation refers to a different device; the publisher records the source installation instead of minting a new device id.
+`provenance.source_hub_id` on each published Event is the source installation id from that status response. Matching considers only stored Events with that same source installation, so one Local installation cannot update another's Event when a device id, Observation id, or analysis reference coincides. The Event UUID is created by the destination and is kept across membership growth and promotion. `device_id` remains the source installation's existing device id.
 
 Regional Observations is not activated by this command. A Regional destination requires that installation's Events or Map Objects route and authorization to already be available. Regional execution remains deferred.
 

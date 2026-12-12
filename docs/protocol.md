@@ -707,7 +707,8 @@ Pass `pagination.snapshot_id` from the first page on later requests so concurren
 
 The script matches each analysis result to stored Events on the destination:
 
-- Members are the existing device id and Observation id. dBmap passes the analysis `node_id` through as `device_id` because that is the Local device id. `provenance.source_hub_id` records the source installation. The same device id string from another installation is a different device; the script does not invent a second device identifier. Observation reports are not copied.
+- Members are the existing device id and Observation id. dBmap passes the analysis `node_id` through as `device_id` because that is the Local device id. Observation reports are not copied.
+- Matching uses `provenance.source_hub_id` as the source-installation scope. A stored Event participates only when that value equals the publication's source installation. The same device id, Observation id, or analysis reference from another installation does not update it, and the script does not invent a second device identifier.
 - No intersecting Event and an unused analysis reference creates an Event.
 - The same members, or stored members that are a subset of the new members, update that Event. A promoted Event is left unchanged when a later result is only a candidate.
 - A shorter window whose members are a subset of a stored Event does not remove members, demote the Event, or delete anything.
