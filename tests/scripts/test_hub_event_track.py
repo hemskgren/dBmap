@@ -977,6 +977,30 @@ def test_time_filter_is_inclusive_and_combines_with_id_filters() -> None:
     assert [item["identity"]["observation_id"] for item in result] == ["keep"]
 
 
+def test_whole_second_until_excludes_a_later_fraction_of_that_second() -> None:
+    reports = [
+        _hierarchical_report(
+            observation_id="end",
+            node_id="EAR-001",
+            sequence_number=1,
+            event_time_utc="2026-12-12T11:57:33.079784Z",
+            emission_kind="end",
+        ),
+    ]
+    since, until = hub_event_track.parse_utc_time_range(
+        "2026-12-12T11:53:18Z",
+        "2026-12-12T11:57:33Z",
+    )
+    assert hub_event_track.filter_reports_by_event_time(reports, since=since, until=until) == []
+    _since, exact = hub_event_track.parse_utc_time_range(
+        "2026-12-12T11:53:18Z",
+        "2026-12-12T11:57:33.079784Z",
+    )
+    assert len(hub_event_track.filter_reports_by_event_time(
+        reports, since=since, until=exact,
+    )) == 1
+
+
 def test_brief_time_filter_reports_scope_and_partial_lifecycle_warning(
     monkeypatch,
     capsys,

@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_shared_map_adapter_handles_pagination_and_product_layers() -> None:
     subprocess.run(["node", "--input-type=module", "-"], cwd=ROOT, check=True, input=r"""
 import assert from 'node:assert/strict';
-import {collectPages, decorateDevices, observationStats, layerObjects, mapCatalog}
+import {collectPages, decorateDevices, observationStats, layerObjects, mapCatalog, popupLines}
   from './web/map/dbmap-map.mjs';
 
 const records = Array.from({length: 537}, (_, i) => ({
@@ -65,6 +65,44 @@ assert.equal(drawn.find(item => item.kind === 'circle').radius, 800);
 assert.equal(drawn.filter(item => item.kind === 'polyline').length, 2);
 assert.equal(drawn.filter(item => item.kind === 'marker' && item.color === '#ea580c').length, 1);
 assert.match(drawn.find(item => item.id === 'localizations:loc-1').link, /event=be51fdbb/);
+assert.equal(drawn.find(item => item.id === 'localizations:loc-1').lines.some(line => /dashed circle|epoch|be51fdbb/i.test(line.text)), false);
+globalThis.formatDisplayDateTime = (value) => value.includes('11:53')
+  ? '2026-12-12 12:53:18 CET' : '2026-12-12 12:57:33 CET';
+const agreed = popupLines({
+  state: 'promoted', score: 5, status: 'weak', membership_ear_count: 3,
+  contributing_ears: ['A', 'B'],
+  interval_start_utc: '2026-12-12T11:53:18.079784Z',
+  interval_end_utc: '2026-12-12T11:57:33.079784Z',
+  weather: [{condition: 'snow', temperature_c: -1.6, wind_speed_ms: 5.1}],
+  assessment: {contributors: ['A', 'B', 'C'].map(device_id => ({
+    device_id, path: [{id: 'AIRCRAFT'}, {id: 'Helicopter'}],
+  }))},
+});
+assert.deepEqual(agreed.map(line => line.text), [
+  'AIRCRAFT', '3 EARs · Assessment', '3× Aircraft · 3× Helicopter',
+  '12:53:18–12:57:33 CET', 'Promoted · Score 5',
+  'Localization: weak · 2 contributors', 'Snow · −1.6°C · Wind 5.1 m/s',
+]);
+assert.equal(agreed[2].emphasis, 'secondary');
+const evolving = popupLines({membership_ear_count: 3, assessment: {contributors: [
+  {device_id: 'A', path: [{id: 'AIRCRAFT'}, {id: 'Helicopter'}]},
+  {device_id: 'B', path: [{id: 'AIRCRAFT'}, {id: 'Helicopter'}]},
+  {device_id: 'C', label: 'AIRCRAFT'},
+]}});
+assert.equal(evolving[0].text, 'AIRCRAFT');
+assert.equal(evolving[2].text, '3× Aircraft · 2× Helicopter');
+const partial = popupLines({membership_ear_count: 3, assessment: {contributors: [
+  {device_id: 'A', path: [{id: 'AIRCRAFT'}, {id: 'Helicopter'}]},
+  {device_id: 'B', path: [{id: 'AIRCRAFT'}]},
+]}});
+assert.equal(partial[1].text, '2 of 3 EARs · Assessment');
+const split = popupLines({membership_ear_count: 2, assessment: {contributors: [
+  {device_id: 'A', path: [{id: 'AIRCRAFT'}, {id: 'Helicopter'}]},
+  {device_id: 'B', path: [{id: 'VEHICLE'}, {id: 'Car'}]},
+]}});
+assert.notEqual(split[0].emphasis, 'heading');
+assert.match(split.map(line => line.text).join(' '), /Aircraft/);
+assert.match(split.map(line => line.text).join(' '), /Vehicle/);
 const withheld = layerObjects({localizations:[{id:'x', lat:1, lon:2, status:'unavailable', contributing_ears:['SIM-A']}]});
 assert.equal(withheld.length, 0);
 const rows = [

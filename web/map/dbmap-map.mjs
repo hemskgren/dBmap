@@ -78,7 +78,6 @@ const ESTIMATE_COLOR = '#6d28d9';
 const CONTRIBUTOR_COLOR = '#7c3aed';
 const MEMBER_COLOR = '#ea580c';
 const EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const QUALITY_NOTE = 'Dashed circle: qualitative localization quality only. A larger circle is weak and a smaller circle is useful. It is not a calibrated uncertainty area, confidence radius, or detection range. Dotted lines show which devices contributed to the estimate.';
 
 function finitePair(entry) {
   const latitude = Number(entry?.lat);
@@ -91,25 +90,155 @@ function eventLink(entry, base) {
   return typeof id === 'string' && EVENT_ID.test(id) ? `${base || ''}/?event=${id}#events` : '';
 }
 
-function summaryLines(entry) {
-  const devices = entry.membership_ear_count ?? (entry.membership_ear_ids || []).length;
-  const observations = entry.membership_observation_count
-    ?? (entry.membership_observation_ids || []).length;
+function classificationName(id) {
+  if (typeof id !== 'string' || !id) return '';
+  return id === id.toUpperCase() ? `${id.charAt(0)}${id.slice(1).toLowerCase()}` : id;
+}
+
+function assessmentPaths(assessment) {
+  const paths = new Map();
+  for (const row of assessment?.contributors || []) {
+    if (!row || typeof row.device_id !== 'string' || !row.device_id || paths.has(row.device_id)) continue;
+    const path = Array.isArray(row.path)
+      ? row.path.map(node => (typeof node === 'string' ? node : node?.id)).filter(id => typeof id === 'string' && id)
+      : typeof row.label === 'string'
+        ? row.label.split('>').map(part => part.trim()).filter(Boolean)
+        : typeof row.primary === 'string' && row.primary ? [row.primary] : [];
+    if (path.length) paths.set(row.device_id, path);
+  }
+  return paths;
+}
+
+function sharedPrefix(paths) {
+  const lists = [...paths.values()];
+  const prefix = [];
+  if (!lists.length) return prefix;
+  for (let index = 0; ; index += 1) {
+    const id = lists[0][index];
+    if (!id || lists.some(path => path[index] !== id)) return prefix;
+    prefix.push(id);
+  }
+}
+
+function headingClassification(prefix) {
+  if (prefix.length >= 2) return prefix[prefix.length - 2];
+  return prefix[0] || '';
+}
+
+function distributionText(paths) {
+  const order = [];
+  const maxDepth = Math.max(0, ...[...paths.values()].map(path => path.length));
+  for (let depth = 0; depth < maxDepth; depth += 1) {
+    for (const path of paths.values()) {
+      const id = path[depth];
+      if (id && !order.includes(id)) order.push(id);
+    }
+  }
+  return order.map(id => {
+    let count = 0;
+    for (const path of paths.values()) if (path.includes(id)) count += 1;
+    return `${count}× ${classificationName(id)}`;
+  }).join(' · ');
+}
+
+function clockRange(entry) {
+  if (!entry.interval_start_utc && !entry.interval_end_utc) return '';
+  const format = globalThis.formatDisplayDateTime;
+  if (typeof format !== 'function') {
+    return `${entry.interval_start_utc || '?'}–${entry.interval_end_utc || '?'}`;
+  }
+  const start = format(entry.interval_start_utc, {invalid: '?'});
+  const end = format(entry.interval_end_utc, {invalid: '?'});
+  const clock = value => (String(value).match(/(\d{2}:\d{2}:\d{2})/) || [])[1] || String(value);
+  const zone = (String(start).match(/\s([A-Za-z]{2,5})$/) || [])[1] || '';
+  return `${clock(start)}–${clock(end)}${zone ? ` ${zone}` : ''}`;
+}
+
+function weatherText(entry) {
+  const records = Array.isArray(entry.weather) ? entry.weather : entry.weather ? [entry.weather] : [];
+  if (!records.length) return typeof entry.weather_summary === 'string' ? entry.weather_summary : '';
+  return records.map(record => {
+    const condition = typeof record.condition === 'string' && record.condition
+      ? `${record.condition.charAt(0).toUpperCase()}${record.condition.slice(1)}` : '';
+    const temperature = typeof record.temperature_c === 'number' && Number.isFinite(record.temperature_c)
+      ? `${String(record.temperature_c).replace('-', '−')}°C` : '';
+    const wind = typeof record.wind_speed_ms === 'number' && Number.isFinite(record.wind_speed_ms)
+      ? `Wind ${record.wind_speed_ms} m/s` : '';
+    return [condition, temperature, wind].filter(Boolean).join(' · ');
+  }).filter(Boolean).join('\n');
+}
+
+export function popupLines(entry) {
+  const paths = assessmentPaths(entry.assessment);
+  const members = entry.membership_ear_count
+    ?? (Array.isArray(entry.membership_ear_ids) ? entry.membership_ear_ids.length : 0);
+  const lines = [];
+  if (paths.size) {
+    const heading = headingClassification(sharedPrefix(paths));
+    if (heading) lines.push({text: heading, emphasis: 'heading'});
+    const assessed = paths.size === members || !members
+      ? `${paths.size} EARs · Assessment`
+      : `${paths.size} of ${members} EARs · Assessment`;
+    lines.push({text: assessed, emphasis: 'secondary'});
+    const distribution = distributionText(paths);
+    if (distribution) lines.push({text: distribution, emphasis: 'secondary'});
+  }
+  const interval = clockRange(entry);
+  if (interval) lines.push({text: interval});
+  const state = typeof entry.state === 'string' && entry.state
+    ? `${entry.state.charAt(0).toUpperCase()}${entry.state.slice(1)}` : '';
+  const score = entry.score == null || entry.score === '' ? '' : `Score ${entry.score}`;
+  const stateLine = [state, score].filter(Boolean).join(' · ');
+  if (stateLine) lines.push({text: stateLine});
   const contributors = entry.contributing_ears || entry.localization_contributing_ears || [];
-  const status = entry.localization_status || entry.status;
-  return [
-    entry.interval_start_utc || entry.interval_end_utc
-      ? `Interval: ${entry.interval_start_utc || '?'} – ${entry.interval_end_utc || '?'}` : '',
-    entry.common_epoch_utc ? `Localization epoch: ${entry.common_epoch_utc}` : '',
-    entry.state || entry.status ? `State: ${entry.state || entry.status}` : '',
-    devices || observations ? `Devices: ${devices}; observations: ${observations}` : '',
-    entry.assessment_summary ? `Assessment: ${entry.assessment_summary}` : '',
-    entry.score == null ? '' : `Association score: ${entry.score}`,
-    status ? `Localization: ${status}; contributors: ${contributors.length}` : '',
-    entry.weather_summary ? `Weather: ${entry.weather_summary}` : '',
-    entry.persistent_event_id ? `Event: ${entry.persistent_event_id}` : '',
-    QUALITY_NOTE,
-  ].filter(Boolean);
+  const status = entry.localization_status || (entry.status === 'weak' || entry.status === 'useful' ? entry.status : '');
+  if (status) lines.push({text: `Localization: ${status} · ${contributors.length} contributors`});
+  const weather = weatherText(entry);
+  if (weather) lines.push({text: weather});
+  return lines;
+}
+
+export async function applyPersistedEvents(content, get) {
+  if (!content || typeof get !== 'function') return content;
+  const localizations = (content.localizations || []).map(item => ({...item}));
+  const ids = [...new Set(localizations.map(item => item.persistent_event_id).filter(id => EVENT_ID.test(id || '')))];
+  await Promise.all(ids.map(async (id) => {
+    let event;
+    try {
+      event = await get(`/api/v1/events/${id}`);
+    } catch {
+      return;
+    }
+    if (!event || typeof event !== 'object') return;
+    const analysis = event.analysis || {};
+    const localization = analysis.localization || {};
+    const weather = [];
+    for (const recordId of event.weather_record_ids || []) {
+      try {
+        const record = await get(`/api/v1/weather?record_id=${encodeURIComponent(recordId)}`);
+        if (record && record.availability !== 'unavailable') weather.push(record);
+      } catch {
+        /* The popup omits a record that cannot be read. It does not retrieve a new one. */
+      }
+    }
+    for (const marker of localizations) {
+      if (marker.persistent_event_id !== id) continue;
+      if (event.state) marker.state = event.state;
+      if (event.interval_start_utc) marker.interval_start_utc = event.interval_start_utc;
+      if (event.interval_end_utc) marker.interval_end_utc = event.interval_end_utc;
+      if (Number.isFinite(analysis.score)) marker.score = analysis.score;
+      if (analysis.assessment) marker.assessment = analysis.assessment;
+      if (Array.isArray(event.members)) marker.membership_ear_count = event.members.length;
+      if (localization.status) marker.status = localization.status;
+      if (Array.isArray(localization.contributing_ears)) marker.contributing_ears = localization.contributing_ears;
+      if (weather.length) marker.weather = weather.map(record => ({
+        condition: record.condition,
+        temperature_c: record.temperature_c,
+        wind_speed_ms: record.wind_speed_ms,
+      }));
+    }
+  }));
+  return {...content, localizations};
 }
 
 export function layerObjects(content, options = {}) {
@@ -143,18 +272,19 @@ export function layerObjects(content, options = {}) {
     if (!entry || !position) continue;
     const status = entry.status;
     if (status !== 'weak' && status !== 'useful') continue;
-    const label = [entry.label || 'Estimated position', ...summaryLines(entry)].join('\n');
+    const lines = popupLines(entry);
+    const label = lines.map(line => line.text).join('\n');
     const link = eventLink(entry, base);
     objects.push({
       id: `localizations:${entry.id ?? index}`, kind: 'marker', color: ESTIMATE_COLOR,
-      latitude: position[0], longitude: position[1], label, link,
+      latitude: position[0], longitude: position[1], label, lines, link,
     });
     objects.push({
       id: `quality:${entry.id ?? index}`, kind: 'circle', color: ESTIMATE_COLOR,
       latitude: position[0], longitude: position[1],
       radius: LOCALIZATION_QUALITY_RADIUS_M[status],
       dashArray: '6 8', weight: 1.5, opacity: 0.75, fillOpacity: 0.12,
-      label, link,
+      label, lines, link,
     });
     for (const observation of observations) {
       if (!contributors.has(observation?.node_id) || observation.event_id !== entry.event_id) continue;
@@ -164,7 +294,7 @@ export function layerObjects(content, options = {}) {
         id: `contribution:${entry.id}:${observation.node_id}`,
         kind: 'polyline', color: CONTRIBUTOR_COLOR, dashArray: '2 6', weight: 2, opacity: 0.85,
         positions: [origin, position],
-        label: `${observation.node_id} contributed to the estimate. This line is not a bearing ray.`,
+        label: `${observation.node_id} · contributor`,
       });
     }
   }
@@ -186,7 +316,10 @@ export function mapCatalog(objects, options = {}) {
     // The API orders newest publications first.
     if (layers.has(id)) continue;
     layers.set(id, {id, title: meta.title || meta.layer,
-      load: () => layerObjects(object.content, {eventBase: base})});
+      load: async () => layerObjects(
+        await applyPersistedEvents(object.content, options.get),
+        {eventBase: base},
+      )});
     views.get(viewId).layerIds.push(id);
   }
   return {views: [...views.values()].sort((a, b) => a.title.localeCompare(b.title)), layers: [...layers.values()]};
@@ -252,7 +385,7 @@ async function start(root) {
     loadCatalog: capabilities.mapObjects ? async () => {
       const result = await get('/api/v1/map-objects');
       if (!Array.isArray(result?.objects)) throw new Error('Map Objects unavailable.');
-      return mapCatalog(result.objects, {eventBase: base});
+      return mapCatalog(result.objects, {eventBase: base, get});
     } : undefined,
     async confirmEnabled() {
       const response = await fetch(`${base}/display-config.js`, {cache: 'no-store'});

@@ -76,11 +76,22 @@ def resolve_relative_window(last: str, *, now: datetime) -> tuple[str, str]:
 
 
 def _iso(value: datetime | None) -> str | None:
+    """UTC timestamp at whole seconds, for values that are not report times."""
+    exact = _iso_exact(value)
+    if exact is None:
+        return None
+    if "." in exact:
+        exact = exact.split(".", 1)[0] + "Z"
+    return exact
+
+
+def _iso_exact(value: datetime | None) -> str | None:
+    """UTC timestamp keeping sub-second precision from a report time."""
     if value is None:
         return None
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
-    return value.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 _LOCALIZATION_FIELDS = (
@@ -257,8 +268,8 @@ def _member_summary(member: Any) -> dict[str, Any]:
             body[name] = value
     if isinstance(getattr(member, "lifecycle_complete", None), bool):
         body["lifecycle_complete"] = member.lifecycle_complete
-    start = _iso(getattr(member, "interval_start", None))
-    end = _iso(getattr(member, "interval_end", None))
+    start = _iso_exact(getattr(member, "interval_start", None))
+    end = _iso_exact(getattr(member, "interval_end", None))
     if start is not None:
         body["interval_start_utc"] = start
     if end is not None:
@@ -390,8 +401,8 @@ def records_from_result(result: Any, *, source_hub_id: str) -> list[dict[str, An
         }
         if any("report_count" in item for item in summaries):
             analysis["report_count"] = report_count
-        interval_start = _iso(min(starts) if starts else None)
-        interval_end = _iso(max(ends) if ends else None)
+        interval_start = _iso_exact(min(starts) if starts else None)
+        interval_end = _iso_exact(max(ends) if ends else None)
         if interval_start is not None and interval_end is not None:
             analysis["duration_seconds"] = int(
                 (max(ends) - min(starts)).total_seconds()

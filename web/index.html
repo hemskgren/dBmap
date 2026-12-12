@@ -5975,7 +5975,13 @@
         document.getElementById('device-detail').hidden = true;
         observationTab.start();
         eventTab?.start();
-        setActiveTab('hub');
+        const requestedEvent = new URLSearchParams(window.location.search).get('event');
+        if (requestedEvent && ['admin', 'viewer'].includes(role)) {
+          setActiveTab('events');
+          eventTab?.focus(requestedEvent);
+        } else {
+          setActiveTab('hub');
+        }
         refreshTimer = window.setInterval(() => {
           refreshHubStatus();
           if (activeTabName === 'observations') observationTab.refresh({ force: false });
@@ -6434,11 +6440,6 @@
         },
       });
       eventTab.start();
-      const requestedEvent = new URLSearchParams(window.location.search).get('event');
-      if (requestedEvent) {
-        setActiveTab('events');
-        eventTab.focus(requestedEvent);
-      }
       document.getElementById('refresh-users').addEventListener('click', refreshUsers);
       document.getElementById('refresh-groups').addEventListener('click', refreshGroups);
       document.querySelectorAll('[data-tab]').forEach((button) => {

@@ -98,6 +98,9 @@ const STYLE = `
 .sp-map-shell .sp-map-frame { position: relative; min-height: 16rem; }
 .sp-map-shell .sp-map-canvas { width: 100%; height: 100%; min-height: 320px; }
 .sp-map-shell .popup-meta { margin: 0.1rem 0 0; color: var(--muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.sp-map-shell .sp-map-popup-heading { margin: 0; font-size: 1rem; font-weight: 700; }
+.sp-map-shell .sp-map-popup-secondary { margin: 0.05rem 0 0; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
+.sp-map-shell .sp-map-popup-body { margin: 0.28rem 0 0; font-size: 0.88rem; white-space: pre-line; }
 .sp-map-shell .popup-row { margin: 0.06rem 0; font-size: 0.84rem; line-height: 1.3; }
 .sp-map-shell .status-online { color: var(--online); font-weight: 650; }
 .sp-map-shell .status-offline { color: var(--offline); font-weight: 650; }
@@ -608,12 +611,24 @@ export function createMapView(options) {
     }
   }
 
-  function rememberItem(entry, id, layer, label, link) {
+  function rememberItem(entry, id, layer, label, link, lines) {
     const content = document.createElement("div");
-    const text = document.createElement("span");
-    text.textContent = label;
-    text.style.whiteSpace = "pre-line";
-    content.append(text);
+    if (Array.isArray(lines) && lines.some((line) => line && line.text)) {
+      for (const line of lines) {
+        if (!line || line.text == null || line.text === "") continue;
+        const row = document.createElement("p");
+        const emphasis = line.emphasis === "heading" || line.emphasis === "secondary"
+          ? line.emphasis : "body";
+        row.className = `sp-map-popup-${emphasis}`;
+        row.textContent = String(line.text);
+        content.append(row);
+      }
+    } else {
+      const text = document.createElement("span");
+      text.textContent = label;
+      text.style.whiteSpace = "pre-line";
+      content.append(text);
+    }
     if (typeof link === "string" && link.startsWith("/") && !link.startsWith("//")) {
       const anchor = document.createElement("a");
       anchor.href = link;
@@ -659,6 +674,7 @@ export function createMapView(options) {
     }
     const style = pathStyle(object);
     const link = object.link;
+    const lines = object.lines;
     if (object.kind === "polyline" && Array.isArray(object.positions)) {
       const positions = object.positions.filter((pair) => (
         Array.isArray(pair) && validPosition(pair[0], pair[1])
@@ -667,12 +683,12 @@ export function createMapView(options) {
       if (existing && existing.setLatLngs) {
         existing.setLatLngs(positions);
         if (existing.setStyle) existing.setStyle(style);
-        rememberItem(entry, id, existing, label, link);
+        rememberItem(entry, id, existing, label, link, lines);
         return;
       }
       const line = Leaflet.polyline(positions, style).addTo(entry.group);
       line.spMapKind = object.kind;
-      rememberItem(entry, id, line, label, link);
+      rememberItem(entry, id, line, label, link, lines);
       return;
     }
     if (!validPosition(object.latitude, object.longitude)) return;
@@ -684,7 +700,7 @@ export function createMapView(options) {
         existing.setLatLng([object.latitude, object.longitude]);
         if (existing.setRadius) existing.setRadius(object.radius);
         if (existing.setStyle) existing.setStyle(style);
-        rememberItem(entry, id, existing, label, link);
+        rememberItem(entry, id, existing, label, link, lines);
         return;
       }
       const circle = Leaflet.circle([object.latitude, object.longitude], {
@@ -692,7 +708,7 @@ export function createMapView(options) {
         ...style,
       }).addTo(entry.group);
       circle.spMapKind = object.kind;
-      rememberItem(entry, id, circle, label, link);
+      rememberItem(entry, id, circle, label, link, lines);
       return;
     }
     if (object.kind !== "marker") return;
@@ -702,14 +718,14 @@ export function createMapView(options) {
         className: "",
         html: `<div class="sp-map-object" style="background:${style.color}"></div>`,
       }));
-      rememberItem(entry, id, existing, label, link);
+      rememberItem(entry, id, existing, label, link, lines);
       return;
     }
     const marker = Leaflet.marker([object.latitude, object.longitude], {
       icon: Leaflet.divIcon({ className: "", html: `<div class="sp-map-object" style="background:${style.color}"></div>` }),
     }).addTo(entry.group);
     marker.spMapKind = object.kind;
-    rememberItem(entry, id, marker, label, link);
+    rememberItem(entry, id, marker, label, link, lines);
   }
 
   async function reloadLayer(entry) {

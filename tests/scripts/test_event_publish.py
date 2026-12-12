@@ -225,6 +225,22 @@ def test_assessment_is_preserved_without_changing_the_score():
     assert analysis["members"][0]["classification"]["association_policy"] == "ignored"
     assert "reports" not in analysis["members"][0]
     assert analysis["duration_seconds"] == 120
+    fractional = SimpleNamespace(
+        node_id="EAR-1", observation_id="obs-1",
+        interval_start=datetime(2026, 12, 12, 11, 53, 18, 79784, tzinfo=UTC),
+        interval_end=datetime(2026, 12, 12, 11, 57, 33, 79784, tzinfo=UTC),
+    )
+    fractional_candidate = SimpleNamespace(
+        status="EventCandidate", candidate_id="cand-frac", event_id=None,
+        members=[fractional], score=1, score_breakdown={},
+        qualitative_uncertainty="moderate", evidence_notes=[],
+        localization=None, updated_at=None,
+    )
+    fractional_record = records_from_result(SimpleNamespace(
+        correlation=SimpleNamespace(candidates=[fractional_candidate], events=[], parameters={}),
+        snapshot=SimpleNamespace(snapshot_id=1, fetch_meta={}),
+    ), source_hub_id="se-sth-01")[0]
+    assert fractional_record["interval_end_utc"] == "2026-12-12T11:57:33.079784Z"
     assert analysis["localization"]["contributor_count"] == 2
     assert analysis["localization"]["calibrated_uncertainty_available"] is False
     content = {"events": [{"id": "event-1"}], "localizations": [{"event_id": "event-1"}]}
