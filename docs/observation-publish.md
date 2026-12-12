@@ -96,6 +96,8 @@ Publishes open candidates and promoted Events. The persistent Event id is assign
 
 `--last` is resolved once, at the start of that execution, to absolute UTC bounds. It cannot be combined with `--since` or `--until`.
 
+The scripted Helicopter East-West commands, including the UTC window that matches logical `event_time_utc` rather than the compressed wall clock, are in [Ear simulator](./simulator.md#scripted-verification-on-local).
+
 ## Targets
 
 The default source is Local and uses the normal Hub configuration. Pass
