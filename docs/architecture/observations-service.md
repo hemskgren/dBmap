@@ -62,10 +62,10 @@ Regional does not require an MQTT broker, an MQTT connection, or MQTT runtime co
 | O2 | Map architecture, reusable layers, and Devices as the default view, preserving the current appearance. |
 | O3 | Local MQTT reception, observation storage ownership, validation, deduplication, and retention, including the ownership cutover. |
 | O4 | Candidate, Event, and Track persistence and processing. |
-| O5 | Remove the obsolete observation responsibilities and coupling left in Hub. |
+| O5 | Remove the obsolete observation responsibilities and coupling left in Hub, and own shared Weather records in Observations. |
 | O6 | Activate Regional Observations without MQTT. |
 
-Weather remains a separate inventory item. O1 does not implement O2 or O3.
+O5 keeps Weather in this Observations service. `GET /api/v1/weather` snaps a point onto the configured equirectangular grid and stores reusable `sp-weather` records in `observations.db`. Event weather references are rows in this service, not fields inside the Event analysis document. O6 is not part of that change. O1 does not implement O2 or O3.
 
 ## SP improvement — optional MQTT in Security
 
@@ -143,6 +143,24 @@ measurements.
 
 For Devices details, the browser makes this request independently from the
 Hub device-detail request. Hub supplies only device-reported counters in its
-active `observation_statistics` response. The retired Hub-to-Observations
-per-device composition is not used. O5 retains the separately agreed cleanup
-of legacy Hub report storage, statistics columns, and cutover fallback code.
+active `observation_statistics` response, and `server_measured_source` is
+`observations`. The retired Hub-to-Observations per-device composition is not
+used. Hub no longer ingests observation MQTT. Fresh Hub metadata does not
+create the report table or the retired weather table. Physical leftovers stay
+on disk until O6.
+
+## Weather
+
+Observations serves `GET /api/v1/weather`. The grid is equirectangular on a
+sphere of radius 6371 km, about 111.195 km per degree of latitude. The default
+cell is 10 km and the minimum is 5 km. East-west width is that length at the
+cell centre, so longitude spacing widens toward the poles. Near 60°N a 10 km
+cell covers about twice as many degrees of longitude as the same cell at the
+equator. The cell id is `{size_metres}:{lat_index}:{lon_index}`, so a
+configuration change cannot reuse records written for another size. Against
+WGS84 the projection is about 0.5 percent, roughly 50 m on a 10 km cell. That
+is the projection approximation, not supplier accuracy. Stored coordinates are
+the cell centre sent to Open-Meteo. A new fetch inserts a row. Fifteen-minute
+freshness is separate from the hourly validity interval. Suppliers are stable
+identities and are not reassigned. Attribution is Weather data by
+Open-Meteo.com, CC BY 4.0.

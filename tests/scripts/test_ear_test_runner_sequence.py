@@ -73,7 +73,7 @@ def test_cli_custom_pause_durations() -> None:
 def test_sequence_no_inter_period_after_last_but_final_collection(
     tmp_path, monkeypatch
 ) -> None:
-    monkeypatch.setattr(runner, "reconcile_sqlite", lambda *_a, **_k: None)
+    monkeypatch.setattr(runner, "mark_http_complete", lambda *_a, **_k: None)
     monkeypatch.setattr(runner, "reassociate_observations", lambda *_a, **_k: 0)
     monkeypatch.setenv("HOME", str(tmp_path))
     # Point results root at temp via store.results_root patch
@@ -145,7 +145,7 @@ def test_sequence_interrupt_during_inter_period_pause(tmp_path, monkeypatch) -> 
     from lib.ear_test import store
 
     monkeypatch.setattr(store, "RESULTS_ROOT", tmp_path / "ear-tests")
-    monkeypatch.setattr(runner, "reconcile_sqlite", lambda *_a, **_k: None)
+    monkeypatch.setattr(runner, "mark_http_complete", lambda *_a, **_k: None)
     monkeypatch.setattr(runner, "reassociate_observations", lambda *_a, **_k: 0)
 
     clock = FakeClock()
@@ -259,7 +259,7 @@ def test_manual_progression_compatible(tmp_path, monkeypatch) -> None:
     from lib.ear_test import store
 
     monkeypatch.setattr(store, "RESULTS_ROOT", tmp_path / "ear-tests")
-    monkeypatch.setattr(runner, "reconcile_sqlite", lambda *_a, **_k: None)
+    monkeypatch.setattr(runner, "mark_http_complete", lambda *_a, **_k: None)
     monkeypatch.setattr(runner, "reassociate_observations", lambda *_a, **_k: 0)
 
     clock = FakeClock()

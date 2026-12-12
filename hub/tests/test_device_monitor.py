@@ -156,6 +156,17 @@ def test_legacy_monitor_upgrade_drops_only_allowlisted_tables() -> None:
         )
         db.execute(
             text(
+                "CREATE TABLE observations ("
+                "observation_id VARCHAR(64) PRIMARY KEY, "
+                "node_id VARCHAR(64) NOT NULL, "
+                "sequence_number INTEGER NOT NULL, "
+                "event_time_utc VARCHAR(40) NOT NULL, "
+                "received_time_utc VARCHAR(40) NOT NULL, "
+                "payload_json TEXT NOT NULL)"
+            )
+        )
+        db.execute(
+            text(
                 "INSERT INTO observations "
                 "(observation_id, node_id, sequence_number, event_time_utc, "
                 "received_time_utc, payload_json) "

@@ -48,34 +48,43 @@ def fetch_observations_http(
     *,
     page_size: int = 500,
 ) -> list[dict[str, Any]]:
-    path = (
-        "/api/v1/observations?"
-        + urllib.parse.urlencode(
-            {
-                "node_id": node_id,
-                "page": 1,
-                "page_size": page_size,
-                "order": "newest",
-            }
+    reports: list[dict[str, Any]] = []
+    page = 1
+    snapshot_id = None
+    while True:
+        query = {
+            "node_id": node_id,
+            "page": page,
+            "page_size": page_size,
+            "order": "newest",
+        }
+        if snapshot_id is not None:
+            query["snapshot_id"] = snapshot_id
+        path = "/api/v1/observations?" + urllib.parse.urlencode(query)
+        request = urllib.request.Request(
+            base_url.rstrip("/") + path,
+            headers={"Authorization": f"Bearer {admin_token}"},
+            method="GET",
         )
-    )
-    request = urllib.request.Request(
-        base_url.rstrip("/") + path,
-        headers={"Authorization": f"Bearer {admin_token}"},
-        method="GET",
-    )
-    context = ssl.create_default_context(cafile=ca_file)
-    try:
-        with urllib.request.urlopen(request, context=context, timeout=60) as response:
-            body = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read() if hasattr(exc, "read") else b""
-        raise RuntimeError(format_hub_http_error(exc.code, detail, path=path)) from exc
-    if not isinstance(body, dict):
-        raise TypeError("hub observations response was not a JSON envelope")
-    reports = body.get("reports")
-    if not isinstance(reports, list):
-        raise TypeError("hub observations envelope missing reports array")
+        context = ssl.create_default_context(cafile=ca_file)
+        try:
+            with urllib.request.urlopen(request, context=context, timeout=60) as response:
+                body = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read() if hasattr(exc, "read") else b""
+            raise RuntimeError(format_hub_http_error(exc.code, detail, path=path)) from exc
+        if not isinstance(body, dict):
+            raise TypeError("observations response was not a JSON envelope")
+        page_reports = body.get("reports")
+        pagination = body.get("pagination")
+        if not isinstance(page_reports, list) or not isinstance(pagination, dict):
+            raise TypeError("observations envelope is missing reports or pagination")
+        reports.extend(item for item in page_reports if isinstance(item, dict))
+        snapshot_id = pagination.get("snapshot_id")
+        total_pages = int(pagination.get("total_pages") or 0)
+        if page >= total_pages or not page_reports:
+            break
+        page += 1
     return reports
 
 
@@ -188,6 +197,16 @@ def reconcile_sqlite(
     return added, True, None
 
 
+def mark_http_complete(controller: JobController) -> None:
+    """A full paginated Observations read is the collection of record for the job window."""
+    health = controller.manifest.collection
+    health.completeness = "complete"
+    health.completeness_notes = [
+        "Paginated Observations API read completed for the job time window and selected Ears.",
+    ]
+    persist_controller(controller)
+
+
 def _refresh_completeness(controller: JobController) -> None:
     health = controller.manifest.collection
     notes: list[str] = []
@@ -220,8 +239,14 @@ def sqlite_reconcile_rows(
     node_ids: list[str],
     started_at: datetime,
     ended_at: datetime | None,
+    *,
+    database_path: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Query Hub SQLite read-only via docker compose exec/run."""
+    """Read an explicit offline Observation database. The live Hub volume is not a default."""
+    if not database_path:
+        raise RuntimeError(
+            "live Hub SQLite reconcile is retired; pass an explicit offline database path"
+        )
     nodes_literal = ", ".join(json.dumps(node_id) for node_id in node_ids)
     start_text = format_utc(started_at)
     end_text = format_utc(ended_at) if ended_at else format_utc(utc_now())
@@ -243,7 +268,7 @@ def parse(value):
 def fmt(dt):
     return dt.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
-p = "/data/bootstrap.db"
+p = {json.dumps(database_path)}
 assert os.path.isfile(p), "Hub database not found"
 start = parse({json.dumps(start_text)})
 end = parse({json.dumps(end_text)})

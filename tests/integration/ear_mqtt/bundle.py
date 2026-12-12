@@ -7,7 +7,7 @@ from pathlib import Path
 HUB_MODULES = (
     "__init__", "config", "db", "device_diag", "device_monitor", "firmware_catalog",
     "ids", "models", "monitoring_math", "mqtt_listener", "mqtt_security",
-    "ownership_service", "pagination", "regional_environment", "schemas",
+    "ownership_service", "pagination", "schemas",
     "service", "topics",
 )
 

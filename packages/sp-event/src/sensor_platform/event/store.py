@@ -18,7 +18,7 @@ from sensor_platform.observation.pagination import (
     resolve_snapshot_id,
     validate_page_params,
 )
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .model import EventColumns, EventMemberColumns
@@ -111,6 +111,17 @@ class EventStore(Generic[EventModel, MemberModel]):
         db.flush()
         self._replace_members(db, row.event_id, checked.members)
         return self._stored(row, checked.members)
+
+    def delete(self, db: Session, event_id: str) -> bool:
+        """Remove one Event and its membership rows. The caller owns the transaction."""
+        row = db.scalar(select(self.event_model).where(self.event_model.event_id == event_id))
+        if row is None:
+            return False
+        member = self.member_model
+        db.execute(delete(member).where(member.event_id == event_id))
+        db.delete(row)
+        db.flush()
+        return True
 
     def get(self, db: Session, event_id: str) -> StoredEvent | None:
         row = db.scalar(select(self.event_model).where(self.event_model.event_id == event_id))

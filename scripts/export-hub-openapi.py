@@ -351,17 +351,6 @@ OPERATIONS = {
         "response": "HubStatus",
         "errors": ["401", "403", "503"],
     },
-    ("GET", "/api/v1/hub/environmental-context"): {
-        "operationId": "getHubEnvironmentalContext",
-        "summary": "Regional environmental weather context",
-        "description": (
-            "Hub-owned regional weather snapshot (Open-Meteo) for analysis metadata. "
-            "Does not alter detection, association, or Track scoring. Optional at "
-            "selects the observation/event time; ensure=true refreshes from the "
-            "provider when the regional cache is missing or stale."
-        ),
-        "errors": ["401", "403", "503"],
-    },
     ("GET", "/api/v1/hub/components/{component}/details"): {
         "operationId": "getHubComponentDetails",
         "summary": "On-demand component details",

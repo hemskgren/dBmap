@@ -18,7 +18,7 @@ def test_on_connect_subscribes_to_ear_and_output_status() -> None:
     assert "esp-output/local/+/status" in topics
     assert "esp-ear/local/+/status" in topics
     assert "esp-ear/local/+/hello" in topics
-    assert "esp-ear/local/+/observation" in topics
+    assert "esp-ear/local/+/observation" not in topics
 
     status_qos = {qos for topic, qos in subscribed if topic.endswith("/status")}
     assert status_qos == {1}

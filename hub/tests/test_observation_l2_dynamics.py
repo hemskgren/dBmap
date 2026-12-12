@@ -2,32 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from app.config import settings
-
-settings.database_url = "sqlite:///" + str(Path("/tmp/dbmap-obs-l2-dynamics-test.db"))
-settings.admin_token = "test-admin"
-settings.viewer_token = "test-viewer"
-settings.mqtt_enabled = False
-
-from app.db import SessionLocal, engine, init_db
-from app.main import create_app
-from app.models import Base, Node, Observation
-from app.mqtt_listener import _ingest_observation
 from app.schemas import ObservationBody
-from app.service import ingest_observation, list_observations
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
-
-
-def setup_module() -> None:
-    Base.metadata.drop_all(bind=engine)
-    init_db()
 
 
 def _empty_l0() -> dict:
@@ -157,15 +137,6 @@ def _hierarchical(
         "acoustic": acoustic,
         "spatial": {"bearing": None, "position": None},
     }
-
-
-def _activate_ear(node_id: str) -> None:
-    with SessionLocal() as db:
-        node = db.get(Node, node_id)
-        assert node is not None
-        node.provisioning_state = "active"
-        node.lifecycle_state = "active"
-        db.commit()
 
 
 def test_payload_without_dynamics_key_accepted() -> None:
@@ -337,88 +308,3 @@ def test_empty_interval_not_confused_with_overflow() -> None:
     )
     assert overflow.acoustic.dynamics is not None
     assert overflow.acoustic.dynamics.history_overflow is True
-
-
-def test_mqtt_ingest_and_persistence_round_trip() -> None:
-    from sqlalchemy import select
-
-    app = create_app()
-    client = TestClient(app)
-    headers = {"Authorization": "Bearer test-admin"}
-    created = client.post(
-        "/api/v1/nodes",
-        json={"node_type": "ear", "hardware_revision": "esp32-s3-n16r8"},
-        headers=headers,
-    )
-    assert created.status_code == 200
-    node_id = created.json()["node_id"]
-    _activate_ear(node_id)
-
-    payload = _hierarchical(
-        node_id=node_id,
-        sequence_number=42,
-        dynamics=_valid_dynamics(),
-    )
-    _ingest_observation(node_id, json.dumps(payload).encode())
-
-    with SessionLocal() as db:
-        stored = db.scalars(
-            select(Observation).where(Observation.node_id == node_id)
-        ).all()
-        assert len(stored) == 1
-        stored_payload = json.loads(stored[0].payload_json)
-        assert stored_payload["acoustic"]["dynamics"]["schema"] == "l2"
-        assert stored_payload["acoustic"]["dynamics"]["version"] == 1
-        assert stored_payload["acoustic"]["dynamics"]["spectral_flux"][
-            "mean"
-        ] == pytest.approx(0.042)
-
-        listed = list_observations(db, node_id, limit=5)
-        assert len(listed) == 1
-        assert listed[0].acoustic.dynamics is not None
-        assert listed[0].acoustic.dynamics.version == 1
-        assert listed[0].identity.sequence_number == 42
-
-
-def test_api_rehydration_response_round_trip() -> None:
-    app = create_app()
-    client = TestClient(app)
-    headers = {"Authorization": "Bearer test-admin"}
-    created = client.post(
-        "/api/v1/nodes",
-        json={"node_type": "ear", "hardware_revision": "esp32-s3-n16r8"},
-        headers=headers,
-    )
-    assert created.status_code == 200
-    node_id = created.json()["node_id"]
-    _activate_ear(node_id)
-
-    payload = _hierarchical(
-        node_id=node_id,
-        sequence_number=7,
-        dynamics=_overflow_dynamics(),
-        classification={
-            "schema": "l2",
-            "version": 1,
-            "source_family": "unknown",
-            "confidence": 0.1,
-            "hints": {},
-        },
-    )
-    body = ObservationBody.model_validate(payload)
-    with SessionLocal() as db:
-        assert ingest_observation(db, node_id, body) is True
-
-    listed = client.get(
-        f"/api/v1/observations?node_id={node_id}&limit=10", headers=headers
-    )
-    assert listed.status_code == 200
-    items = listed.json()["reports"]
-    assert len(items) >= 1
-    dynamics = items[0]["acoustic"]["dynamics"]
-    assert dynamics["schema"] == "l2"
-    assert dynamics["version"] == 1
-    assert dynamics["history_overflow"] is True
-    assert dynamics["window_count"] == 0
-    assert dynamics["spectral_flux"]["mean"] is None
-    assert items[0]["acoustic"]["classification"]["source_family"] == "unknown"

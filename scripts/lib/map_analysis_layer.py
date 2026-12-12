@@ -194,14 +194,15 @@ def analysis_config_dict(config: Any) -> dict[str, Any]:
     }
 
 
-def _iso_utc(value: datetime | None) -> str | None:
+def _iso_utc(value: datetime | None, *, exact: bool = False) -> str | None:
     if value is None:
         return None
     if value.tzinfo is None or value.utcoffset() is None:
         return None
-    return value.astimezone(UTC).replace(microsecond=0).isoformat().replace(
-        "+00:00", "Z"
-    )
+    stamp = value.astimezone(UTC)
+    if not exact:
+        stamp = stamp.replace(microsecond=0)
+    return stamp.isoformat().replace("+00:00", "Z")
 
 
 def _finite_coord(value: Any) -> float | None:
@@ -269,8 +270,8 @@ def serialize_analysis_map_layer(
         time_utc = _iso_utc(item.interval_start or item.first_time)
         if time_utc is not None:
             marker["time_utc"] = time_utc
-        interval_start = _iso_utc(item.interval_start or item.first_time)
-        interval_end = _iso_utc(item.interval_end or item.last_time)
+        interval_start = _iso_utc(item.interval_start or item.first_time, exact=True)
+        interval_end = _iso_utc(item.interval_end or item.last_time, exact=True)
         if interval_start is not None:
             marker["interval_start_utc"] = interval_start
         if interval_end is not None:
@@ -286,6 +287,8 @@ def serialize_analysis_map_layer(
 
     published_count = 0
     withheld_count = 0
+    from lib.event_publish import assessment_summary, assessment_text
+
     for event in events:
         localization = event.localization
         published = localization_is_published(localization)
@@ -304,7 +307,24 @@ def serialize_analysis_map_layer(
             "membership_observation_ids": list(event.observation_ids),
             "status": "promoted",
             "score": event.score,
+            "report_count": sum(int(member.report_count) for member in event.members),
         }
+        member_starts = [
+            member.interval_start for member in event.members if member.interval_start is not None
+        ]
+        member_ends = [
+            member.interval_end for member in event.members if member.interval_end is not None
+        ]
+        interval_start = _iso_utc(min(member_starts) if member_starts else None, exact=True)
+        interval_end = _iso_utc(max(member_ends) if member_ends else None, exact=True)
+        if interval_start is not None:
+            event_marker["interval_start_utc"] = interval_start
+        if interval_end is not None:
+            event_marker["interval_end_utc"] = interval_end
+        summary = assessment_summary(list(event.members))
+        if summary is not None:
+            event_marker["assessment"] = summary
+            event_marker["assessment_summary"] = assessment_text(list(event.members))
         promoted_at = _iso_utc(event.promoted_at or event.created_at)
         if promoted_at is not None:
             event_marker["time_utc"] = promoted_at
@@ -351,7 +371,17 @@ def serialize_analysis_map_layer(
             "coordinate_source": "published_localization",
             "selection_method": localization.selection_method,
             "not_ground_truth": True,
+            "score": event.score,
+            "state": "promoted",
         }
+        if interval_start is not None:
+            loc_marker["interval_start_utc"] = interval_start
+        if interval_end is not None:
+            loc_marker["interval_end_utc"] = interval_end
+        if event_marker.get("assessment"):
+            loc_marker["assessment"] = event_marker["assessment"]
+        if event_marker.get("assessment_summary"):
+            loc_marker["assessment_summary"] = event_marker["assessment_summary"]
         loc_marker.update(localization_evidence_fields(localization))
         loc_time = _iso_utc(localization.evaluation_time_utc)
         if loc_time is not None:

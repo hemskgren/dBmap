@@ -41,6 +41,7 @@ from hub_event_track import (
     filter_observations,
     filter_reports_by_event_time,
     format_brief_report,
+    format_environmental_context_lines,
     format_filter_status,
     installation_distance_m,
     is_sim_ear,
@@ -53,8 +54,11 @@ from hub_event_track import (
 from lib.event_publish import (
     match_publication,
     records_from_result,
+    representative_location,
     resolve_relative_window,
+    stamp_persistent_event_refs,
     summarize_outcomes,
+    validity_hours,
 )
 from lib.hub_cli import (
     add_hub_connection_arguments,
@@ -372,24 +376,7 @@ def _compact_map_summary_lines(
             f"({long_range_sim_pairs} pair(s)); this is not an association decision."
         )
 
-    weather = snapshot.environmental_context
-    if weather is None:
-        lines.append("Weather context: unavailable.")
-    else:
-        availability = weather.get("availability", "unavailable")
-        weather_summary = (
-            f"availability={availability}; region={weather.get('region_id', '?')}; "
-            f"provider={weather.get('provider', '?')}"
-        )
-        if availability != "unavailable":
-            weather_summary += (
-                f"; temperature={weather.get('temperature_c', '?')}°C; "
-                f"wind={weather.get('wind_speed_ms', '?')}m/s"
-            )
-        lines.append(
-            "Weather context (informational, not association input): "
-            f"{weather_summary}."
-        )
+    lines.extend(format_environmental_context_lines(snapshot.environmental_context))
     return lines
 
 
@@ -437,6 +424,72 @@ def cmd_analyze(base_url: str, ca_file: str, token: str, args: argparse.Namespac
     return 0
 
 
+def _stored_weather_summary(
+    destination: tuple[str, str, str], record_ids: list[str],
+) -> str:
+    """Read stored weather records. Does not ask the supplier for a new sample."""
+    parts = []
+    for record_id in record_ids:
+        if not isinstance(record_id, str) or not record_id:
+            continue
+        try:
+            payload = request_json(
+                *destination, "GET",
+                "/api/v1/weather?" + urllib.parse.urlencode({"record_id": record_id}),
+            )
+        except (MapAnalysisError, HubApiError, ValueError):
+            continue
+        if not isinstance(payload, dict) or payload.get("availability") == "unavailable":
+            continue
+        condition = payload.get("condition") or "unknown"
+        temperature = payload.get("temperature_c")
+        wind = payload.get("wind_speed_ms")
+        text = condition
+        if isinstance(temperature, int | float) and not isinstance(temperature, bool):
+            text += f", {temperature:g}°C"
+        if isinstance(wind, int | float) and not isinstance(wind, bool):
+            text += f", wind {wind:g} m/s"
+        parts.append(text)
+    return " | ".join(parts)
+
+
+def _attach_existing_event_refs(
+    content: dict[str, Any],
+    result: Any,
+    *,
+    source: tuple[str, str, str],
+    destination: tuple[str, str, str],
+) -> None:
+    """Name a stored Event on the map overlay. Ordinary map publication does not write Events."""
+    correlation = getattr(result, "correlation", None)
+    if correlation is None or not getattr(correlation, "candidates", None):
+        return
+    source_hub_id = source_installation_id(*source)
+    records = records_from_result(result, source_hub_id=source_hub_id)
+    if not records:
+        return
+    known = _related_events(*destination, records)
+    matches: dict[str, dict[str, Any]] = {}
+    for record in records:
+        decision = match_publication(record, known)
+        if decision.action not in {"update", "unchanged"} or not decision.event_id:
+            continue
+        stored = next(
+            (event for event in known if event.get("event_id") == decision.event_id),
+            None,
+        )
+        if stored is None:
+            continue
+        summary = _stored_weather_summary(
+            destination, list(stored.get("weather_record_ids") or []),
+        )
+        matches[str(record.get("analysis_ref") or "")] = {
+            "event_id": decision.event_id,
+            "weather_summary": summary,
+        }
+    stamp_persistent_event_refs(content, matches)
+
+
 def cmd_publish_map(base_url: str, ca_file: str, token: str, args: argparse.Namespace) -> int:
     result, _fetch_meta, summary = fetch_and_analyze(base_url, ca_file, token, args)
     print("Hub → analyze() summary")
@@ -454,6 +507,9 @@ def cmd_publish_map(base_url: str, ca_file: str, token: str, args: argparse.Name
         run_timestamp=run_timestamp,
     )
     destination = getattr(args, "publish_connection", None) or (base_url, ca_file, token)
+    _attach_existing_event_refs(
+        content, result, source=(base_url, ca_file, token), destination=destination,
+    )
     publish_result = replace_dataset_analysis_layer(
         *destination,
         content=content,
@@ -561,6 +617,46 @@ def _publication_connection(
     return getattr(args, "publish_connection", None) or (base_url, ca_file, token)
 
 
+def _attach_publication_weather(
+    records: list[dict[str, Any]],
+    *,
+    args: argparse.Namespace,
+    destination: tuple[str, str, str],
+    nodes: dict[str, Any],
+) -> None:
+    """Attach destination weather identities. A different installation omits them."""
+    source_target = getattr(args, "target", "local")
+    destination_target = getattr(args, "publish_target", None) or source_target
+    if destination_target != source_target:
+        return
+    fallback = (
+        float(os.environ.get("DBMAP_WEATHER_REGION_LATITUDE", "59.337926")),
+        float(os.environ.get("DBMAP_WEATHER_REGION_LONGITUDE", "18.076283")),
+    )
+    now = datetime.now(UTC)
+    for record in records:
+        point = representative_location(record, nodes, fallback)
+        if point is None:
+            continue
+        identities = []
+        for hour in validity_hours(record, now=now):
+            query = urllib.parse.urlencode({
+                "latitude": point[0],
+                "longitude": point[1],
+                "at": hour.isoformat().replace("+00:00", "Z"),
+                "ensure": "true",
+            })
+            try:
+                payload = request_json(*destination, "GET", f"/api/v1/weather?{query}")
+            except (MapAnalysisError, HubApiError, ValueError):
+                continue
+            record_id = payload.get("record_id") if isinstance(payload, dict) else None
+            if isinstance(record_id, str) and record_id not in identities:
+                identities.append(record_id)
+        if identities:
+            record["weather_record_ids"] = identities
+
+
 def cmd_publish_events(base_url: str, ca_file: str, token: str, args: argparse.Namespace) -> int:
     result, _fetch_meta, summary = fetch_and_analyze(base_url, ca_file, token, args)
     destination = _publication_connection(base_url, ca_file, token, args)
@@ -572,6 +668,8 @@ def cmd_publish_events(base_url: str, ca_file: str, token: str, args: argparse.N
         print(f"  window_utc={args.since} to {args.until}")
     print(f"  source_hub_id={source_hub_id}")
     records = records_from_result(result, source_hub_id=source_hub_id)
+    nodes = getattr(getattr(result, "snapshot", None), "nodes", None) or {}
+    _attach_publication_weather(records, args=args, destination=destination, nodes=nodes)
     known = _related_events(*destination, records)
     outcomes: list[dict[str, str]] = []
     for record in records:

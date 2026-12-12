@@ -390,11 +390,15 @@ const fence = map._groups.find((group) => group._layers.some((item) => item.kind
 check("fence and pad", fence._layers.some((item) => item.kind === "polyline") && fence._layers.some((item) => item.kind === "circle" && item.radius === 25));
 check("invalid pad excluded", fence._layers.length === 2);
 const line = fence._layers.find((item) => item.kind === "polyline");
+const visibleText = (node) => {
+  const own = typeof node?.textContent === "string" ? node.textContent : "";
+  return own + (node?.childNodes || []).map(visibleText).join("");
+};
 check("layer label is a text element", line.getPopup().html instanceof Element
-  && line.getPopup().html.textContent === "Yard fence");
+  && visibleText(line.getPopup().html) === "Yard fence");
 await view.refresh();
 check("refreshed layer label is literal text", line.getPopup().html instanceof Element
-  && line.getPopup().html.textContent === literalLabel);
+  && visibleText(line.getPopup().html) === literalLabel);
 check("layer object reused", fence._layers.includes(line) && fenceLoads === 2);
 check("devices remain with layer", deviceLayer(map)._layers.length === 4);
 check("view change did not refit", map.zoom === 9);

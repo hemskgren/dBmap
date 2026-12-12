@@ -70,6 +70,7 @@ dependencies = [
     { name = "sp-event" },
     { name = "sp-observation" },
     { name = "sp-security", extra = ["mqtt"] },
+    { name = "sp-weather" },
     { name = "sqlalchemy" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -93,6 +94,7 @@ requires-dist = [
     { name = "sp-event", editable = "../packages/sp-event" },
     { name = "sp-observation", editable = "../packages/sp-observation" },
     { name = "sp-security", extras = ["mqtt"], editable = "../packages/sp-security" },
+    { name = "sp-weather", editable = "../packages/sp-weather" },
     { name = "sqlalchemy", specifier = "==2.0.54" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.32.1" },
 ]
@@ -706,6 +708,17 @@ requires-dist = [
     { name = "sqlalchemy", specifier = ">=2.0,<3" },
 ]
 provides-extras = ["mqtt"]
+
+[[package]]
+name = "sp-weather"
+version = "0.1.0"
+source = { editable = "../packages/sp-weather" }
+dependencies = [
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "sqlalchemy", specifier = ">=2.0,<3" }]
 
 [[package]]
 name = "sqlalchemy"

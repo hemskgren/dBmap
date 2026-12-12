@@ -372,13 +372,13 @@ def test_apply_reported_accepts_additive_microphone_count_fields() -> None:
 
 
 def test_ear_runtime_diag_preserves_health_and_monitoring() -> None:
-    from app.models import DeviceMonitorEvent, DeviceMonitorSample, Observation
+    from app.models import DeviceMonitorEvent, DeviceMonitorSample
 
     _reset_db()
     with SessionLocal() as db:
         node_id = "OUTAAAAA"
         _add_node(db, node_id)
-        models = (DeviceDiagEvent, DeviceMonitorEvent, DeviceMonitorSample, Observation)
+        models = (DeviceDiagEvent, DeviceMonitorEvent, DeviceMonitorSample)
         empty = {"firmware_version": "1.0.0", "wifi_rssi_dbm": -55}
         service.apply_reported(db, node_id, empty)
         summary = device_diag.health_summary_for_node(db, node_id, online=True, reported_payload=empty)

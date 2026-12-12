@@ -117,18 +117,17 @@ Prefer attaching `analysis.md` + `summary.json`. Add `observations.jsonl` when d
 
 ## Collection
 
-1. **HTTP poll** of `GET /api/v1/observations?node_id=&page=1&page_size=500&order=newest` during periods, inter-period pauses, and the final collection pause (uses the `reports` array from the pagination envelope).
-2. **Read-only SQLite reconcile** via `./scripts/dbmap-compose.sh local-01 exec hub` at period end and job end.
+1. **HTTP poll** of `GET /api/v1/observations?node_id=&page=1&page_size=500&order=newest` during periods, inter-period pauses, and the final collection pause. The runner follows `pagination.snapshot_id` until every page is read and uses the `reports` array from the envelope.
+2. **Completeness** comes from that paginated Observations read. Period end and job end call `mark_http_complete`. The live Hub volume is not opened.
 
 Deduplication uses `observation_id` and **never overwrites** the first stored payload.
 
 `manifest.collection` records:
 
-- `sqlite_reconcile_attempted` / `succeeded` / `error`
-- `completeness`: `complete` or `potentially_incomplete`
+- `completeness`: `complete` after the paginated read finishes
 - human-readable `completeness_notes`
 
-If SQLite is unavailable the job still runs; results are marked potentially incomplete.
+`sqlite_reconcile_rows` is an explicit offline path. It raises unless `database_path` is passed, and that path is not the live Hub database.
 
 ## Period association (policy v2)
 

@@ -379,6 +379,58 @@ Needs the Ears used by the scenario already added (and installed). Geometry matc
 
 Default `--mode scripted` keeps the authored observation list (reproducible baseline; exclusive per-Ear windows by design). Authored report spacing is irregular and averages roughly **18–19 s** — it is **not** a strict 20-second timer.
 
+### Scripted verification on Local
+
+Run these from the repository root. The project `.env` selects Local (`DBMAP_LAN_IP`, MQTT host, HTTPS port, and CA `shared/trust/ca.crt`). Do not put tokens in the command line.
+
+Register slots A–C only when those Hub ids are free. `add` provisions the device and publishes one observation. Then set the documented installations:
+
+```bash
+./scripts/sim-ear-observation add --ear a
+./scripts/sim-ear-observation add --ear b
+./scripts/sim-ear-observation add --ear c
+uv run python scripts/hub_admin.py set-installation SIM-EAR-001 \
+  --latitude 59.35100847144696 --longitude 18.04842390753845 \
+  --height-m 74 --orientation-deg 0
+uv run python scripts/hub_admin.py set-installation SIM-EAR-002 \
+  --latitude 59.335118371024905 --longitude 18.12680373585177 \
+  --height-m 155 --orientation-deg 270
+uv run python scripts/hub_admin.py set-installation SIM-EAR-003 \
+  --latitude 59.32765051899676 --longitude 18.05362024876985 \
+  --height-m 72 --orientation-deg 0
+```
+
+If a slot file already exists but Hub returns unknown node, remove only that slot file and run `add` again. Hub skips an id that still has related rows, so the assigned id may not be `SIM-EAR-001`–`003`. `add` then stops and leaves a pending credentials file. Resume with `publish` for that slot and pass the assigned id to `set-installation`, using the coordinates for that slot. Do not change real `EAR-*` installations.
+
+`--time-scale` changes only the wait between publishes. `event_time_utc` is the run start plus each observation's logical `at_seconds`. The analysis window has to cover those logical timestamps, not the wall-clock finish. On 2026-12-12 the scripted run started at 11:32:34Z, published 18/18 reports for `SIM-EAR-004` (slot A), `SIM-EAR-005` (slot B), and `SIM-EAR-006` (slot C), and the stored event times ran from 11:32:46.590153Z through 11:37:34.590153Z.
+
+```bash
+./scripts/sim-ear-scenario run \
+  --scenario-file simulator/ear/scenarios/helicopter_east_west.json \
+  --ear-profile shared/simulator/ear-profiles/abc.json \
+  --time-scale 0.1
+
+uv run python scripts/observation_publish.py analyze \
+  --node-id SIM-EAR-004 --node-id SIM-EAR-005 --node-id SIM-EAR-006 \
+  --since 2026-12-12T11:32:46Z \
+  --until 2026-12-12T11:37:35Z
+
+uv run python scripts/observation_publish.py publish events \
+  --node-id SIM-EAR-004 --node-id SIM-EAR-005 --node-id SIM-EAR-006 \
+  --since 2026-12-12T11:32:46Z \
+  --until 2026-12-12T11:37:35Z
+
+uv run python scripts/observation_publish.py publish map \
+  --dataset helicopter-east-west \
+  --dataset-title "Helicopter East-West" \
+  --ttl-seconds 7200 \
+  --node-id SIM-EAR-004 --node-id SIM-EAR-005 --node-id SIM-EAR-006 \
+  --since 2026-12-12T11:32:46Z \
+  --until 2026-12-12T11:37:35Z
+```
+
+Repeat the same `publish events` command to check identity. That run created no Event: the three episodes do not overlap, every site pair is outside the 500 m association radius, and promotion requires three Ears. There is therefore no persisted Weather reference. The map layer is `map-demo` / `helicopter-east-west`, object `b2fe8f12-c86f-4f76-a318-042b6661943f`, with three installation markers and no localization. Replace the node ids and the UTC window with the ids and event times of the run you just published.
+
 **Helicopter ADE overlap** (`helicopter_ade_overlap.json`) — simultaneous three-SIM-EAR helicopter pass through the A–D–E triangle (Hub installs for SIM-EAR-001/004/005). Authored synchronized reports at **0 / 10 / 20 / 30 / 40 s** on all three Ears (one Observation each; START/PERIODIC×3/END). Use `--ear-profile shared/simulator/ear-profiles/ade.json`. Site baselines are multi-km — Hub analysis needs `--allow-long-range-sim-ears`. Do not apply `helicopter_ew_10s` here; cadence is already authored. Ground truth stays post-hoc only. **Keep this file as the three-EAR common-epoch regression baseline.**
 
 ```bash
@@ -596,15 +648,15 @@ Nodes, installations, and `shared/simulator/sim-ear-*.json` stay. Only Hub obser
 
 ```bash
 # Delete every observation
-uv run python scripts/hub_observations_db.py clear
+uv run python scripts/observations_admin.py observations clear
 # same as:
-uv run python scripts/hub_observations_db.py prune --older-than-hours 0
+uv run python scripts/observations_admin.py observations prune --older-than-hours 0
 
 # Delete observations older than 4 hours (default)
-uv run python scripts/hub_observations_db.py prune
+uv run python scripts/observations_admin.py observations prune
 
 # Custom age
-uv run python scripts/hub_observations_db.py prune --older-than-hours 1
+uv run python scripts/observations_admin.py observations prune --older-than-hours 1
 ```
 
 To wipe **all** Hub device data (including real `EAR-*` / `OUT-*` nodes) while keeping DynSec and the firmware catalog, see [Local deployment — wipe device data](./local-deployment.md#wipe-hub-device-data-destructive). Removing the whole Compose project, including the broker and catalog volumes, is [Reset one deployment](./local-deployment.md#reset-one-deployment). `shared/simulator/sim-ear-*.json` stays until you delete those files.

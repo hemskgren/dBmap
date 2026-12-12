@@ -96,6 +96,8 @@ Publishes open candidates and promoted Events. The persistent Event id is assign
 
 `--last` is resolved once, at the start of that execution, to absolute UTC bounds. It cannot be combined with `--since` or `--until`.
 
+The scripted Helicopter East-West commands, including the UTC window that matches logical `event_time_utc` rather than the compressed wall clock, are in [Ear simulator](./simulator.md#scripted-verification-on-local).
+
 ## Targets
 
 The default source is Local and uses the normal Hub configuration. Pass
@@ -128,6 +130,22 @@ Sequential manual publication is the supported execution model. The script reads
 A partial member overlap, a match against more than one Event, or an analysis reference that points at a different Event is a conflict. The script reports it and does not merge or create a duplicate for that result. A shorter window does not remove members or demote an Event. A later candidate result does not rewrite an Event that is already promoted.
 
 An Event list snapshot fixes which stored rows are included. A later revision of an included Event stays visible, and an Event created after the snapshot starts is excluded.
+
+## Weather references
+
+Same-installation publication resolves one representative point per Event and asks the destination `GET /api/v1/weather?ensure=true` for each UTC hour the Event interval covers. The point is the published estimate when localization is published, otherwise the mean of contributing installation coordinates, otherwise `DBMAP_WEATHER_REGION_LATITUDE` and `DBMAP_WEATHER_REGION_LONGITUDE`. The destination stores the shared weather record and the Event reference. A later publication keeps an existing reference for that hour. A fetch failure still publishes the Event, with no reference for the hours that failed. A different `--publish-target` omits weather record ids. `GET /api/v1/weather?record_id=` reads one stored record and does not contact the supplier. Event Details uses that form. It does not send `ensure=true`.
+
+Event intervals keep the sub-second precision of the member report times. `--since` and `--until` compare `event_time_utc` and are inclusive. A whole-second `--until` such as `2026-12-12T11:57:33Z` is 11:57:33.000000Z, so a report at `11:57:33.079784Z` is outside that bound. The verified independent-detection snapshot has 102 reports for the three member Observations. Republishing with the stored interval after it had been truncated to `11:57:33Z` kept 101 of them and left out `SIM-EAR-004` sequence 42, the END report at `2026-12-12T11:57:33.079784Z`. That comparison uses `event_time_utc`, not the Hub receipt time. Repeating the analysis with `--until 2026-12-12T11:57:33.079784Z` includes all 102 reports.
+
+The Event analysis document keeps the association score unchanged and adds an Event-level summary of assessments the member Observations already reported, plus member intervals, report counts, lifecycle completeness, sequence gaps, association settings, and the localization diagnostics that belong to that Event. It does not copy raw Observation reports. Assessment is not an association input. A later publication of the same members can add this summary without changing the Event id, membership, or existing weather references. Repeating that same analysis is unchanged.
+
+## Map presentation
+
+`publish map` still publishes a temporary analysis layer without creating or modifying Events. When a marker already corresponds to a stored Event, the layer records that Event id and a short summary of its stored weather. The analysis reference (`event-` or `cand-`) stays the transient id. The Map uses it only as the overlay identity.
+
+The estimated position is a distinct marker. A dashed circle uses a larger geographic radius for weak localization and a smaller one for useful localization. Those radii are qualitative. They are not calibrated uncertainty, a confidence radius, or a detection range, and geometric sensitivity is not drawn as that radius. Dotted lines connect every Event member to the estimate. A localization contributor uses a stronger purple line. A member that did not contribute uses an orange line. Each device is drawn once. Events that share a device keep a separate line to each estimate. Other devices remain on the device layer. A permanent Events map layer is a future capability and is not created here.
+
+Selecting an Event, highlighting its relationships, filtering the Map by time, and advanced decluttering are future Map improvements. They are not implemented.
 
 ## Map Objects HTTP API
 
@@ -165,10 +183,21 @@ selector and use its layer checkboxes to control which layers are visible.
 Zoom Fit frames the visible data on demand. The 60-second Auto refresh can be
 paused independently of the Refresh button.
 
-The orange badge shows unique Observations and raw reports, for example
-`3 (37)`, within the last 15 minutes by Hub reception time. An em dash
-indicates unavailable statistics. Select a device marker for its individual
-counts. Published acoustic levels are omitted from map popups.
+The marker badge reads `E: 1, O: 3 (37)`. A device popup shows that summary
+once, with the 15-minute window, and does not repeat the badge. Devices that
+share a position keep one pin; the badge totals those devices, and each
+device keeps its own summary. An em dash indicates unavailable statistics.
+`E` is the number of distinct persisted Events that include that device,
+counted once per device from membership and not from localization
+contribution. The Map reads `GET /api/v1/events` once per refresh with
+`interval_from` and `interval_until` set to that same 15-minute window, so
+an Event counts when its activity interval overlaps the window. Publication
+and update timestamps are not used, and Map Object datasets and their TTL
+are not used. An Event with no interval endpoint is omitted by that filter.
+`O` keeps the Observation and report counts above. An em dash in either
+place means that list was unavailable; a zero is a completed count. The
+legend states the same abbreviations. Published acoustic levels are omitted
+from map popups.
 
 Regional Web uses the same client with its own device inventory. Regional
 Observation counts and publication views remain disabled pending activation

@@ -27,6 +27,16 @@ class Settings(BaseSettings):
     )
     map_object_max_objects: int = Field(default=1000, ge=1, le=100_000)
 
+    weather_enabled: bool = True
+    weather_cell_km: float = Field(default=10.0, ge=5.0, le=100.0)
+    weather_region_latitude: float = Field(default=59.337926, ge=-90.0, le=90.0)
+    weather_region_longitude: float = Field(default=18.076283, ge=-180.0, le=180.0)
+    weather_cache_ttl_s: float = Field(default=900.0, ge=60.0, le=86400.0)
+    weather_live_max_age_hours: float = Field(default=6.0, ge=0.5, le=72.0)
+    weather_timeout_s: float = Field(default=8.0, ge=1.0, le=60.0)
+    weather_forecast_base_url: str = "https://api.open-meteo.com/v1/forecast"
+    weather_archive_base_url: str = "https://archive-api.open-meteo.com/v1/archive"
+
     @model_validator(mode="after")
     def default_ttl_within_max(self) -> "Settings":
         if self.map_object_default_ttl_s > self.map_object_max_ttl_s:

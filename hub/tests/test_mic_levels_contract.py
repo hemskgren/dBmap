@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from app.db import SessionLocal
-from app.models import Node, Observation
-from app.schemas import ObservationBody
-from app.service import ingest_observation, list_observations
+from app.schemas import ObservationBody, ObservationView
+from app.service import observation_payload_json
 from pydantic import ValidationError
 
 
@@ -177,40 +174,16 @@ def test_channels_are_stored_once_in_the_observation_payload() -> None:
     payload["identity"]["sequence_number"] = 7
     payload["acoustic"]["channels"] = _channels(count=2)
     body = ObservationBody.model_validate(payload)
-    db = SessionLocal()
-    try:
-        db.add(
-            Node(
-                node_id="EAR-MIC-001",
-                node_type="ear",
-                hardware_revision="EAR-SIM-V1",
-                provisioning_state="active",
-                availability="OPERATIONAL",
-            )
-        )
-        db.commit()
-        assert ingest_observation(db, "EAR-MIC-001", body) is True
-        row = db.query(Observation).one()
-        stored = json.loads(row.payload_json)
-        assert list(stored) == [
-            "protocol_version",
-            "message_type",
-            "identity",
-            "context",
-            "acoustic",
-            "spatial",
-        ]
-        assert stored["acoustic"]["channels"]["schema"] == "ear_mic_levels_v1"
-        assert row.payload_json.count("ear_mic_levels_v1") == 1
-        assert not hasattr(row, "channels")
-        listed = list_observations(db, "EAR-MIC-001", limit=10)
-        assert len(listed) == 1
-        assert listed[0].acoustic.channels is not None
-        assert listed[0].acoustic.channels.levels_schema == "ear_mic_levels_v1"
-        assert len(listed[0].acoustic.channels.microphones) == 2
-        assert listed[0].acoustic.measurements.mic_index == 0
-    finally:
-        db.close()
+    stored_json = observation_payload_json(body)
+    stored = ObservationView.model_validate(
+        {**body.model_dump(mode="json"), "received_time_utc": datetime.now(UTC).isoformat()}
+    )
+    assert stored_json.count("ear_mic_levels_v1") == 1
+    assert stored.acoustic.channels is not None
+    assert stored.acoustic.channels.levels_schema == "ear_mic_levels_v1"
+    assert len(stored.acoustic.channels.microphones) == 2
+    assert stored.acoustic.measurements is not None
+    assert stored.acoustic.measurements.mic_index == 0
 
 
 def test_rejects_non_finite_level() -> None:

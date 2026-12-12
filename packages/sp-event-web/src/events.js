@@ -25,13 +25,13 @@
     }
 
     root.innerHTML = `
+      <div class="refresh-heading"><h2>Events &amp; Tracks</h2><time id="event-updated" hidden></time></div>
       <div class="event-subtabs" role="tablist" aria-label="Events and Tracks">
-        <button id="event-subtab-events" type="button" role="tab" aria-selected="true" aria-controls="event-panel">Events</button>
+        <button id="event-subtab-events" class="secondary" type="button" role="tab" aria-selected="true" aria-controls="event-panel">Events</button>
       </div>
       <div id="event-panel" role="tabpanel" aria-labelledby="event-subtab-events">
         <div class="toolbar">
           <div>
-            <div class="refresh-heading"><h2>Events</h2><time id="event-updated" hidden></time></div>
             <p id="event-refresh-status" class="notice" aria-live="polite"></p>
           </div>
           <div class="toolbar-actions">
@@ -161,6 +161,10 @@
       add('Interval', `${formatTime(event.interval_start_utc)} – ${formatTime(event.interval_end_utc)}`);
       add('Updated', formatTime(event.updated_at));
       if (event.promoted_at) add('Promoted', formatTime(event.promoted_at));
+      if (typeof renderAnalysis !== 'function'
+          && Array.isArray(event.weather_record_ids) && event.weather_record_ids.length) {
+        add('Weather', event.weather_record_ids.join(', '));
+      }
       panel.append(facts);
       const members = el('ul');
       for (const member of event.members || []) {
@@ -240,8 +244,9 @@
         document.getElementById('event-latest').textContent = latest
           ? formatTime(latest.updated_at) : '—';
         const updated = document.getElementById('event-updated');
-        updated.dateTime = new Date().toISOString();
-        updated.textContent = formatTime(updated.dateTime);
+        const now = new Date();
+        updated.dateTime = now.toISOString();
+        updated.textContent = `– Updated ${formatTime(now)}`;
         updated.hidden = false;
         await loadCounts();
         if (requestId !== state.requestId) return;
@@ -315,6 +320,11 @@
       select() {
         document.getElementById('event-auto-refresh').checked = state.autoRefresh;
         refresh({ force: state.autoRefresh || !state.pagination });
+      },
+      focus(eventId) {
+        state.selectedId = eventId || null;
+        state.page = 1;
+        refresh({ force: true });
       },
       start() {
         state.autoRefresh = true;

@@ -139,6 +139,11 @@ def test_acceptance_and_paginated_views() -> None:
             "received_from": (begin + timedelta(seconds=501)).isoformat(),
             "received_before": (begin + timedelta(seconds=502)).isoformat(),
         }).json()["pagination"]["total_count"] == 1
+        assert client.get(endpoint, headers=viewer, params={"page_size": 501}).status_code == 422
+        beyond = client.get(endpoint, headers=viewer, params={"page": 1000, "page_size": 2})
+        assert beyond.status_code == 200
+        assert beyond.json()["reports"] == []
+        assert beyond.json()["pagination"]["total_count"] == 502
 
 
 def test_admission_statistics_endpoint_is_readable_by_admin_and_viewer() -> None:

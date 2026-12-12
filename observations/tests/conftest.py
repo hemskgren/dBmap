@@ -67,6 +67,7 @@ def _test_policy(input_data: dict) -> bool:
         "map_objects.read",
         "observations.read",
         "events.read",
+        "weather.read",
     }
 
 

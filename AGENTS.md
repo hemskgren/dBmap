@@ -135,7 +135,7 @@ SQLite lives inside containers (`bootstrap.db` / `observations.db`). There is no
 Direct DB access means raw SQL, `sqlite3`, ad-hoc `docker compose exec ...`, **or**
 running any in-repo wrapper that opens the database file, including:
 
-- `scripts/hub_observations_db.py` (clear / prune / wipe-device-data)
+- `scripts/hub_device_admin.py` (Hub device wipe)
 - `scripts/lib/ear_test/collect.py` SQLite reconcile helpers
 - Any new or existing script that reads or writes Hub/Analysis SQLite outside the HTTP API
 

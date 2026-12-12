@@ -11,16 +11,15 @@ from threading import Barrier, Event, Thread
 from uuid import uuid4
 
 import paho.mqtt.client as mqtt
-from app import mqtt_listener, regional_environment
+from app import mqtt_listener
 from app.config import settings
 from app.db import SessionLocal, init_db
-from app.models import Node, Observation, ReportedState
+from app.models import Node, ReportedState
 from app.topics import parse_node_id_from_topic, topics_for
 from lease_state import TEST_NODE, LeaseBusy, TestLease
 from publish_safety import BROKER_HOST, BROKER_PORT
 from simulate_keepalive import make_keepalive, publish_keepalive
 from simulate_observation import make_observation, publish_payload
-from sqlalchemy import select
 
 CA = "/test-ca.crt"
 
@@ -38,10 +37,7 @@ def node_status(node_id):
     with SessionLocal() as db:
         node = db.get(Node, node_id)
         state = db.get(ReportedState, node_id)
-        reports = db.scalars(select(Observation.sequence_number).where(
-            Observation.node_id == node_id
-        )).all()
-        return node.lifecycle_state, None if state is None else state.uptime_s, sorted(reports)
+        return node.lifecycle_state, None if state is None else state.uptime_s, []
 
 
 def credentials(node_id, password):
@@ -60,17 +56,7 @@ def publish_pair(node_id, password, seq):
     options = {"live": True, "test_context": node_id == TEST_NODE}
     publish_keepalive(record, CA, make_keepalive(record, seq), **options)
     payload = make_observation(node_id, sequence_number=seq)
-    obs_id = publish_payload(record, payload, CA, **options)
-
-    def ingested():
-        with SessionLocal() as db:
-            return db.scalar(select(Observation).where(
-                Observation.node_id == node_id,
-                Observation.sequence_number == seq,
-                Observation.observation_id == obs_id,
-            )) is not None
-
-    wait_for(ingested)
+    publish_payload(record, payload, CA, **options)
     wait_for(lambda: node_status(node_id)[1] == seq)
 
 
@@ -204,8 +190,6 @@ def main() -> None:
     settings.mqtt_ca_file = CA
     settings.mqtt_username = "test-hub"
     settings.mqtt_password = passwords["test-hub"]
-    # The test network has no external weather service.
-    regional_environment.schedule_weather_ensure = lambda *_a, **_kw: None
     init_db()
     identities = ("TST-EAR-001", "SIM-EAR-001")
     with SessionLocal() as db:
@@ -261,7 +245,7 @@ def main() -> None:
         wait_for(subscribed.is_set)
         exercise_lease(lease, reaping)
         publish_pair("SIM-EAR-001", passwords["sim-ear-001"], 1)
-        print("SIM-EAR-001: TLS MQTT publish and Hub ingestion passed", flush=True)
+        print("SIM-EAR-001: TLS MQTT publish passed; Observations owns report storage", flush=True)
     finally:
         stop.set()
         watchdog.join()

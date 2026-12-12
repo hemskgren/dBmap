@@ -204,7 +204,8 @@ def test_compact_and_detailed_analysis_have_identical_results(capsys) -> None:
     compact_output = capsys.readouterr().out
     assert "Per-Ear activity episodes (not Events)" in compact_output
     assert "Site context:" in compact_output
-    assert "Weather context (informational" in compact_output
+    assert "Regional environmental context" in compact_output
+    assert "region=test  provider=fixture" in compact_output
     assert "Warning: long-range SIM-EAR pairs remain eligible" in compact_output
     assert "Assembled Observations (analysis objects)" not in compact_output
     assert "Join attempt diagnostics" not in compact_output

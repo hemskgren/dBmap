@@ -942,8 +942,8 @@ run_observation_publish_contract() {
     "${ear_obs}/ear_cls_as001.c"
     "${ear_obs}/ear_cls_progressive.c"
     "${nc}/identity.c"
-    "${hub}/pyproject.toml"
-    "${hub}/tests/test_observation_publish_contract.py"
+    "${hub}/../observations/pyproject.toml"
+    "${hub}/../observations/tests/test_observation_publish_contract.py"
   )
   local path
   for path in "${required[@]}"; do
@@ -1029,17 +1029,17 @@ run_observation_publish_contract() {
   # Each Hub command is checked on its own. A subshell under "if !" disables
   # errexit, so a later successful Ruff run must not hide a failed sync or pytest.
   local sync_rc=0
-  ( cd "${hub}" && uv sync --extra dev --frozen ) || sync_rc=$?
+  ( cd "${hub}/../observations" && uv sync --extra dev --frozen ) || sync_rc=$?
   if [[ "${sync_rc}" -ne 0 ]]; then
-    log "FAIL  contract hub sync rc=${sync_rc}"
-    record_fail "contract/hub_sync"
+    log "FAIL  contract observations sync rc=${sync_rc}"
+    record_fail "contract/observations_sync"
     return 1
   fi
   local pytest_rc=0
   local pytest_tmp="${CONTRACT_TMP}/pytest"
   mkdir -p "${pytest_tmp}"
   (
-    cd "${hub}" && DBMAP_OBS_CONTRACT_DIR="${reports}" \
+    cd "${hub}/../observations" && DBMAP_OBS_CONTRACT_DIR="${reports}" \
       uv run pytest tests/test_observation_publish_contract.py -q \
       --basetemp "${pytest_tmp}"
   ) || pytest_rc=$?
@@ -1049,7 +1049,7 @@ run_observation_publish_contract() {
     return 1
   fi
   local ruff_rc=0
-  ( cd "${hub}" && uv run ruff check tests/test_observation_publish_contract.py ) || ruff_rc=$?
+  ( cd "${hub}/../observations" && uv run ruff check tests/test_observation_publish_contract.py ) || ruff_rc=$?
   if [[ "${ruff_rc}" -ne 0 ]]; then
     log "FAIL  contract hub ruff rc=${ruff_rc}"
     record_fail "contract/hub_ruff"
