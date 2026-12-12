@@ -210,7 +210,13 @@ class MapView {
     this.viewCount += 1;
     return this;
   }
-  fitBounds(bounds) { this.fitCount += 1; this.lastBounds = bounds; return this; }
+  fitBounds(bounds, options) {
+    this.fitCount += 1;
+    this.lastBounds = bounds;
+    this.lastFitOptions = options;
+    return this;
+  }
+  getSize() { return {x: 1000, y: 800}; }
   hasLayer(group) { return this._groups.includes(group); }
   removeLayer(group) {
     this._groups = this._groups.filter((item) => item !== group);
@@ -239,6 +245,13 @@ globalThis.L = {
     const line = new Marker(positions[0][0], positions[0][1], options);
     line.kind = "polyline";
     line.positions = positions;
+    const latitudes = positions.map((pair) => pair[0]);
+    const longitudes = positions.map((pair) => pair[1]);
+    line.getBounds = () => ({
+      isValid: () => true,
+      getSouthWest: () => ({lat: Math.min(...latitudes), lng: Math.min(...longitudes)}),
+      getNorthEast: () => ({lat: Math.max(...latitudes), lng: Math.max(...longitudes)}),
+    });
     return line;
   },
   circle(latlng, options) {
@@ -346,7 +359,8 @@ const view = mapModule.createMapView({
       {id: "estimate", kind: "marker", bounds: "focus", focusKey: "event-a", latitude: 10, longitude: 10, label: "Estimate"},
       {id: "ring", kind: "circle", bounds: "focus", focusKey: "event-a", latitude: 10, longitude: 10, radius: 800, label: "Quality"},
       {id: "other", kind: "marker", bounds: "focus", focusKey: "event-b", latitude: 11, longitude: 11, label: "Other"},
-      {id: "line", kind: "polyline", bounds: "omit", positions: [[10, 10], [70, 70]], label: "Membership"},
+      {id: "member", kind: "polyline", bounds: "focus", focusKey: "event-a", positions: [[10.3, 10.2], [10, 10]], label: "Member"},
+      {id: "line", kind: "polyline", bounds: "omit", positions: [[10, 10], [70, 70]], label: "Unrelated"},
       {id: "context", kind: "marker", bounds: "context", latitude: 12, longitude: 12, label: "Context"},
     ],
   }, {
@@ -511,14 +525,16 @@ function latitudes(bounds) {
 await view.showEvent({viewId: "events", layerId: "event-layer", focusKey: "event-a"});
 const focused = latitudes(map.lastBounds);
 check("selected item fit uses its quality ring", focused.some((lat) => Math.abs(lat - 10.02) < 1e-9));
-check("selected item fit ignores other items and distant endpoints", focused.every((lat) => lat < 10.5));
+check("selected item fit includes the member position", focused.some((lat) => Math.abs(lat - 10.3) < 1e-9));
+check("selected item fit ignores other events and unrelated positions", focused.every((lat) => lat < 10.5));
+check("event fit leaves side padding", map.lastFitOptions.padding[0] === 150 && map.lastFitOptions.padding[1] === 120);
 const focusedCount = map.fitCount;
 await view.refresh();
 check("refresh keeps the viewport", map.fitCount === focusedCount && map.zoom === 9);
 host.querySelector("#sp-map-fit").dispatchEvent("click");
 const layerFit = latitudes(map.lastBounds);
-check("zoom fit includes every focused item", layerFit.some((lat) => lat === 11) && layerFit.some((lat) => Math.abs(lat - 10.02) < 1e-9));
-check("zoom fit ignores context markers, omitted lines, and devices", layerFit.every((lat) => lat < 20 && lat !== 12));
+check("zoom fit includes every positioned event and its members", layerFit.some((lat) => lat === 11) && layerFit.some((lat) => Math.abs(lat - 10.3) < 1e-9) && layerFit.some((lat) => Math.abs(lat - 10.02) < 1e-9));
+check("zoom fit ignores unrelated markers, omitted lines, and devices", layerFit.every((lat) => lat < 20 && lat !== 12));
 await view.showEvent({viewId: "context-view", layerId: "context-only", focusKey: "none"});
 check("unpositioned layer uses its geographic object", map.center[0] === 40 && map.center[1] === 10 && map.zoom === 14);
 check("missing position is explicit", host.querySelector("#sp-map-status").textContent.includes("no position"));
@@ -529,6 +545,7 @@ host.querySelector("#sp-map-view").dispatchEvent("change");
 await delay(0);
 const deviceFit = latitudes(map.lastBounds);
 check("devices view fits device locations", deviceFit.includes(59.3) && deviceFit.every((lat) => lat !== 40 && lat !== 70));
+check("devices view keeps its padding", map.lastFitOptions.padding[0] === 36 && map.lastFitOptions.padding[1] === 36);
 view.destroy();
 
 console.log(`sp-map harness passed (${checks.length} checks)`);

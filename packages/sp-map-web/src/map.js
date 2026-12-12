@@ -580,11 +580,20 @@ export function createMapView(options) {
     return bounds;
   }
 
+  function fitPadding() {
+    if (selectedViewId === "devices" || !map || typeof map.getSize !== "function") return [36, 36];
+    const size = map.getSize();
+    const width = size && (size.x ?? size.width);
+    const height = size && (size.y ?? size.height);
+    if (!width || !height) return [36, 36];
+    return [Math.round(width * 0.15), Math.round(height * 0.15)];
+  }
+
   function fit(bounds) {
     const target = bounds || viewBounds();
     if (!map || !target.length) return;
     if (target.length === 1) map.setView(target[0], 14);
-    else map.fitBounds(target, { padding: [36, 36], maxZoom: 15 });
+    else map.fitBounds(target, { padding: fitPadding(), maxZoom: 15 });
     fitted = true;
   }
 

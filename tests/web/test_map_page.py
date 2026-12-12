@@ -129,7 +129,8 @@ assert.equal(deviceMarkers.filter(item => item.label.startsWith('SIM-B')).length
 assert.equal(deviceMarkers.filter(item => item.label.startsWith('SIM-C')).length, 1);
 assert.equal(drawn.find(item => item.id === 'localizations:loc-1').bounds, 'focus');
 assert.equal(drawn.find(item => item.id === 'quality:loc-1').focusKey, 'be51fdbb-2929-4681-a5f8-c213aab259c4');
-assert.equal(drawn.find(item => item.id.startsWith('membership:')).bounds, 'omit');
+assert.equal(drawn.find(item => item.id.startsWith('membership:')).bounds, 'focus');
+assert.equal(drawn.find(item => item.id.startsWith('membership:')).focusKey, 'be51fdbb-2929-4681-a5f8-c213aab259c4');
 assert.equal(drawn.find(item => item.id.startsWith('observations:')).bounds, 'context');
 assert.match(drawn.find(item => item.id === 'localizations:loc-1').link, /event=be51fdbb/);
 assert.equal(drawn.find(item => item.id === 'localizations:loc-1').lines.some(line => /dashed circle|epoch|be51fdbb/i.test(line.text)), false);

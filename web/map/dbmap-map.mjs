@@ -337,7 +337,8 @@ export function layerObjects(content, options = {}) {
       objects.push({
         id: `membership:${entry.id}:${nodeId}`,
         kind: 'polyline',
-        bounds: 'omit',
+        bounds: 'focus',
+        focusKey,
         color: contributor ? CONTRIBUTOR_COLOR : MEMBER_COLOR,
         dashArray: '2 6',
         weight: contributor ? 2.5 : 2,
