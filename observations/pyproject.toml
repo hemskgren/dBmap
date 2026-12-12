@@ -5,6 +5,7 @@ description = "dBmap Observations service and Map Objects API"
 requires-python = ">=3.11"
 dependencies = [
     "sp-event>=0.1,<0.2",
+    "sp-weather>=0.1,<0.2",
     "sp-observation>=0.1,<0.2",
     "sp-security[mqtt]>=0.1,<0.2",
     "fastapi==0.143.0",
@@ -27,6 +28,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.uv.sources]
 sp-event = { path = "../packages/sp-event", editable = true }
+sp-weather = { path = "../packages/sp-weather", editable = true }
 sp-observation = { path = "../packages/sp-observation", editable = true }
 sp-security = { path = "../packages/sp-security", editable = true }
 

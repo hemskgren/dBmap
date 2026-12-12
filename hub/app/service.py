@@ -19,6 +19,7 @@ from app import (
 from app.config import settings
 from app.db import lock_device_writes
 from app.device_route import resolve_external_device_route
+from app.models import Observation
 from app.pagination import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -64,7 +65,6 @@ from app.models import (
     InstallationMetadata,
     Node,
     NodeCredential,
-    Observation,
     RegistrationRequest,
     ReportedState,
     RetiredNodeIdentity,
@@ -149,8 +149,6 @@ class DeviceForbidden(Exception):
 def _node_id_is_taken(db: Session, node_id: str) -> bool:
     """True when a node id is already used by a node or leftover related rows."""
     if db.get(Node, node_id) is not None or db.get(RetiredNodeIdentity, node_id) is not None:
-        return True
-    if db.scalar(select(Observation.id).where(Observation.node_id == node_id).limit(1)) is not None:
         return True
     if (
         db.scalar(
@@ -868,59 +866,42 @@ def observation_payload_json(body: ObservationBody) -> str:
     return body.model_dump_json(by_alias=True, exclude=exclude)
 
 
+ObservationListOrder = ListOrder
+DEFAULT_OBSERVATION_PAGE_SIZE = DEFAULT_PAGE_SIZE
+MAX_OBSERVATION_PAGE_SIZE = MAX_PAGE_SIZE
+observation_store = ReportStore(Observation)
+
+
 def ingest_observation(
     db: Session, topic_node_id: str, body: ObservationBody, *, received_at: datetime | None = None,
 ) -> bool:
-    if received_at is not None:
-        lock_device_writes(db)
+    """Payload contract helper. Hub MQTT and the public API no longer call this."""
     node_id = topic_node_id.upper()
     if body.identity.node_id.upper() != node_id:
         raise ValueError("observation node_id does not match topic")
-
     node = db.get(Node, node_id)
     if node is None or node.node_type != "ear":
         raise ValueError("observation topic does not belong to a registered Ear")
     if node.lifecycle_state != "active":
         raise ValueError("node is deactivated")
     body.identity.node_id = node_id
-
     inserted = observation_store.append(
-        db,
-        node_id=node_id,
-        observation_id=str(body.identity.observation_id),
-        sequence_number=body.identity.sequence_number,
-        event_time_utc=body.context.event_time_utc,
+        db, node_id=node_id, observation_id=str(body.identity.observation_id),
+        sequence_number=body.identity.sequence_number, event_time_utc=body.context.event_time_utc,
         received_time_utc=received_at or datetime.now(UTC),
         payload_json=observation_payload_json(body),
     )
-    if received_at is not None:
-        observation_stats.record_hub(db, node_id, "accepted" if inserted else "duplicates", received_at)
     if inserted or received_at is not None:
         db.commit()
     return inserted
 
 
-ObservationListOrder = ListOrder
-DEFAULT_OBSERVATION_PAGE_SIZE = DEFAULT_PAGE_SIZE
-MAX_OBSERVATION_PAGE_SIZE = MAX_PAGE_SIZE
-ObservationListResult = PageResult[ObservationView]
-
-
-observation_store = ReportStore(Observation)
-
-
 def list_observations_page(
-    db: Session,
-    node_id: str | None = None,
-    *,
-    observation_id: str | None = None,
-    page: int = 1,
-    page_size: int = DEFAULT_OBSERVATION_PAGE_SIZE,
-    order: ObservationListOrder = "newest",
-    snapshot_id: int | None = None,
-    received_from: datetime | None = None,
-    received_before: datetime | None = None,
-) -> ObservationListResult:
+    db: Session, node_id: str | None = None, *, observation_id: str | None = None,
+    page: int = 1, page_size: int = DEFAULT_OBSERVATION_PAGE_SIZE,
+    order: ObservationListOrder = "newest", snapshot_id: int | None = None,
+    received_from: datetime | None = None, received_before: datetime | None = None,
+):
     result = observation_store.page(
         db, node_id=node_id.upper() if node_id is not None else None,
         observation_id=observation_id, page=page, page_size=page_size, order=order,
@@ -943,52 +924,31 @@ def list_observations_page(
 
 
 def list_observations(
-    db: Session,
-    node_id: str | None,
-    limit: int,
-    *,
-    observation_id: str | None = None,
-    order: ObservationListOrder = "newest",
-) -> list[ObservationView]:
-    """Backward-compatible helper: first page with the given limit as page size."""
+    db: Session, node_id: str | None, limit: int, *,
+    observation_id: str | None = None, order: ObservationListOrder = "newest",
+):
     page_size = min(max(limit, 1), MAX_OBSERVATION_PAGE_SIZE)
     return list_observations_page(
-        db,
-        node_id,
-        observation_id=observation_id,
-        page=1,
-        page_size=page_size,
-        order=order,
+        db, node_id, observation_id=observation_id, page=1, page_size=page_size, order=order,
     ).items
 
 
-def count_observations(
-    db: Session,
-    node_id: str | None = None,
-    *,
-    observation_id: str | None = None,
-) -> int:
+def count_observations(db: Session, node_id: str | None = None, *, observation_id: str | None = None) -> int:
     return observation_store.count(
         db, node_id=node_id.upper() if node_id is not None else None, observation_id=observation_id,
     )
 
 
 def latest_observation_received_at(
-    db: Session,
-    node_id: str | None = None,
-    *,
-    observation_id: str | None = None,
-) -> datetime | None:
+    db: Session, node_id: str | None = None, *, observation_id: str | None = None,
+):
     return observation_store.latest(
         db, node_id=node_id.upper() if node_id is not None else None, observation_id=observation_id,
     )
 
 
 def count_unique_observations(
-    db: Session,
-    node_id: str | None = None,
-    *,
-    observation_id: str | None = None,
+    db: Session, node_id: str | None = None, *, observation_id: str | None = None,
 ) -> int:
     return observation_store.count_unique(
         db, node_id=node_id.upper() if node_id is not None else None,
@@ -1142,13 +1102,10 @@ def node_view(
             }
     report_statistics = None
     if include_monitoring and node.node_type == "ear":
-        report_statistics = observation_stats.device_view(db, node.node_id)
-        if settings.observations_owns_reports:
-            report_statistics = observation_stats.device_reported_view(report_statistics)
-            report_statistics["server_measured_source"] = "observations"
-        else:
-            report_statistics = observation_stats.server_measured_view(report_statistics)
-            report_statistics["server_measured_source"] = "hub"
+        report_statistics = observation_stats.device_reported_view(
+            observation_stats.device_view(db, node.node_id)
+        )
+        report_statistics["server_measured_source"] = "observations"
     return NodeView(
         node_id=node.node_id,
         node_type=node.node_type,

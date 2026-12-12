@@ -119,7 +119,7 @@ Verified from the Compose file, certificate script, provisioning response, Secur
 - Operations lists containers with its own `com.docker.compose.project` label, or `DBMAP_COMPOSE_PROJECT` when that value is set. It does not select a project named `dbmap` as a fallback.
 - The firmware builder and `firmware-catalog` volume are in the same Compose project as the Hub whose Nginx proxies to `firmware-builder`.
 
-`scripts/hub_observations_db.py` and `scripts/maintenance/reset-deployment.sh` read `COMPOSE_PROJECT_NAME` from the selected checkout file and pass `--project-name`. An exported shell value does not redirect either command.
+`scripts/hub_device_admin.py` and `scripts/maintenance/reset-deployment.sh` read `COMPOSE_PROJECT_NAME` from the selected checkout file and pass `--project-name`. An exported shell value does not redirect either command.
 
 The following block is an example of a second Local Hub that needs another published port. It is not the next installation of this checkout.
 
@@ -290,10 +290,10 @@ uv run python scripts/ear_test_runner.py list      # Physical EAR period-test jo
 uv run scripts/homeassistant.py ping               # HA API reachability (see docs/homeassistant-audio.md)
 uv run scripts/homeassistant.py status             # HA API + configured media-player probe (read-only)
 uv run scripts/homeassistant.py audio volume       # HA media-player volume / play / pause / resume / stop
-uv run python scripts/hub_observations_db.py prune # Drop old observation rows (SQLite; default >4h)
+uv run python scripts/observations_admin.py observations prune # Drop old observation rows (API; default >4h)
 ```
 
-Regional weather (Open-Meteo) is Hub-owned and optional for ingest. Defaults use the SIM-Ear geographic centre; override with `DBMAP_WEATHER_REGION_LATITUDE` / `DBMAP_WEATHER_REGION_LONGITUDE`. Cache TTL defaults to 15 minutes (`DBMAP_WEATHER_CACHE_TTL_S`). Disable with `DBMAP_WEATHER_ENABLED=false`.
+Weather is owned by Observations. `GET /api/v1/weather` snaps coordinates to a configurable kilometre grid (default 10 km, minimum 5 km) using an equirectangular approximation. One degree of latitude is about 111.2 km. A 10 km cell differs from a WGS84 meridian by roughly 50 m, which is the projection approximation and not the supplier's accuracy. The cell identity includes the configured size in metres, so changing the grid does not reuse older records. Defaults use the SIM-Ear geographic centre (`DBMAP_WEATHER_REGION_LATITUDE` / `DBMAP_WEATHER_REGION_LONGITUDE`). Cache freshness defaults to 15 minutes (`DBMAP_WEATHER_CACHE_TTL_S`) and is separate from the hourly validity interval. Disable with `DBMAP_WEATHER_ENABLED=false`. Attribution: Weather data by Open-Meteo.com, CC BY 4.0.
 
 `hub_event_track.py watch` polls; it does not create Events/Tracks or group by simulator ground-truth hints. Health field meanings: [Health and availability](./health-and-availability.md).
 
@@ -317,7 +317,7 @@ Operations data cleanup is required for this cutover.
 The command reads this checkout's `COMPOSE_PROJECT_NAME` and passes that project to Compose. A `COMPOSE_PROJECT_NAME` value exported in the shell does not select a different checkout.
 
 ```bash
-uv run python scripts/hub_observations_db.py wipe-device-data --yes
+uv run python scripts/hub_device_admin.py wipe-device-data --yes
 rm -f shared/simulator/sim-ear-*.json
 ```
 

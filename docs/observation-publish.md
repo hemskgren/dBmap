@@ -129,6 +129,10 @@ A partial member overlap, a match against more than one Event, or an analysis re
 
 An Event list snapshot fixes which stored rows are included. A later revision of an included Event stays visible, and an Event created after the snapshot starts is excluded.
 
+## Weather references
+
+Same-installation publication resolves one representative point per Event and asks the destination `GET /api/v1/weather?ensure=true` for each UTC hour the Event interval covers. The point is the published estimate when localization is published, otherwise the mean of contributing installation coordinates, otherwise `DBMAP_WEATHER_REGION_LATITUDE` and `DBMAP_WEATHER_REGION_LONGITUDE`. The destination stores the shared weather record and the Event reference. A later publication keeps an existing reference for that hour. A fetch failure still publishes the Event, with no reference for the hours that failed. A different `--publish-target` omits weather record ids.
+
 ## Map Objects HTTP API
 
 All routes below are under `/api/v1/map-objects` and owned by Observations.

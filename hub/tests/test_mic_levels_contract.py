@@ -190,7 +190,7 @@ def test_channels_are_stored_once_in_the_observation_payload() -> None:
         )
         db.commit()
         assert ingest_observation(db, "EAR-MIC-001", body) is True
-        row = db.query(Observation).one()
+        row = db.query(Observation).filter_by(node_id="EAR-MIC-001").one()
         stored = json.loads(row.payload_json)
         assert list(stored) == [
             "protocol_version",

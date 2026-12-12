@@ -1,6 +1,6 @@
 import json
 
-from app import mqtt_listener
+from app import mqtt_listener, service
 from app.config import settings
 from app.db import SessionLocal
 from app.main import create_app
@@ -68,12 +68,11 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations(mon
 
     payload = json.dumps(valid_observation_payload(node_id)).encode()
     mqtt_listener._ingest_observation(node_id, payload)
-    observation_path = f"/api/v1/observations?node_id={node_id}"
-    before = client.get(observation_path, headers=admin).json()
-    assert before["pagination"]["total_count"] == 1
+    with SessionLocal() as db:
+        assert service.count_observations(db, node_id) == 1
     details = client.get(detail_path, headers=admin).json()
-    assert details["observation_statistics"]["server_measured"]["accepted"] == 1
-    assert details["observation_statistics"]["server_measured_source"] == "hub"
+    assert details["observation_statistics"]["server_measured_source"] == "observations"
+    assert "server_measured" not in details["observation_statistics"]
 
     deactivated = client.put(detail_path + "/lifecycle", json={"lifecycle_state": "deactivated"}, headers=admin)
     assert deactivated.status_code == 200, deactivated.text
@@ -95,9 +94,8 @@ def test_only_deactivated_device_can_be_deleted_without_erasing_observations(mon
     replacement = client.post("/api/v1/nodes", headers=admin, json=registration)
     assert replacement.status_code == 200, replacement.text
     assert replacement.json()["node_id"] != node_id
-    after = client.get(observation_path, headers=admin).json()
-    assert after["reports"] == before["reports"]
-    assert after["pagination"]["total_count"] == 1
+    with SessionLocal() as db:
+        assert service.count_observations(db, node_id) == 1
     assert client.get(f"/api/v1/users/{owner_id}", headers=admin).status_code == 200
     unrelated_id = unrelated.json()["node_id"]
     assert client.get(f"/api/v1/devices/{unrelated_id}", headers=admin).status_code == 200

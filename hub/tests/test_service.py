@@ -32,14 +32,18 @@ from app.models import (
 from app.mqtt_security import MqttSecurityError
 from app.policy import PolicyUnavailable
 from app.schemas import InstallationMetadataBody, ObservationBody
-from app.service import ingest_observation, list_observations
+from app.service import count_observations, ingest_observation, list_observations
 from app.topics import parse_observation_topic
 from pydantic import ValidationError
 
 
 def setup_module() -> None:
+    from app.models import RetiredObservationBase
+
     Base.metadata.drop_all(bind=engine)
+    RetiredObservationBase.metadata.drop_all(bind=engine)
     init_db()
+    RetiredObservationBase.metadata.create_all(bind=engine)
 
 
 def _empty_l0_measurements() -> dict:
@@ -981,9 +985,8 @@ def test_mqtt_listener_rejects_unsupported_observation_protocol(
     monkeypatch.setattr(mqtt_listener, "SessionLocal", SessionLocal)
     mqtt_listener._ingest_observation(node_id, json.dumps(payload).encode())
     with SessionLocal() as db:
-        assert device_view(db, node_id)["hub_measured"] == {
-            "received": 1, "accepted": 0, "rejected": 1, "duplicates": 0,
-        }
+        assert "hub_measured" not in device_view(db, node_id)
+        assert count_observations(db, node_id) == 0
 
 
 def test_simulator_observation_round_trips_through_hub_protocol() -> None:
@@ -1078,7 +1081,7 @@ def test_mqtt_listener_routes_and_rejects_retained_observations(monkeypatch) -> 
         ),
     )
 
-    assert received == [("EAR-007", payload)]
+    assert received == []
 
 
 def test_output_node_commands(monkeypatch) -> None:

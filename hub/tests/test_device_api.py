@@ -58,7 +58,7 @@ def test_device_pages_filter_and_freeze_the_local_inventory():
     detail = client.get(detail_path, headers=viewer).json()
     assert detail["device_id"] == first_id and "node_id" not in detail
     assert {"desired", "reported", "monitoring", "observation_statistics"} <= detail.keys()
-    assert detail["observation_statistics"]["server_measured_source"] == "hub"
+    assert detail["observation_statistics"]["server_measured_source"] == "observations"
     assert detail["monitoring"]["events_endpoint"] == f"/api/v1/nodes/{first_id}/monitoring/events"
     assert client.put(f"{detail_path}/installation", headers=viewer, json={
         "latitude": 59.3, "longitude": 18.1,

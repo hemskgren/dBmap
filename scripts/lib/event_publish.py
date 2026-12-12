@@ -253,6 +253,76 @@ def match_publication(record: dict[str, Any], events: list[dict[str, Any]]) -> P
     return PublicationDecision("create")
 
 
+def _parse_utc(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip().replace("Z", "+00:00")
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed.astimezone(UTC)
+
+
+def representative_location(
+    record: dict[str, Any],
+    nodes: dict[str, Any],
+    fallback: tuple[float, float] | None,
+) -> tuple[float, float] | None:
+    """Published estimate, else the mean of contributing installations, else fallback."""
+    analysis = record.get("analysis") if isinstance(record.get("analysis"), dict) else {}
+    localization = analysis.get("localization") if isinstance(analysis.get("localization"), dict) else {}
+    latitude = localization.get("latitude")
+    longitude = localization.get("longitude")
+    if localization.get("position_withheld") is not True and _coordinate(latitude, longitude):
+        return float(latitude), float(longitude)
+    points = []
+    for member in record.get("members") or []:
+        if not isinstance(member, dict):
+            continue
+        node = nodes.get(str(member.get("device_id") or ""))
+        installation = node.get("installation") if isinstance(node, dict) else None
+        if not isinstance(installation, dict):
+            continue
+        if _coordinate(installation.get("latitude"), installation.get("longitude")):
+            points.append((float(installation["latitude"]), float(installation["longitude"])))
+    if points:
+        return (
+            sum(point[0] for point in points) / len(points),
+            sum(point[1] for point in points) / len(points),
+        )
+    return fallback
+
+
+def validity_hours(record: dict[str, Any], *, now: datetime) -> list[datetime]:
+    """UTC hours overlapping the Event interval. A missing interval uses the current hour."""
+    start = _parse_utc(record.get("interval_start_utc"))
+    end = _parse_utc(record.get("interval_end_utc"))
+    if start is None and end is None:
+        return [now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)]
+    if start is None:
+        start = end
+    if end is None:
+        end = start
+    assert start is not None and end is not None
+    cursor = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    last = end.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    if last < cursor:
+        cursor, last = last, cursor
+    hours = []
+    while cursor <= last:
+        hours.append(cursor)
+        cursor += timedelta(hours=1)
+    return hours
+
+
+def _coordinate(latitude: Any, longitude: Any) -> bool:
+    return (
+        isinstance(latitude, (int, float)) and isinstance(longitude, (int, float))
+        and not isinstance(latitude, bool) and not isinstance(longitude, bool)
+        and -90 <= float(latitude) <= 90 and -180 <= float(longitude) <= 180
+    )
+
+
 def summarize_outcomes(rows: list[dict[str, str]]) -> list[str]:
     counts = {name: 0 for name in ("created", "updated", "unchanged", "promoted", "conflict")}
     lines = []

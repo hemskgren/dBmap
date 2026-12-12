@@ -2,7 +2,6 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -33,7 +32,6 @@ from app import (
     identity_service,
     ownership_service,
     policy,
-    regional_environment,
     service,
 )
 from app.config import settings
@@ -1070,13 +1068,6 @@ def _hub_addresses() -> dict:
 def get_hub_status(db: Session = Depends(get_db)) -> dict:
     db.execute(text("SELECT 1"))
     nodes = service.list_nodes(db)
-    if settings.observations_owns_reports:
-        observation_count = None
-        latest_observation_at = None
-    else:
-        observation_count = service.count_observations(db)
-        latest = service.latest_observation_received_at(db)
-        latest_observation_at = latest.isoformat() if latest is not None else None
     if not settings.mqtt_enabled:
         mqtt_status = "disabled"
     else:
@@ -1103,43 +1094,11 @@ def get_hub_status(db: Session = Depends(get_db)) -> dict:
             "online_device_count": sum(node.status == "online" for node in nodes),
             "installation_completed_count": installation_completed_count,
             "installation_incomplete_count": len(nodes) - installation_completed_count,
-            "observation_count": observation_count,
-            "latest_observation_at": latest_observation_at,
+            "observation_count": None,
+            "latest_observation_at": None,
         },
     }
 
-
-@router.get(
-    "/api/v1/hub/environmental-context",
-    dependencies=[Depends(require_policy("hub.status.read", "hub"))],
-)
-def get_hub_environmental_context(
-    at: str | None = Query(
-        default=None,
-        description="Observation/event time (ISO-8601). Defaults to Hub now.",
-    ),
-    ensure: bool = Query(
-        default=False,
-        description="When true, refresh from Open-Meteo if the cache is missing or stale.",
-    ),
-    db: Session = Depends(get_db),
-) -> dict:
-    """Regional weather snapshot for analysis (informational; not association input)."""
-    event_time = None
-    if at is not None:
-        try:
-            event_time = datetime.fromisoformat(at)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=422, detail="at must be an ISO-8601 timestamp"
-            ) from exc
-        if event_time.tzinfo is None or event_time.utcoffset() is None:
-            raise HTTPException(
-                status_code=422, detail="at must include a timezone"
-            )
-    return regional_environment.get_context_for_analysis(
-        db, event_time, ensure=ensure
-    )
 
 @router.get(
     "/api/v1/hub/components/{component}/details",
@@ -1615,14 +1574,10 @@ def count_observations(
     observation_id: str | None = None,
     db: Session = Depends(get_db),
 ) -> ObservationCountView:
-    if settings.observations_owns_reports:
-        raise HTTPException(status_code=404, detail="report API is owned by Observations")
     return ObservationCountView(
-        total=service.count_observations(
-            db, node_id, observation_id=observation_id
-        ),
+        total=service.count_observations(db, node_id, observation_id=observation_id),
         unique_observations=service.count_unique_observations(
-            db, node_id, observation_id=observation_id
+            db, node_id, observation_id=observation_id,
         ),
     )
 
@@ -1635,57 +1590,24 @@ def count_observations(
 def list_observations(
     node_id: str | None = None,
     observation_id: str | None = None,
-    page: int = Query(default=1, ge=1, description="1-based page index"),
-    page_size: int | None = Query(
-        default=None,
-        ge=1,
-        le=MAX_PAGE_SIZE,
-        description="Reports per page (default 200, max 500)",
-    ),
-    limit: int | None = Query(
-        default=None,
-        ge=1,
-        le=MAX_PAGE_SIZE,
-        description="Deprecated alias for page_size",
-    ),
-    order: ListOrder = Query(
-        default="newest",
-        description="newest = received_time_utc DESC; oldest = ASC",
-    ),
-    snapshot_id: int | None = Query(
-        default=None,
-        ge=1,
-        description=(
-            "Optional freeze boundary (Observation.id). Reuse pagination.snapshot_id "
-            "from a prior page to avoid duplicates when new reports arrive."
-        ),
-    ),
+    page: int = Query(default=1, ge=1),
+    page_size: int | None = Query(default=None, ge=1, le=MAX_PAGE_SIZE),
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_SIZE),
+    order: ListOrder = Query(default="newest"),
+    snapshot_id: int | None = Query(default=None, ge=1),
     received_from: AwareDatetime | None = None,
     received_before: AwareDatetime | None = None,
     db: Session = Depends(get_db),
 ) -> ObservationListEnvelope:
-    """List observation reports with a JSON pagination envelope."""
-    if settings.observations_owns_reports:
-        raise HTTPException(status_code=404, detail="report API is owned by Observations")
     try:
         result = service.list_observations_page(
-            db,
-            node_id,
-            observation_id=observation_id,
-            page=page,
-            page_size=_list_query_page_size(page_size, limit),
-            order=order,
-            snapshot_id=snapshot_id,
-            received_from=received_from,
-            received_before=received_before,
+            db, node_id, observation_id=observation_id, page=page,
+            page_size=_list_query_page_size(page_size, limit), order=order,
+            snapshot_id=snapshot_id, received_from=received_from, received_before=received_before,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    return ObservationListEnvelope(
-        pagination=_pagination_meta(result),
-        reports=result.items,
-    )
+    return ObservationListEnvelope(pagination=_pagination_meta(result), reports=result.items)
 
 
 def _device_api_token(authorization: str | None, operation: str) -> str:

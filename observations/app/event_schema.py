@@ -24,6 +24,7 @@ class EventWriteBody(BaseModel):
     analysis_ref: str | None = None
     analysis: dict[str, Any]
     promoted_at: datetime | None = None
+    weather_record_ids: list[str] = Field(default_factory=list)
 
 
 class EventView(BaseModel):
@@ -37,6 +38,7 @@ class EventView(BaseModel):
     analysis_ref: str | None
     members: list[EventMemberView]
     analysis: dict[str, Any]
+    weather_record_ids: list[str] = Field(default_factory=list)
 
 
 class EventListEnvelope(BaseModel):
@@ -48,3 +50,8 @@ class EventWriteResult(BaseModel):
     outcome: WriteOutcome
     previous_state: EventState | None = None
     event: EventView
+
+
+class DeleteResult(BaseModel):
+    deleted: int
+    remaining: int

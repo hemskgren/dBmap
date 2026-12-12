@@ -1,4 +1,4 @@
-"""Retained-independent per-device MQTT and Ear lifetime counters."""
+"""Device-reported Observation counters. Hub admission columns are not in the fresh schema."""
 
 import json
 from datetime import UTC, datetime
@@ -6,20 +6,18 @@ from datetime import UTC, datetime
 from sensor_platform.device_monitor.counter_snapshots import (
     TIME_BUCKET_WINDOWS,
     cumulative_counter_delta,
-    increment_time_buckets,
     saturating_increment,
 )
-from sqlalchemy import case, select
+from sqlalchemy import MetaData, Table, case, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from app.models import DeviceObservationBucket, DeviceObservationStats
 
-# Fixed UTC rings. Empty slots are never allocated.
 RETENTION = TIME_BUCKET_WINDOWS
-HUB_FIELDS = ("received", "accepted", "rejected", "duplicates")
 DEVICE_FIELDS = ("created", "published", "publish_failures")
-COUNTER_FIELDS = HUB_FIELDS + DEVICE_FIELDS
+_LEGACY_COUNTERS = ("received", "accepted", "rejected", "duplicates")
+_physical_tables: dict[tuple[str, str], Table] = {}
 DIAG_FIELDS = (
     "om_promote_commit_bound",
     *(f"obs_{kind}_publish_accepted" for kind in ("start", "periodic", "end")),
@@ -32,44 +30,86 @@ def aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
+def _physical_table(db: Session, name: str) -> Table:
+    bind = db.get_bind()
+    key = (str(bind.engine.url), name)
+    table = _physical_tables.get(key)
+    if table is None:
+        table = Table(name, MetaData(), autoload_with=bind)
+        _physical_tables[key] = table
+    return table
+
+
+def _with_legacy(table: Table, row: dict) -> dict:
+    """Fill obsolete NOT NULL columns that a fresh schema no longer maps."""
+    filled = dict(row)
+    for column in table.c:
+        if column.name in filled or column.nullable or column.primary_key:
+            continue
+        if column.name in {"has_hub", "has_device"}:
+            filled[column.name] = False
+        elif column.name in _LEGACY_COUNTERS or column.name in DEVICE_FIELDS:
+            filled[column.name] = 0
+    return filled
+
+
 def _record(
     db: Session, node_id: str, now: datetime, deltas: dict[str, int],
-    *, source: str, baseline: str | None = None, bucket: bool = True,
+    *, baseline: str | None = None, bucket: bool = True,
 ) -> None:
-    lifetime = DeviceObservationStats.__table__
-    source_time = f"{source}_updated_at"
-    metadata = {source_time: now}
-    if baseline is not None:
-        metadata["device_baseline"] = baseline
-    statement = insert(lifetime).values(
-        node_id=node_id, started_at=now, updated_at=now, **metadata, **deltas,
-    )
-    db.execute(statement.on_conflict_do_update(
+    lifetime = _physical_table(db, DeviceObservationStats.__tablename__)
+    row = _with_legacy(lifetime, {
+        "node_id": node_id,
+        "started_at": now,
+        "updated_at": now,
+        "device_updated_at": now,
+        "device_baseline": baseline,
+        **deltas,
+    })
+    db.execute(insert(lifetime).values(row).on_conflict_do_update(
         index_elements=["node_id"],
         set_={
             "updated_at": case((lifetime.c.updated_at < now, now), else_=lifetime.c.updated_at),
-            **metadata,
-            **{
-                name: saturating_increment(lifetime.c[name], delta)
-                for name, delta in deltas.items()
-            },
+            "device_updated_at": now,
+            "device_baseline": baseline,
+            **{name: saturating_increment(lifetime.c[name], delta) for name, delta in deltas.items()},
         },
     ))
-    if not bucket:
-        return
-    increment_time_buckets(
-        db,
-        DeviceObservationBucket,
-        node_id=node_id,
-        now=now,
-        deltas=deltas,
-        counter_fields=COUNTER_FIELDS,
-        flag_values={"has_hub": source == "hub", "has_device": source == "device"},
-    )
+    if bucket:
+        _increment_buckets(db, node_id, now, deltas)
 
 
-def record_hub(db: Session, node_id: str, outcome: str, now: datetime) -> None:
-    _record(db, node_id, now, {"received": 1, outcome: 1}, source="hub")
+def _increment_buckets(db: Session, node_id: str, now: datetime, deltas: dict[str, int]) -> None:
+    table = _physical_table(db, DeviceObservationBucket.__tablename__)
+    periods = []
+    for seconds, slots in RETENTION.items():
+        bucket = int(now.timestamp()) // seconds
+        periods.append(_with_legacy(table, {
+            "node_id": node_id,
+            "resolution_s": seconds,
+            "slot": bucket % slots,
+            "bucket": bucket,
+            "has_device": True,
+            **{name: deltas.get(name, 0) for name in DEVICE_FIELDS},
+        }))
+    statement = insert(table).values(periods)
+    same_bucket = table.c.bucket == statement.excluded.bucket
+    updates = {
+        "bucket": statement.excluded.bucket,
+        "has_device": True,
+        **{
+            name: case(
+                (same_bucket, saturating_increment(table.c[name], deltas.get(name, 0))),
+                else_=deltas.get(name, 0),
+            )
+            for name in DEVICE_FIELDS
+        },
+    }
+    db.execute(statement.on_conflict_do_update(
+        index_elements=["node_id", "resolution_s", "slot"],
+        set_=updates,
+        where=table.c.bucket <= statement.excluded.bucket,
+    ))
 
 
 def record_device(db: Session, node_id: str, report: dict, now: datetime) -> None:
@@ -102,7 +142,7 @@ def record_device(db: Session, node_id: str, report: dict, now: datetime) -> Non
         "publish_failures": sum(deltas[4:]),
     }
     _record(
-        db, node_id, now, increments, source="device", baseline=snapshot.baseline_json,
+        db, node_id, now, increments, baseline=snapshot.baseline_json,
         bucket=not has_previous or any(increments.values()),
     )
 
@@ -130,7 +170,6 @@ def device_view(db: Session, node_id: str, *, now: datetime | None = None) -> di
             "retention_seconds": seconds * slots,
             "buckets": [{
                 "start": datetime.fromtimestamp(item.bucket * seconds, UTC).isoformat(),
-                "hub_measured": _totals(item, HUB_FIELDS, item.has_hub),
                 "device_reported": _totals(item, DEVICE_FIELDS, item.has_device),
             } for item in buckets],
         })
@@ -147,7 +186,6 @@ def device_view(db: Session, node_id: str, *, now: datetime | None = None) -> di
             else None
         ),
         "device_reported": device,
-        "hub_measured": _totals(row, HUB_FIELDS, bool(row and row.hub_updated_at)),
         "aggregations": aggregations,
     }
 
@@ -173,30 +211,3 @@ def device_reported_view(stats: dict) -> dict:
     }
 
 
-def server_measured_view(stats: dict) -> dict:
-    """Project Hub-owned admission counters through the owner-neutral contract."""
-    return {
-        "started_at": stats["device_started_at"],
-        "updated_at": stats["device_updated_at"],
-        "server_measured_started_at": stats["started_at"],
-        "server_measured_updated_at": stats["updated_at"],
-        "device_started_at": stats["device_started_at"],
-        "device_updated_at": stats["device_updated_at"],
-        "device_reported": stats["device_reported"],
-        "server_measured": stats["hub_measured"],
-        "aggregations": [
-            {
-                "resolution_seconds": window["resolution_seconds"],
-                "retention_seconds": window["retention_seconds"],
-                "buckets": [
-                    {
-                        "start": bucket["start"],
-                        "server_measured": bucket["hub_measured"],
-                        "device_reported": bucket["device_reported"],
-                    }
-                    for bucket in window["buckets"]
-                ],
-            }
-            for window in stats["aggregations"]
-        ],
-    }

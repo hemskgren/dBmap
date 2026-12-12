@@ -596,15 +596,15 @@ Nodes, installations, and `shared/simulator/sim-ear-*.json` stay. Only Hub obser
 
 ```bash
 # Delete every observation
-uv run python scripts/hub_observations_db.py clear
+uv run python scripts/observations_admin.py observations clear
 # same as:
-uv run python scripts/hub_observations_db.py prune --older-than-hours 0
+uv run python scripts/observations_admin.py observations prune --older-than-hours 0
 
 # Delete observations older than 4 hours (default)
-uv run python scripts/hub_observations_db.py prune
+uv run python scripts/observations_admin.py observations prune
 
 # Custom age
-uv run python scripts/hub_observations_db.py prune --older-than-hours 1
+uv run python scripts/observations_admin.py observations prune --older-than-hours 1
 ```
 
 To wipe **all** Hub device data (including real `EAR-*` / `OUT-*` nodes) while keeping DynSec and the firmware catalog, see [Local deployment — wipe device data](./local-deployment.md#wipe-hub-device-data-destructive). Removing the whole Compose project, including the broker and catalog volumes, is [Reset one deployment](./local-deployment.md#reset-one-deployment). `shared/simulator/sim-ear-*.json` stays until you delete those files.

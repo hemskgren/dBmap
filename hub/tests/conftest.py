@@ -27,6 +27,25 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _retired_report_table_for_payload_tests(request, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Payload tests still store reports. Production init_db does not create that table."""
+    name = request.node.module.__name__
+    if not any(part in name for part in ("observation", "service", "mic_levels", "device_deletion", "device_diag")):
+        return
+    from app.models import Base, RetiredObservationBase
+
+    original = Base.metadata.create_all
+
+    def create_all(*args, **kwargs):
+        original(*args, **kwargs)
+        if kwargs.get("tables") is None:
+            bind = kwargs.get("bind", args[0] if args else None)
+            RetiredObservationBase.metadata.create_all(bind=bind)
+
+    monkeypatch.setattr(Base.metadata, "create_all", create_all)
+
+
+@pytest.fixture(autouse=True)
 def _restore_local_hub_monitor():
     """Package monitor tests share this process binding. Hub tests keep the Hub host."""
     from app import device_monitor

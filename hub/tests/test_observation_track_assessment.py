@@ -29,8 +29,12 @@ from sqlalchemy import select
 
 
 def setup_module() -> None:
+    from app.models import RetiredObservationBase
+
     Base.metadata.drop_all(bind=engine)
+    RetiredObservationBase.metadata.drop_all(bind=engine)
     init_db()
+    RetiredObservationBase.metadata.create_all(bind=engine)
 
 
 def _empty_l0() -> dict:

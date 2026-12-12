@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import os
 import re
 import ssl
 import sys
@@ -433,13 +434,24 @@ def fetch_environmental_context(
     *,
     at: datetime | None = None,
     ensure: bool = False,
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> dict[str, Any] | None:
-    query: dict[str, str] = {}
+    query: dict[str, str] = {
+        "latitude": str(
+            latitude if latitude is not None
+            else os.environ.get("DBMAP_WEATHER_REGION_LATITUDE", "59.337926")
+        ),
+        "longitude": str(
+            longitude if longitude is not None
+            else os.environ.get("DBMAP_WEATHER_REGION_LONGITUDE", "18.076283")
+        ),
+    }
     if at is not None:
         query["at"] = at.astimezone(UTC).isoformat()
     if ensure:
         query["ensure"] = "true"
-    path = "/api/v1/hub/environmental-context"
+    path = "/api/v1/weather"
     if query:
         path = path + "?" + urllib.parse.urlencode(query)
     request = admin_request(f"{base_url}{path}", admin_token)
@@ -470,8 +482,8 @@ def format_environmental_context_lines(weather: dict[str, Any] | None) -> list[s
     lines = [
         "Regional environmental context (informational; not association input):"
     ]
-    region = weather.get("region_id", "?")
-    provider = weather.get("provider", "?")
+    region = weather.get("cell_id") or weather.get("region_id", "?")
+    provider = weather.get("supplier_id") or weather.get("provider", "?")
     mode = weather.get("source_mode") or "-"
     cache = "cache" if weather.get("from_cache") else "fetch"
     age = weather.get("age_s")
@@ -483,7 +495,7 @@ def format_environmental_context_lines(weather: dict[str, Any] | None) -> list[s
     if availability == "unavailable":
         lines.append("  weather unavailable (no fabricated values)")
         return lines
-    fetched = weather.get("fetched_at") or weather.get("valid_from") or "?"
+    fetched = weather.get("retrieved_at") or weather.get("fetched_at") or weather.get("valid_from") or "?"
     temp = weather.get("temperature_c")
     humidity = weather.get("relative_humidity_pct")
     wind_speed = weather.get("wind_speed_ms")

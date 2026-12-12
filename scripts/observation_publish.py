@@ -53,8 +53,10 @@ from hub_event_track import (
 from lib.event_publish import (
     match_publication,
     records_from_result,
+    representative_location,
     resolve_relative_window,
     summarize_outcomes,
+    validity_hours,
 )
 from lib.hub_cli import (
     add_hub_connection_arguments,
@@ -561,6 +563,46 @@ def _publication_connection(
     return getattr(args, "publish_connection", None) or (base_url, ca_file, token)
 
 
+def _attach_publication_weather(
+    records: list[dict[str, Any]],
+    *,
+    args: argparse.Namespace,
+    destination: tuple[str, str, str],
+    nodes: dict[str, Any],
+) -> None:
+    """Attach destination weather identities. A different installation omits them."""
+    source_target = getattr(args, "target", "local")
+    destination_target = getattr(args, "publish_target", None) or source_target
+    if destination_target != source_target:
+        return
+    fallback = (
+        float(os.environ.get("DBMAP_WEATHER_REGION_LATITUDE", "59.337926")),
+        float(os.environ.get("DBMAP_WEATHER_REGION_LONGITUDE", "18.076283")),
+    )
+    now = datetime.now(UTC)
+    for record in records:
+        point = representative_location(record, nodes, fallback)
+        if point is None:
+            continue
+        identities = []
+        for hour in validity_hours(record, now=now):
+            query = urllib.parse.urlencode({
+                "latitude": point[0],
+                "longitude": point[1],
+                "at": hour.isoformat().replace("+00:00", "Z"),
+                "ensure": "true",
+            })
+            try:
+                payload = request_json(*destination, "GET", f"/api/v1/weather?{query}")
+            except (MapAnalysisError, HubApiError, ValueError):
+                continue
+            record_id = payload.get("record_id") if isinstance(payload, dict) else None
+            if isinstance(record_id, str) and record_id not in identities:
+                identities.append(record_id)
+        if identities:
+            record["weather_record_ids"] = identities
+
+
 def cmd_publish_events(base_url: str, ca_file: str, token: str, args: argparse.Namespace) -> int:
     result, _fetch_meta, summary = fetch_and_analyze(base_url, ca_file, token, args)
     destination = _publication_connection(base_url, ca_file, token, args)
@@ -572,6 +614,8 @@ def cmd_publish_events(base_url: str, ca_file: str, token: str, args: argparse.N
         print(f"  window_utc={args.since} to {args.until}")
     print(f"  source_hub_id={source_hub_id}")
     records = records_from_result(result, source_hub_id=source_hub_id)
+    nodes = getattr(getattr(result, "snapshot", None), "nodes", None) or {}
+    _attach_publication_weather(records, args=args, destination=destination, nodes=nodes)
     known = _related_events(*destination, records)
     outcomes: list[dict[str, str]] = []
     for record in records:

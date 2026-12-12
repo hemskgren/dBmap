@@ -16,7 +16,7 @@ settings.mqtt_enabled = False
 
 from app.db import SessionLocal, engine, init_db
 from app.main import create_app
-from app.models import Base, Node
+from app.models import Base, Node, RetiredObservationBase
 from app.schemas import ObservationBody
 from app.service import ingest_observation, list_observations
 from fastapi.testclient import TestClient
@@ -25,7 +25,9 @@ from pydantic import ValidationError
 
 def setup_module() -> None:
     Base.metadata.drop_all(bind=engine)
+    RetiredObservationBase.metadata.drop_all(bind=engine)
     init_db()
+    RetiredObservationBase.metadata.create_all(bind=engine)
 
 
 def _empty_l0() -> dict:

@@ -372,7 +372,7 @@ distances as context (annotated `≤500m` / `>500m`;
 `--allow-long-range-sim-ears` marks far `SIM-EAR-*` pairs `SIM eligible`
 without changing the 500 m threshold or creating associations). They also print
 one Hub regional weather block from
-`GET /api/v1/hub/environmental-context` (Open-Meteo; informational only).
+`GET /api/v1/weather` (Open-Meteo; informational only; coordinates are snapped to the configured grid).
 Per-Ear inactivity episodes default to a 30 s silence window. The tool
 deliberately does not read `classification.hints.simulated_source_id` for
 grouping or correlation.
