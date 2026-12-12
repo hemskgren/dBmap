@@ -562,16 +562,22 @@ Observations owns `observation_admission_totals` and
 returns `server_measured` and per-bucket `server_measured` counts. Admission
 totals are separate from the `observations` report table and are not cleared
 by report retention or selective report deletion. They persist until the
-Observations database is reset. O5 removed Hub observation intake. Fresh Hub databases do not create the
-retired report-count columns. Existing physical tables stay until the approved
-O6 deployment. They are not used as a fallback for unavailable Observations
-admissions.
+Observations database is reset.
 
-Device Details uses the owner declared by
-`observation_statistics.server_measured_source`: Hub-owned values are shown
-only while Hub owns report intake; after the Local cutover, admission is read
-directly from Observations. An unavailable Observations request remains
-unavailable rather than displaying retained Hub measurements.
+Hub does not store or return these admission totals. Device details set
+`observation_statistics.server_measured_source` to `observations` and include
+only device-reported counters. Device Details reads admission from
+Observations. An unavailable Observations request remains unavailable. It is
+not replaced with zeroes or with any values still present in an older Hub
+database.
+
+A newly created Hub database does not include the retired admission columns
+`received`, `accepted`, `rejected`, `duplicates`, `hub_updated_at`, and
+`has_hub`. An existing Hub database may still have those columns on
+`device_observation_stats` and `device_observation_buckets`. Hub does not drop
+them. When it writes device-reported counters into such a table, it fills
+obsolete NOT NULL columns so the write can succeed. Those filled values are
+not admission measurements and are not shown as server-measured statistics.
 
 Both services use fixed UTC rings of up to 48 hourly and 30 daily buckets per
 device, plus source-owned lifetime totals. The window is based on receipt time.
