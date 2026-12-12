@@ -62,10 +62,10 @@ Regional does not require an MQTT broker, an MQTT connection, or MQTT runtime co
 | O2 | Map architecture, reusable layers, and Devices as the default view, preserving the current appearance. |
 | O3 | Local MQTT reception, observation storage ownership, validation, deduplication, and retention, including the ownership cutover. |
 | O4 | Candidate, Event, and Track persistence and processing. |
-| O5 | Remove the obsolete observation responsibilities and coupling left in Hub, and own shared Weather records in Observations. |
-| O6 | Activate Regional Observations without MQTT. |
+| O5 | Remove the obsolete observation responsibilities and coupling left in Hub, and own shared Weather records in Observations. Completed and accepted in PR #158 (`fe8b67e`, merge `5764b33`). |
+| O6 | Activate Regional Observations without MQTT. Not started. |
 
-O5 keeps Weather in this Observations service. `GET /api/v1/weather` snaps a point onto the configured equirectangular grid and stores reusable `sp-weather` records in `observations.db`. Event weather references are rows in this service, not fields inside the Event analysis document. O6 is not part of that change. O1 does not implement O2 or O3.
+O5 is complete. It keeps Weather in this Observations service. `GET /api/v1/weather` snaps a point onto the configured equirectangular grid and stores reusable `sp-weather` records in `observations.db`. Event weather references are rows in this service, not fields inside the Event analysis document. O6 is not part of that change and is not started. O1 does not implement O2 or O3.
 
 ## SP improvement — optional MQTT in Security
 

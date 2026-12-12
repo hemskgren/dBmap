@@ -562,9 +562,10 @@ Observations owns `observation_admission_totals` and
 returns `server_measured` and per-bucket `server_measured` counts. Admission
 totals are separate from the `observations` report table and are not cleared
 by report retention or selective report deletion. They persist until the
-Observations database is reset. Hub's old report-count columns and intake
-fallback remain for the separately scoped O5 cleanup; they are not used as a
-fallback for unavailable Observations admissions.
+Observations database is reset. O5 removed Hub observation intake. Fresh Hub databases do not create the
+retired report-count columns. Existing physical tables stay until the approved
+O6 deployment. They are not used as a fallback for unavailable Observations
+admissions.
 
 Device Details uses the owner declared by
 `observation_statistics.server_measured_source`: Hub-owned values are shown
