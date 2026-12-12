@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_shared_map_adapter_handles_pagination_and_product_layers() -> None:
     subprocess.run(["node", "--input-type=module", "-"], cwd=ROOT, check=True, input=r"""
 import assert from 'node:assert/strict';
-import {collectPages, decorateDevices, observationStats, layerObjects, mapCatalog, popupLines}
+import {collectPages, decorateDevices, eventCounts, observationStats, layerObjects, mapCatalog, popupLines}
   from './web/map/dbmap-map.mjs';
 
 const records = Array.from({length: 537}, (_, i) => ({
@@ -38,10 +38,28 @@ const devices = [{device_id:'EAR-1', node_type:'EAR'}, {device_id:'EAR-2', node_
 const group = {devices};
 const decoration = decorateDevices(group, observationStats(reports), true);
 assert.equal(decoration.badge, '4 (537)');
-assert.match(decoration.details['EAR-2'], /2 \(37\)/);
+assert.match(decoration.details['EAR-2'], /E: —, O: 2 \(37\)/);
 assert.equal(decorateDevices(group, observationStats([]), true).badge, '0 (0)');
+assert.match(decorateDevices(group, observationStats([]), true).details['EAR-1'], /E: —, O: 0 \(0\)/);
+assert.match(decorateDevices(group, undefined, true).details['EAR-1'], /E: —, O: —/);
 assert.equal(decorateDevices(group, undefined, true).badge, '—');
 assert.equal(decorateDevices(group, undefined, false).badge, '');
+assert.equal(decorateDevices(group, observationStats([]), false).details['EAR-1'].includes('E:'), false);
+const membership = eventCounts([
+  {event_id: 'one', members: [
+    {device_id: 'EAR-1', observation_id: 'a'},
+    {device_id: 'EAR-1', observation_id: 'b'},
+  ]},
+  {event_id: 'two', members: [
+    {device_id: 'EAR-1', observation_id: 'c'},
+    {device_id: 'EAR-2', observation_id: 'd'},
+  ]},
+  {event_id: 'two', members: [{device_id: 'EAR-2', observation_id: 'e'}]},
+]);
+assert.equal(membership.get('EAR-1').size, 2);
+assert.equal(membership.get('EAR-2').size, 1);
+assert.match(decorateDevices(group, observationStats([]), true, membership).details['EAR-1'], /E: 2, O: 0 \(0\)/);
+assert.match(decorateDevices(group, observationStats([]), true, membership).details['EAR-2'], /E: 1, O: 0 \(0\)/);
 const route = {points:[{lat:10,lon:20},{lat:11,lon:21}]};
 const analysis = {observations:[{id:'one',lat:10,lon:20,signal_level_dbfs:-11}]};
 assert.equal(layerObjects(route)[0].kind, 'polyline');

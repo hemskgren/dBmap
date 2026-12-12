@@ -38,11 +38,33 @@ export function observationStats(reports) {
   return byDevice;
 }
 
+export function eventCounts(events) {
+  const byDevice = new Map();
+  for (const event of events) {
+    const id = event?.event_id;
+    if (typeof id !== 'string' || !id) continue;
+    const members = new Set();
+    for (const member of event.members || []) {
+      if (typeof member?.device_id === 'string' && member.device_id) members.add(member.device_id);
+    }
+    for (const device of members) {
+      if (!byDevice.has(device)) byDevice.set(device, new Set());
+      byDevice.get(device).add(id);
+    }
+  }
+  return byDevice;
+}
+
 const badge = (unique, reports) => `${unique} (${reports})`;
+const activityText = (events, observations) => {
+  const eventLabel = events == null ? '—' : String(events);
+  const observationLabel = observations == null ? '—' : observations;
+  return `E: ${eventLabel}, O: ${observationLabel}`;
+};
 const colors = {ear: '#2457a7', output: '#b45309', mixed: '#5b21b6', other: '#475569'};
 const glyphs = {ear: 'arc', output: 'panel', mixed: 'plus', other: 'unknown'};
 
-export function decorateDevices({devices}, stats, supportsObservations) {
+export function decorateDevices({devices}, stats, supportsObservations, events) {
   const details = Object.create(null);
   const types = new Set(devices.map(device => device.node_type?.toLowerCase()));
   const type = types.size > 1 ? 'mixed' : [...types][0];
@@ -58,11 +80,13 @@ export function decorateDevices({devices}, stats, supportsObservations) {
     const seen = typeof globalThis.formatDisplayDateTime === 'function'
       ? globalThis.formatDisplayDateTime(device.last_seen_at, {empty: 'never', invalid: 'Unknown'})
       : device.last_seen_at || 'never';
-    const observations = stats ? badge(deviceUnique, deviceReports) : 'unavailable';
+    const observations = stats ? badge(deviceUnique, deviceReports) : null;
+    const membership = events ? events.get(device.device_id)?.size || 0 : null;
     details[device.device_id] = [
       device.display_name !== device.device_id ? device.display_name : '',
       device.node_type, device.installation?.label,
-      `Last seen: ${seen}`, supportsObservations ? `Obs (15 min): ${observations}` : '',
+      `Last seen: ${seen}`,
+      supportsObservations ? activityText(membership, observations) : '',
     ].filter(Boolean).join(' · ');
   }
   return {color: colors[kind], glyph: glyphs[kind], details,
@@ -353,6 +377,7 @@ async function start(root) {
     return response.json();
   }
   let stats;
+  let eventStats;
   createMapView({
     root,
     get tileProvider() {
@@ -365,15 +390,25 @@ async function start(root) {
       {color: '#ea580c', glyph: 'dot', label: 'Event member, not a contributor'},
       {color: '#2457a7', glyph: 'dot', label: 'Other device'},
       {label: 'Dashed circle: weak (larger) or useful (smaller) localization quality. Not a calibrated uncertainty or detection range.'},
+      ...(capabilities.observations ? [{
+        label: 'E: distinct Events that include this device. O: distinct Observations (report count). Both cover the last 15 minutes. An em dash means that count is unavailable.',
+      }] : []),
     ],
     async loadDevices() {
       const now = Date.now();
+      const windowStart = new Date(now - WINDOW_MS).toISOString();
+      const windowEnd = new Date(now).toISOString();
       const reports = capabilities.observations ? collectPages(get, '/api/v1/observations', 'reports', {
-        received_from: new Date(now - WINDOW_MS).toISOString(),
-        received_before: new Date(now).toISOString(),
+        received_from: windowStart,
+        received_before: windowEnd,
       }).then(observationStats, () => undefined) : undefined;
+      const events = capabilities.observations ? collectPages(get, '/api/v1/events', 'events', {
+        interval_from: windowStart,
+        interval_until: windowEnd,
+      }).then(eventCounts, () => undefined) : undefined;
       const devices = await collectPages(get, '/api/v1/devices/', 'items');
       stats = await reports;
+      eventStats = await events;
       if (devices.some(device => typeof device?.device_id !== 'string' || !device.device_id)
           || new Set(devices.map(device => device.device_id)).size !== devices.length) {
         throw new Error('Invalid map device inventory.');
@@ -381,7 +416,7 @@ async function start(root) {
       return devices.map(device => ({...device,
         latitude: device.installation?.latitude, longitude: device.installation?.longitude}));
     },
-    decorate: group => decorateDevices(group, stats, capabilities.observations),
+    decorate: group => decorateDevices(group, stats, capabilities.observations, eventStats),
     loadCatalog: capabilities.mapObjects ? async () => {
       const result = await get('/api/v1/map-objects');
       if (!Array.isArray(result?.objects)) throw new Error('Map Objects unavailable.');

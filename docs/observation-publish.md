@@ -145,6 +145,8 @@ The Event analysis document keeps the association score unchanged and adds an Ev
 
 The estimated position is a distinct marker. A dashed circle uses a larger geographic radius for weak localization and a smaller one for useful localization. Those radii are qualitative. They are not calibrated uncertainty, a confidence radius, or a detection range, and geometric sensitivity is not drawn as that radius. Dotted lines connect localization contributors to the estimate. Event members that did not contribute stay visible without a line. Other devices remain on the device layer. A permanent Events map layer is a future capability and is not created here.
 
+Selecting an Event, highlighting its relationships, filtering the Map by time, and advanced decluttering are future Map improvements. They are not implemented.
+
 ## Map Objects HTTP API
 
 All routes below are under `/api/v1/map-objects` and owned by Observations.
@@ -183,8 +185,18 @@ paused independently of the Refresh button.
 
 The orange badge shows unique Observations and raw reports, for example
 `3 (37)`, within the last 15 minutes by Hub reception time. An em dash
-indicates unavailable statistics. Select a device marker for its individual
-counts. Published acoustic levels are omitted from map popups.
+indicates unavailable statistics. A device marker adds `E: 1, O: 3 (37)`.
+`E` is the number of distinct persisted Events that include that device,
+counted once per device from membership and not from localization
+contribution. The Map reads `GET /api/v1/events` once per refresh with
+`interval_from` and `interval_until` set to that same 15-minute window, so
+an Event counts when its activity interval overlaps the window. Publication
+and update timestamps are not used, and Map Object datasets and their TTL
+are not used. An Event with no interval endpoint is omitted by that filter.
+`O` keeps the Observation and report counts above. An em dash in either
+place means that list was unavailable; a zero is a completed count. The
+legend states the same abbreviations. Published acoustic levels are omitted
+from map popups.
 
 Regional Web uses the same client with its own device inventory. Regional
 Observation counts and publication views remain disabled pending activation
