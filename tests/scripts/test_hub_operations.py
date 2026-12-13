@@ -160,7 +160,7 @@ def test_commands_use_operations_api_and_render_human_output(
     monkeypatch.setattr(
         hub_operations,
         "validate_hub_connection",
-        lambda _args, _parser: ("https://hub.test", "admin-token"),
+        lambda _args, _parser, **_kwargs: ("https://hub.test", "admin-token"),
     )
 
     def api_get(base_url, ca_file, admin_token, path):
@@ -192,7 +192,7 @@ def test_events_json_marks_partial_result_explicitly(monkeypatch, capsys) -> Non
     monkeypatch.setattr(
         hub_operations,
         "validate_hub_connection",
-        lambda _args, _parser: ("https://hub.test", "admin-token"),
+        lambda _args, _parser, **_kwargs: ("https://hub.test", "admin-token"),
     )
     monkeypatch.setattr(
         hub_operations,
@@ -220,7 +220,7 @@ def test_status_watch_polls_until_interrupted(monkeypatch, capsys) -> None:
     monkeypatch.setattr(
         hub_operations,
         "validate_hub_connection",
-        lambda _args, _parser: ("https://hub.test", "admin-token"),
+        lambda _args, _parser, **_kwargs: ("https://hub.test", "admin-token"),
     )
     monkeypatch.setattr(
         hub_operations,

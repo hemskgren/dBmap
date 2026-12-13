@@ -1,4 +1,6 @@
-from pydantic import Field
+import os
+
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +27,17 @@ class Settings(BaseSettings):
     bootstrap_member_2_username: str = ""
     bootstrap_member_2_password: str = ""
     bootstrap_member_2_display_name: str = "Community Member 2"
+    admin_token: str = ""
+    viewer_token: str = ""
+
+    @model_validator(mode="after")
+    def read_shared_api_tokens(self) -> "Settings":
+        """CLI bearer tokens use the Local names and are not bootstrap passwords."""
+        if "DBMAP_ADMIN_TOKEN" in os.environ:
+            self.admin_token = os.environ["DBMAP_ADMIN_TOKEN"]
+        if "DBMAP_VIEWER_TOKEN" in os.environ:
+            self.viewer_token = os.environ["DBMAP_VIEWER_TOKEN"]
+        return self
 
 
 settings = Settings()

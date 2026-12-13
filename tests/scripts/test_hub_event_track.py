@@ -1033,7 +1033,7 @@ def test_brief_time_filter_reports_scope_and_partial_lifecycle_warning(
     monkeypatch.setattr(
         hub_event_track,
         "validate_hub_connection",
-        lambda args, parser: ("https://hub.test", "token"),
+        lambda args, parser, **_kwargs: ("https://hub.test", "token"),
     )
     monkeypatch.setattr(
         hub_event_track,
@@ -1077,7 +1077,7 @@ def test_time_filtered_brief_rejects_incomplete_snapshot_before_fetching_nodes(
     monkeypatch.setattr(
         hub_event_track,
         "validate_hub_connection",
-        lambda args, parser: ("https://hub.test", "token"),
+        lambda args, parser, **_kwargs: ("https://hub.test", "token"),
     )
     monkeypatch.setattr(
         hub_event_track,

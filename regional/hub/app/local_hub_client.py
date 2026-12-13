@@ -116,6 +116,11 @@ _HOSTNAME = re.compile(
 _IPV4 = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
 
 
+def _in_local_namespace(value: str) -> bool:
+    name = value.strip().rstrip(".").lower()
+    return name == "local" or name.endswith(".local")
+
+
 def validate_external_device_route(value: object) -> dict:
     """Accept only a complete public device route. Do not fill in defaults."""
     if value is None:
@@ -130,8 +135,10 @@ def validate_external_device_route(value: object) -> dict:
     if not isinstance(host, str):
         raise LocalHubConnectionError("public MQTT hostname is invalid", code="invalid")
     hostname = host.strip().rstrip(".")
-    if hostname.lower() == "hub.local":
-        raise LocalHubConnectionError("public MQTT hostname is hub.local", code="lan_host")
+    if _in_local_namespace(hostname):
+        raise LocalHubConnectionError(
+            "public MQTT hostname is in the .local namespace", code="lan_host"
+        )
     if any(token in hostname for token in ("://", "/", ":", "@", " ", "\\")):
         raise LocalHubConnectionError("public MQTT hostname contains a port", code="embedded_port")
     if not _valid_route_host(hostname):
@@ -157,7 +164,7 @@ def _valid_route_https(url: str) -> bool:
     return (
         parsed.scheme == "https"
         and bool(hostname)
-        and hostname != "hub.local"
+        and not _in_local_namespace(hostname)
         and not parsed.username
         and not parsed.password
         and not parsed.query

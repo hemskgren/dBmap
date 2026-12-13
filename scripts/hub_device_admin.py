@@ -14,32 +14,40 @@ from lib.hub_cli import (
     HubCliError,
     load_project_env,
     print_help_without_arguments,
+    require_installation_role,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _PROJECT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 
 
-def _checkout_env_value(key: str) -> str:
-    """Read one value from this checkout's .env, ignoring the process environment."""
-    env_file = REPO_ROOT / ".env"
-    found = ""
+def _selected_installation():
+    """The installation named by this command, ignoring the process environment."""
+    from lib.installation import (
+        InstallationError,
+        explicit_cli_target,
+        resolve_installation,
+    )
+
     try:
-        lines = env_file.read_text(encoding="utf-8").splitlines()
+        return resolve_installation(
+            REPO_ROOT,
+            explicit=explicit_cli_target(sys.argv[1:]),
+            interactive=False,
+        )
+    except InstallationError as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+def _selected_env_value(key: str) -> str:
+    """Read one value from the selected installation file, ignoring the process environment."""
+    from lib.installation import parse_env_file
+
+    try:
+        values = parse_env_file(_selected_installation().env_file)
     except FileNotFoundError:
         return ""
-    for line in lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        name, value = stripped.split("=", 1)
-        if name.strip() != key:
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-            value = value[1:-1]
-        found = value.strip()
-    return found
+    return values.get(key, "").strip()
 
 
 def _normalize_project_name(value: str) -> str:
@@ -50,8 +58,8 @@ def _normalize_project_name(value: str) -> str:
 
 
 def _compose_project_name() -> str:
-    """Project selected by this checkout, not by an inherited shell variable."""
-    configured = _checkout_env_value("COMPOSE_PROJECT_NAME")
+    """Project selected for this installation, not by an inherited shell variable."""
+    configured = _selected_env_value("COMPOSE_PROJECT_NAME")
     raw = configured or REPO_ROOT.name
     return _normalize_project_name(raw)
 
@@ -78,6 +86,7 @@ DEVICE_WIPE_TABLES = (
 
 
 def _compose(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    selected = _selected_installation()
     return subprocess.run(
         [
             "docker",
@@ -85,7 +94,11 @@ def _compose(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]
             "--project-name",
             _compose_project_name(),
             "--project-directory",
-            str(REPO_ROOT),
+            str(selected.compose_file.parent),
+            "--env-file",
+            str(selected.env_file),
+            "--file",
+            str(selected.compose_file),
             *args,
         ],
         cwd=REPO_ROOT,
@@ -108,13 +121,18 @@ def _run_python_in_service(service: str, code: str, *, require_stopped: bool = F
         raise RuntimeError(
             "hub is still running; stop it before wipe-device-data"
         )
+    selected = _selected_installation()
     project = [
         "docker",
         "compose",
         "--project-name",
         _compose_project_name(),
         "--project-directory",
-        str(REPO_ROOT),
+        str(selected.compose_file.parent),
+        "--env-file",
+        str(selected.env_file),
+        "--file",
+        str(selected.compose_file),
     ]
     if running:
         command = [*project, "exec", "-T", service, "python", "-c", code]
@@ -179,6 +197,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Delete Hub device rows in bootstrap.db. Observations reports are not affected.",
     )
+    parser.add_argument(
+        "--target",
+        help="Installation name. Omit it when one installation is enabled.",
+    )
     wipe = parser.add_subparsers(dest="command", required=True).add_parser(
         "wipe-device-data",
         help="Destructive: delete Hub device tables. Requires --yes. Does not delete Observations reports.",
@@ -197,8 +219,9 @@ def main() -> int:
     if print_help_without_arguments(parser):
         return 0
     args = parser.parse_args()
-    print(f"Compose project: {_compose_project_name()}")
+    require_installation_role(parser, "local", feature="Device data wipe")
     try:
+        print(f"Compose project: {_compose_project_name()}")
         if not args.yes:
             parser.error("wipe-device-data requires --yes")
         counts = wipe_device_data()

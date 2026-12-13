@@ -15,6 +15,7 @@ from lib.hub_cli import (
     format_hub_http_error,
     load_project_env,
     print_help_without_arguments,
+    require_installation_role,
     validate_hub_connection,
 )
 
@@ -340,7 +341,9 @@ def main() -> int:
     if print_help_without_arguments(parser):
         return 0
     args = parser.parse_args()
-    base_url, admin_token = validate_hub_connection(args, parser)
+    require_installation_role(parser, "local", feature="Node administration")
+    privilege = "read" if args.command in {"list", "show"} else "admin"
+    base_url, admin_token = validate_hub_connection(args, parser, privilege=privilege)
     try:
         if args.command == "list":
             devices = fetch_device_items(

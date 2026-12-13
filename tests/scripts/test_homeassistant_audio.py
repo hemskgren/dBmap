@@ -1535,6 +1535,7 @@ def test_no_token_leakage_in_errors_or_ping_output(
         raise HomeAssistantError(f"failure involving {SECRET_TOKEN}")
 
     monkeypatch.setattr(cli, "cmd_ping", boom)
+    monkeypatch.setattr(cli, "load_project_env", lambda: None)
     monkeypatch.setattr(
         sys,
         "argv",

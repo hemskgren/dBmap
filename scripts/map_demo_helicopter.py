@@ -19,6 +19,7 @@ from lib.hub_cli import (
     format_hub_http_error,
     load_project_env,
     print_help_without_arguments,
+    require_installation_role,
     validate_hub_connection,
 )
 
@@ -291,7 +292,9 @@ def main(argv: list[str] | None = None) -> int:
     if argv is None and print_help_without_arguments(parser):
         return 0
     args = parser.parse_args(argv)
-    base_url, token = validate_hub_connection(args, parser)
+    require_installation_role(parser, "local", feature="Map demonstration")
+    privilege = "read" if args.command == "list" else "admin"
+    base_url, token = validate_hub_connection(args, parser, privilege=privilege)
     try:
         if args.command == "upload":
             return cmd_upload(base_url, args.ca, token, args.ttl_seconds)

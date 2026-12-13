@@ -258,15 +258,19 @@ def test_publish_uses_atomic_map_layer_replacement() -> None:
     assert result == {**response, "namespace": "map-demo", "dataset": "target"}
 
 
-def test_regional_target_uses_regional_endpoint_and_access_token(monkeypatch) -> None:
-    monkeypatch.setenv("REGIONAL_ACCESS_TOKEN", "regional-session")
+def test_regional_target_uses_the_installation_api_credential(monkeypatch) -> None:
+    monkeypatch.setattr(
+        hma,
+        "_connection_from_local_file",
+        lambda *_args, **_kwargs: ("https://file", "file.crt", "r" * 32),
+    )
     parser = hma.build_parser()
     args = parser.parse_args([
         "--target", "regional", "--regional-url", "https://regional.test/",
         "--regional-ca", "regional.crt", "analyze",
     ])
     assert hma.connection_for_target(args, parser, args.target) == (
-        "https://regional.test", "regional.crt", "regional-session",
+        "https://regional.test", "regional.crt", "r" * 32,
     )
 
 

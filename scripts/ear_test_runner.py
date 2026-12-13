@@ -29,6 +29,7 @@ from lib.hub_cli import (
     add_hub_connection_arguments,
     load_project_env,
     print_help_without_arguments,
+    require_installation_role,
     validate_hub_connection,
 )
 
@@ -457,7 +458,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                 raise SystemExit("--firmware-version expects NODE=VERSION")
             metadata.firmware_version_by_ear[node_id.strip().upper()] = version.strip()
 
-    base_url, admin_token = validate_hub_connection(args, args._parser)
+    require_installation_role(args._parser, "local", feature="Ear test collection")
+    base_url, admin_token = validate_hub_connection(args, args._parser, privilege="read")
     controller = JobController.create(
         node_ids=args.node_id,
         period_seconds=args.period_seconds,

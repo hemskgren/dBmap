@@ -110,7 +110,7 @@ def test_publish_events_path_creates_promotes_and_repeats(monkeypatch: pytest.Mo
     monkeypatch.setattr(publish, "fetch_all_observation_reports", fetch_reports)
     monkeypatch.setattr(publish, "fetch_nodes", fetch_nodes)
     monkeypatch.setattr(publish, "fetch_environmental_context", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(publish, "source_installation_id", lambda *_args: "se-sth-01")
+    monkeypatch.setattr(publish, "source_installation_id", lambda *_args: "hub-a")
 
     with TestClient(create_app()) as client:
         def request_json(base_url, ca_file, token, method, path, payload=None):
@@ -136,7 +136,7 @@ def test_publish_events_path_creates_promotes_and_repeats(monkeypatch: pytest.Mo
         created = run(_pair())
         assert created["state"] == "candidate"
         assert {member["device_id"] for member in created["members"]} == {"SIM-EAR-001", "SIM-EAR-002"}
-        assert created["analysis"]["provenance"]["source_hub_id"] == "se-sth-01"
+        assert created["analysis"]["provenance"]["source_hub_id"] == "hub-a"
         assert "latitude" not in created["analysis"].get("localization", {})
         event_id = created["event_id"]
 

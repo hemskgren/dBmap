@@ -132,10 +132,14 @@ def test_parser_rejects_last_with_absolute_bounds():
 
 
 def test_events_publish_target_is_independent_of_the_source(monkeypatch):
-    monkeypatch.setenv("REGIONAL_ACCESS_TOKEN", "regional-session")
+    monkeypatch.setattr(
+        publish,
+        "_connection_from_local_file",
+        lambda *_args, **_kwargs: ("https://file", "file.crt", "r" * 32),
+    )
     parser = publish.build_parser()
     args = parser.parse_args([
-        "--target", "local",
+        "--target", "local-01",
         "--hub-host", "hub.local",
         "--ca", "local.crt",
         "--regional-url", "https://regional.test/",
@@ -147,13 +151,67 @@ def test_events_publish_target_is_independent_of_the_source(monkeypatch):
     assert args.destination == "events"
     assert args.publish_target == "regional"
     monkeypatch.setattr(
-        publish, "validate_hub_connection", lambda *_: ("https://hub.local:8443", "local-token"),
+        publish, "validate_hub_connection", lambda *_args, **_kwargs: ("https://hub.local:8443", "local-token"),
     )
     assert publish.connection_for_target(args, parser, args.target) == (
         "https://hub.local:8443", "local.crt", "local-token",
     )
     assert publish.connection_for_target(args, parser, args.publish_target) == (
-        "https://regional.test", "regional.crt", "regional-session",
+        "https://regional.test", "regional.crt", "r" * 32,
+    )
+
+
+def test_publish_target_can_select_another_local_installation(tmp_path, monkeypatch):
+    from lib.installation import Installation
+
+    certificate = tmp_path / "ca.crt"
+    certificate.write_text("certificate", encoding="utf-8")
+    environment = tmp_path / "local-02.env"
+    environment.write_text(
+        "\n".join([
+            "DBMAP_LAN_IP=192.0.2.20",
+            "DBMAP_HTTPS_PORT=8444",
+            "DBMAP_PUBLIC_BASE_PATH=",
+            f"DBMAP_ADMIN_TOKEN={'a' * 32}",
+            f"DBMAP_CA_FILE={certificate}",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    source = Installation(
+        "local-01", "local", tmp_path / "local-01.env", tmp_path / "compose.yaml",
+        "DBMAP_HUB_ID", True,
+    )
+    destination = Installation(
+        "local-02", "local", environment, tmp_path / "compose.yaml", "DBMAP_HUB_ID", False,
+    )
+
+    def selected(target):
+        if target in {None, "local", "local-01"}:
+            return source
+        if target == "local-02":
+            return destination
+        raise AssertionError(target)
+
+    monkeypatch.setattr(publish, "_selected_installation", selected)
+    monkeypatch.setattr(
+        publish, "validate_hub_connection",
+        lambda *_args, **_kwargs: ("https://local-01.example:8443", "source-token"),
+    )
+    parser = publish.build_parser()
+    args = parser.parse_args([
+        "--target", "local-01",
+        "--ca", "local.crt",
+        "publish", "map",
+        "--publish-target", "local-02",
+        "--dataset", "site-a",
+    ])
+    assert args.target == "local-01"
+    assert args.publish_target == "local-02"
+    assert publish.connection_for_target(args, parser, args.target) == (
+        "https://local-01.example:8443", "local.crt", "source-token",
+    )
+    assert publish.connection_for_target(args, parser, args.publish_target) == (
+        "https://192.0.2.20:8444", str(certificate), "a" * 32,
     )
 
 
@@ -173,10 +231,10 @@ def test_records_include_candidates_without_position():
         correlation=SimpleNamespace(candidates=[candidate], events=[], parameters={}),
         snapshot=SimpleNamespace(snapshot_id=7, fetch_meta={"complete_snapshot": True}),
     )
-    records = records_from_result(result, source_hub_id="se-sth-01")
+    records = records_from_result(result, source_hub_id="hub-a")
     assert records[0]["state"] == "candidate"
     assert records[0]["members"] == [{"device_id": "EAR-1", "observation_id": "obs-1"}]
-    assert records[0]["analysis"]["provenance"]["source_hub_id"] == "se-sth-01"
+    assert records[0]["analysis"]["provenance"]["source_hub_id"] == "hub-a"
     assert "published_at" not in records[0]["analysis"]["provenance"]
     assert "localization" not in records[0]["analysis"]
     assert "payload" not in records[0]["analysis"]
@@ -216,7 +274,7 @@ def test_assessment_is_preserved_without_changing_the_score():
         ),
         snapshot=SimpleNamespace(snapshot_id=9, fetch_meta={"complete_snapshot": True}),
     )
-    analysis = records_from_result(result, source_hub_id="se-sth-01")[0]["analysis"]
+    analysis = records_from_result(result, source_hub_id="hub-a")[0]["analysis"]
     assert analysis["score"] == 5
     assert analysis["score_breakdown"] == {"temporal": 2, "installation": 2, "bearing": 1}
     assert analysis["assessment"]["disagreement"] is False
@@ -239,7 +297,7 @@ def test_assessment_is_preserved_without_changing_the_score():
     fractional_record = records_from_result(SimpleNamespace(
         correlation=SimpleNamespace(candidates=[fractional_candidate], events=[], parameters={}),
         snapshot=SimpleNamespace(snapshot_id=1, fetch_meta={}),
-    ), source_hub_id="se-sth-01")[0]
+    ), source_hub_id="hub-a")[0]
     assert fractional_record["interval_end_utc"] == "2026-12-12T11:57:33.079784Z"
     assert analysis["localization"]["contributor_count"] == 2
     assert analysis["localization"]["calibrated_uncertainty_available"] is False

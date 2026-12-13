@@ -43,11 +43,11 @@ def test_regional_outbound_callback_updates_the_configured_credential(monkeypatc
         "domain": "regional",
         "participants": [{"service": "hub", "base_path": "/api/v1/security"}],
         "credentials": [{
-            "id": "regional.outbound.se-sth-01",
-            "principal_id": "se-sth-01",
+            "id": "regional.outbound.hub-a",
+            "principal_id": "hub-a",
             "generation": 1,
-            "epoch": "se-sth-01-api-1",
-            "secret_env": "SE_STH_01_API_TOKEN",
+            "epoch": "hub-a-api-1",
+            "secret_env": "HUB_A_API_TOKEN",
             "purpose": "peer API client",
             "method": "bearer",
             "direction": "outbound",
@@ -57,19 +57,19 @@ def test_regional_outbound_callback_updates_the_configured_credential(monkeypatc
     }))
     monkeypatch.setenv("SP_SECURITY_CONFIG", str(path))
     monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "hub")
-    monkeypatch.delenv("SE_STH_01_API_TOKEN", raising=False)
+    monkeypatch.delenv("HUB_A_API_TOKEN", raising=False)
     with security.run():
         absent = security.configured_view(security.configured_credentials()[0])
         assert absent.status == "absent"
-    monkeypatch.setenv("SE_STH_01_API_TOKEN", "synthetic-callback")
+    monkeypatch.setenv("HUB_A_API_TOKEN", "synthetic-callback")
     with security.run():
         configured = security.configured_view(security.configured_credentials()[0])
         assert configured.status == "configured"
-        assert configured.id == "regional.outbound.se-sth-01"
+        assert configured.id == "regional.outbound.hub-a"
         _wait_owner()
-        track_outbound("se-sth-01", "synthetic-callback")
+        track_outbound("hub-a", "synthetic-callback")
     usage = security.collector.store.get_generation(
-        "regional.outbound.se-sth-01", 1, "se-sth-01-api-1",
+        "regional.outbound.hub-a", 1, "hub-a-api-1",
     )
     assert usage["last_success"] is not None
     assert usage["recent_source_ips"] == []

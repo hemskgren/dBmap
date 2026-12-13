@@ -1,3 +1,4 @@
+import subprocess
 import sys
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -133,6 +134,18 @@ def test_unchanged_snapshot_has_no_diff() -> None:
     }
 
     assert hub_summary.snapshot_diff(snapshot, snapshot) == []
+
+
+def test_target_after_the_command_explains_the_argument_order() -> None:
+    completed = subprocess.run(
+        [sys.executable, str(Path(__file__).parents[2] / "scripts" / "hub_summary.py"), "list", "--target", "local-01"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 2
+    assert "Place --target before the command" in completed.stderr
+    assert "--target local-01 list" in completed.stderr
 
 
 @pytest.mark.parametrize("interval", [0, -1])

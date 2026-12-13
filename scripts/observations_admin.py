@@ -25,6 +25,7 @@ from lib.hub_cli import (
     format_hub_http_error,
     load_project_env,
     print_help_without_arguments,
+    require_installation_role,
     validate_hub_connection,
 )
 
@@ -106,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     if print_help_without_arguments(parser):
         return 0
     args = parser.parse_args(argv)
+    require_installation_role(parser, "local", feature="Observation administration")
     base_url, token = validate_hub_connection(args, parser)
     try:
         if args.command == "observations" and args.action == "clear":

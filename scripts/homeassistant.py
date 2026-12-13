@@ -454,6 +454,14 @@ def build_parser() -> argparse.ArgumentParser:
             "microphone stimulus tests."
         )
     )
+    parser.add_argument(
+        "--target",
+        help=(
+            "Installation whose environment supplies Home Assistant settings. "
+            "Required for Hub-backed commands when more than one installation "
+            "is enabled. Scenario list and validate do not load an installation."
+        ),
+    )
     top = parser.add_subparsers(dest="command", required=True)
 
     ping = top.add_parser(
@@ -627,17 +635,25 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> int:
-    try:
-        load_project_env()
-    except ValueError as exc:
-        print(f"configuration failed: {exc}", file=sys.stderr)
-        return 1
+def _needs_installation(args: argparse.Namespace) -> bool:
+    return not (
+        args.command == "audio"
+        and args.audio_command == "scenario"
+        and args.scenario_command in {"list", "validate"}
+    )
 
+
+def main() -> int:
     parser = build_parser()
     if print_help_without_arguments(parser):
         return 0
     args = parser.parse_args()
+    if _needs_installation(args):
+        try:
+            load_project_env()
+        except ValueError as exc:
+            print(f"configuration failed: {exc}", file=sys.stderr)
+            return 1
     token = None
     try:
         # Best-effort token for redaction when config loaded inside command.
