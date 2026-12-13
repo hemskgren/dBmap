@@ -125,37 +125,37 @@ test_member_cannot_change_local_hub_records if {
 	not authz.allow with input as {
 		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
 		"action": "hubs.update",
-		"resource": {"type": "local_hub", "id": "se-sth-01"},
+		"resource": {"type": "local_hub", "id": "hub-a"},
 		"context": {},
 	}
 	not authz.allow with input as {
 		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
 		"action": "hubs.delete",
-		"resource": {"type": "local_hub", "id": "se-sth-01"},
+		"resource": {"type": "local_hub", "id": "hub-a"},
 		"context": {},
 	}
 	not authz.allow with input as {
 		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
 		"action": "hubs.route.refresh",
-		"resource": {"type": "local_hub", "id": "se-sth-01"},
+		"resource": {"type": "local_hub", "id": "hub-a"},
 		"context": {},
 	}
 	authz.allow with input as {
 		"subject": {"id": "admin-1", "role": "admin", "authenticated": true, "groups": [], "editable_groups": []},
 		"action": "hubs.route.refresh",
-		"resource": {"type": "local_hub", "id": "se-sth-01"},
+		"resource": {"type": "local_hub", "id": "hub-a"},
 		"context": {},
 	}
 	authz.allow with input as {
 		"subject": {"id": "admin-1", "role": "admin", "authenticated": true, "groups": [], "editable_groups": []},
 		"action": "hubs.update",
-		"resource": {"type": "local_hub", "id": "se-sth-01"},
+		"resource": {"type": "local_hub", "id": "hub-a"},
 		"context": {},
 	}
 	authz.allow with input as {
 		"subject": {"id": "admin-1", "role": "admin", "authenticated": true, "groups": [], "editable_groups": []},
 		"action": "hubs.delete",
-		"resource": {"type": "local_hub", "id": "se-sth-01"},
+		"resource": {"type": "local_hub", "id": "hub-a"},
 		"context": {},
 	}
 }

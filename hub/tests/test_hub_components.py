@@ -1,71 +1,23 @@
 from pathlib import Path
 
-from app.config import settings
+import pytest
+from app.config import Settings, settings
+from pydantic import ValidationError
 
 settings.database_url = "sqlite:///" + str(Path("/tmp/dbmap-bootstrap-test.db"))
 settings.admin_token = "test-admin"
 settings.viewer_token = "test-viewer"
 settings.mqtt_enabled = False
 
-from app import edge_status
 from app.main import create_app
 from fastapi.testclient import TestClient
 
-
-def test_probe_reads_the_health_body_before_closing() -> None:
-    response = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nok\n"
-    chunks = [response[:16], response[16:]]
-
-    def read(size: int) -> bytes:
-        if not chunks:
-            return b""
-        block = chunks.pop(0)
-        return block[:size]
-
-    assert edge_status.read_http_response(read) == response
-    assert chunks == []
+HUB_APP = Path(__file__).resolve().parents[1] / "app"
+APPLICATION_COMPONENTS = {"hub-api", "database", "opa", "mosquitto"}
+INFRASTRUCTURE_COMPONENTS = {"nginx", "web", "firmware-builder"}
 
 
-def test_nginx_detail_uses_the_public_base_path(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "public_base_path", "/dbmap")
-    monkeypatch.setattr(settings, "nginx_probe_port", 8443)
-    monkeypatch.setattr(settings, "nginx_probe_name", "hub.local")
-    monkeypatch.setattr(edge_status, "https_status", lambda *args: 200)
-
-    detail = edge_status.detail("nginx")
-
-    assert detail is not None
-    assert detail["status"] == "online"
-    assert detail["check"] == "GET /dbmap/health as hub.local"
-
-
-def test_firmware_builder_status_uses_its_health_endpoint(monkeypatch) -> None:
-    calls = []
-
-    def fake_status(host: str, port: int, path: str, server_hostname: str) -> int:
-        calls.append((host, port, path, server_hostname))
-        return 200
-
-    monkeypatch.setattr(settings, "firmware_probe_host", "firmware-builder")
-    monkeypatch.setattr(settings, "firmware_probe_port", 8443)
-    monkeypatch.setattr(edge_status, "https_status", fake_status)
-    assert edge_status.statuses()["firmware-builder"] == "online"
-    assert ("firmware-builder", 8443, "/health", "firmware-builder") in calls
-
-    monkeypatch.setattr(edge_status, "https_status", lambda *args: None)
-    assert edge_status.statuses()["firmware-builder"] == "unavailable"
-
-
-def test_hub_status_lists_web_nginx_and_firmware_builder(monkeypatch) -> None:
-    monkeypatch.setattr(
-        edge_status,
-        "statuses",
-        lambda: {
-            "nginx": "online",
-            "web": "offline",
-            "firmware-builder": "unavailable",
-        },
-    )
+def test_hub_status_lists_application_components_only() -> None:
     client = TestClient(create_app())
     response = client.get(
         "/api/v1/hub/status",
@@ -73,17 +25,67 @@ def test_hub_status_lists_web_nginx_and_firmware_builder(monkeypatch) -> None:
     )
 
     assert response.status_code == 200, response.text
-    components = {item["name"]: item for item in response.json()["components"]}
-    assert components["Nginx"] == {
-        "id": "nginx",
-        "name": "Nginx",
-        "status": "online",
-    }
-    assert components["Web"]["status"] == "offline"
-    assert components["Firmware builder"]["status"] == "unavailable"
-    assert components["Hub API"]["id"] == "hub-api"
-    assert components["Policy engine"]["id"] == "opa"
-    assert components["MQTT broker"]["id"] == "mosquitto"
+    components = response.json()["components"]
+    assert {item["id"] for item in components} == APPLICATION_COMPONENTS
+    assert INFRASTRUCTURE_COMPONENTS.isdisjoint(item["id"] for item in components)
+
+
+def test_hub_does_not_expose_infrastructure_component_details() -> None:
+    client = TestClient(create_app())
+    for component in sorted(INFRASTRUCTURE_COMPONENTS):
+        response = client.get(
+            f"/api/v1/hub/components/{component}/details",
+            headers={"Authorization": f"Bearer {settings.admin_token}"},
+        )
+        assert response.status_code == 404, component
+
+    database = client.get(
+        "/api/v1/hub/components/database/details",
+        headers={"Authorization": f"Bearer {settings.admin_token}"},
+    )
+    assert database.status_code == 200
+    assert database.json()["status"] == "online"
+    assert database.json()["engine"] == "sqlite"
+
+
+def test_hub_source_does_not_own_infrastructure_probes() -> None:
+    forbidden = (
+        "edge_status",
+        "nginx_probe",
+        "web_probe",
+        "firmware_probe",
+        "firmware-builder",
+    )
+    for path in HUB_APP.glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for term in forbidden:
+            assert term not in text, f"{path.name} contains {term}"
+
+
+def test_public_api_names_match_without_rewriting_the_url(monkeypatch) -> None:
+    monkeypatch.delenv("DBMAP_PUBLIC_API_URL", raising=False)
+    monkeypatch.delenv("DBMAP_PUBLIC_API_HOST", raising=False)
+    accepted = Settings(
+        public_api_host="hub.my-public-name.com.",
+        public_api_url="https://HUB.MY-PUBLIC-NAME.COM:8443/dbmap",
+    )
+    assert accepted.public_api_url == "https://HUB.MY-PUBLIC-NAME.COM:8443/dbmap"
+    assert accepted.public_api_host == "hub.my-public-name.com"
+    with pytest.raises(ValidationError):
+        Settings(
+            public_api_host="other.example",
+            public_api_url="https://hub.my-public-name.com:8443",
+        )
+    with pytest.raises(ValidationError):
+        Settings(public_api_url="https://hub-b.local:8444")
+    with pytest.raises(ValidationError):
+        Settings(public_api_host="Hub.Local.")
+    with pytest.raises(ValidationError):
+        Settings(public_mqtt_host="hub.local")
+    lan_only = Settings(public_mqtt_host="", public_api_url="", public_api_host="")
+    assert lan_only.public_mqtt_host == ""
+    assert lan_only.https_port == 8443
+    assert lan_only.public_mqtt_port == 8883
 
 
 def test_hub_status_leaves_observation_counts_to_observations() -> None:
@@ -96,34 +98,6 @@ def test_hub_status_leaves_observation_counts_to_observations() -> None:
     assert summary["observation_count"] is None
     assert summary["latest_observation_at"] is None
     assert "observation_limit" not in summary
-
-
-def test_hub_component_details_remain_available_to_operations(monkeypatch) -> None:
-    monkeypatch.setattr(
-        edge_status,
-        "detail",
-        lambda component: (
-            {"service": "Nginx", "status": "online"}
-            if component == "nginx"
-            else None
-        ),
-    )
-    client = TestClient(create_app())
-
-    nginx = client.get(
-        "/api/v1/hub/components/nginx/details",
-        headers={"Authorization": f"Bearer {settings.admin_token}"},
-    )
-    database = client.get(
-        "/api/v1/hub/components/database/details",
-        headers={"Authorization": f"Bearer {settings.admin_token}"},
-    )
-
-    assert nginx.status_code == 200
-    assert nginx.json() == {"service": "Nginx", "status": "online"}
-    assert database.status_code == 200
-    assert database.json()["status"] == "online"
-    assert database.json()["engine"] == "sqlite"
 
 
 def test_hub_mqtt_connection_failures_endpoint_is_retired() -> None:

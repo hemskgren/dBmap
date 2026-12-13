@@ -26,6 +26,11 @@ shared/nginx/logs/*
 !shared/nginx/logs/.gitkeep
 shared/mosquitto/logs/*
 !shared/mosquitto/logs/.gitkeep
+deployments/*/activation-backup-*/
+deployments/regional/sp-security.json
+deployments/*/shared/nginx/logs/*
+deployments/*/shared/mosquitto/logs/*
+# Generic simulator profiles stay tracked. Provisioned credentials and runtime files do not.
 shared/simulator/*
 !shared/simulator/.gitkeep
 !shared/simulator/ear-profiles/

@@ -165,9 +165,10 @@ def test_devices_dry_run_selects_only_opted_in_nodes(monkeypatch, capsys, tmp_pa
     fixture_ca = tmp_path / "regional-ca.crt"
     fixture_ca.touch()
     monkeypatch.setattr(sys, "argv", [
-        "hub_regional_sync.py", "devices", "--dry-run", "--regional-ca", str(fixture_ca),
+        "hub_regional_sync.py", "devices", "--target", "local-01", "--dry-run",
+        "--regional-ca", str(fixture_ca),
     ])
-    monkeypatch.setattr(sync, "validate_hub_connection", lambda *args: ("https://local.example", "local"))
+    monkeypatch.setattr(sync, "validate_hub_connection", lambda *args, **_kwargs: ("https://local.example", "local"))
     queried = []
 
     def local_get(base, ca, token, path):

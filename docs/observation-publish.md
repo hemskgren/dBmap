@@ -101,9 +101,10 @@ The scripted Helicopter East-West commands, including the UTC window that matche
 ## Targets
 
 The default source is Local and uses the normal Hub configuration. Pass
-`--target regional` before the command to select the configured Regional
-source. Set `REGIONAL_HUB_URL`, `REGIONAL_ACCESS_TOKEN` (a user session bearer
-token), and `DBMAP_REGIONAL_CA_FILE` or pass `--regional-ca`.
+`--target regional` before the command to select the Regional installation.
+The address and `DBMAP_ADMIN_TOKEN` or `DBMAP_VIEWER_TOKEN` come from that
+installation file. `--regional-url` overrides the address. `--regional-ca`
+overrides the CA.
 
 `publish map` and `publish events` both accept `--publish-target local` or
 `--publish-target regional`. When it is omitted, the destination is the
@@ -117,7 +118,7 @@ analysis source.
   --publish-target regional --dataset live-site-a
 ```
 
-The source connection fetches Observations, devices, and `GET /api/v1/hub/status`. The destination connection receives the Map Object replacement or the Events reads and writes. Each connection uses HTTPS. Local uses `DBMAP_ADMIN_TOKEN` and the Hub CA (`--ca`, default `shared/trust/ca.crt`). Regional uses `REGIONAL_ACCESS_TOKEN` and the Regional CA (`--regional-ca`). The two tokens are not interchangeable.
+The source connection fetches Observations, devices, and `GET /api/v1/hub/status`. The destination connection receives the Map Object replacement or the Events reads and writes. Each connection uses HTTPS and the installation CA (`--ca`, default `shared/trust/ca.crt`). Analysis uses `DBMAP_VIEWER_TOKEN`. Publication uses `DBMAP_ADMIN_TOKEN`. Both names are read from the selected installation file. `--regional-url` overrides only the Regional address.
 
 `provenance.source_hub_id` on each published Event is the source installation id from that status response. Matching considers only stored Events with that same source installation, so one Local installation cannot update another's Event when a device id, Observation id, or analysis reference coincides. The Event UUID is created by the destination and is kept across membership growth and promotion. `device_id` remains the source installation's existing device id.
 

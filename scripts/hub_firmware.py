@@ -336,7 +336,8 @@ def main() -> int:
             return 1
         print(f"Created metadata sidecar: {metadata_path}")
         return 0
-    base_url, admin_token = validate_hub_connection(args, parser)
+    privilege = "read" if args.command == "list" else "admin"
+    base_url, admin_token = validate_hub_connection(args, parser, privilege=privilege)
     if args.command == "list":
         try:
             entries = list_firmware(args.ca, admin_token, base_url)

@@ -14,7 +14,8 @@ def test_observations_row_is_hidden_until_the_probe_is_present() -> None:
     assert '<th scope="row">API</th>' not in PAGE
     assert 'id="operations-installation-identity"' in PAGE
     assert "status.hub && status.hub.hub_id" in PAGE
-    assert "se-sth-01" not in PAGE
+    assert "se-sth" not in PAGE
+    assert '"hub-a"' not in PAGE
     assert PAGE.index("operations-observations-monitoring") < PAGE.index(
         "operations-public-monitoring"
     )

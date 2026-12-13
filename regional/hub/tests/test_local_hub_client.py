@@ -98,8 +98,8 @@ def test_external_device_route_rejects_missing_or_invalid_values(route, code):
 
 
 def test_missing_external_device_route_does_not_reuse_the_integration_url(monkeypatch):
-    monkeypatch.setenv("SE_STH_01_API_URL", "https://192.0.2.10:8443")
-    monkeypatch.setenv("SE_STH_01_API_TOKEN", "secret-for-se-sth-01")
+    monkeypatch.setenv("HUB_A_API_URL", "https://192.0.2.10:8443")
+    monkeypatch.setenv("HUB_A_API_TOKEN", "secret-for-hub-a")
     monkeypatch.setattr(local_hub_client.ssl, "create_default_context", lambda **kwargs: object())
     monkeypatch.setattr(local_hub_client, "HTTPSHandler", lambda *, context: context)
 
@@ -107,23 +107,31 @@ def test_missing_external_device_route_does_not_reuse_the_integration_url(monkey
         def open(self, request, *, timeout):
             assert request.full_url == "https://192.0.2.10:8443/api/v1/regional/integration"
             return io.BytesIO(json.dumps({
-                "hub_id": "se-sth-01",
+                "hub_id": "hub-a",
                 "principal": "regional-service",
             }).encode())
 
     monkeypatch.setattr(local_hub_client, "build_opener", lambda *args: Opener())
     with pytest.raises(local_hub_client.LocalHubConnectionError) as caught:
-        local_hub_client.LocalHubClient("se-sth-01").external_device_route()
+        local_hub_client.LocalHubClient("hub-a").external_device_route()
     assert caught.value.code == "not_configured"
     assert "192.0.2.10" not in str(caught.value)
 
 
-def test_external_device_route_accepts_a_local_suffix_that_is_not_hub_local():
-    route = local_hub_client.validate_external_device_route({
-        "https_url": "https://se-sth-02.local:8444",
-        "mqtt_host": "se-sth-02.local",
-        "mqtt_port": 8884,
-        "mqtt_use_tls": True,
-    })
-    assert route["mqtt_host"] == "se-sth-02.local"
-    assert route["mqtt_port"] == 8884
+def test_external_device_route_rejects_the_local_namespace():
+    with pytest.raises(local_hub_client.LocalHubConnectionError) as caught:
+        local_hub_client.validate_external_device_route({
+            "https_url": "https://hub-b.local:8444",
+            "mqtt_host": "hub.my-public-name.com",
+            "mqtt_port": 8884,
+            "mqtt_use_tls": True,
+        })
+    assert caught.value.code == "invalid_https"
+    with pytest.raises(local_hub_client.LocalHubConnectionError) as caught:
+        local_hub_client.validate_external_device_route({
+            "https_url": "https://hub.my-public-name.com.:8444",
+            "mqtt_host": "Hub2.Local.",
+            "mqtt_port": 8884,
+            "mqtt_use_tls": True,
+        })
+    assert caught.value.code == "lan_host"

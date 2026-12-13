@@ -224,7 +224,9 @@ Example service details result:
 
 `GET /api/v1/operations/services/{service}/details` provides direct service
 reachability and diagnostic data. Hub-owned diagnostic details are included
-with an explicit `hub` source. Runtime details are returned only for
+for the Hub API, database, MQTT, and policy engine, with an explicit `hub`
+source. Gateway and Web details come from Operations probes and do not call
+Hub. Runtime details are returned only for
 allowlisted services: `operations`, `hub-api`, `nginx`, `web`, `mqtt`, and
 `opa`, plus `observations` when that probe is enabled. Hub database diagnostics
 appear within the Hub API details; Observations database diagnostics appear

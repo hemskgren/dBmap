@@ -22,6 +22,7 @@ import urllib.request
 import uuid
 from datetime import UTC, datetime
 from itertools import combinations
+from pathlib import Path
 from typing import Any
 
 from hub_event_track import (
@@ -799,10 +800,9 @@ def build_parser() -> argparse.ArgumentParser:
         )
     )
     add_hub_connection_arguments(parser)
-    parser.add_argument("--target", choices=("local", "regional"), default="local")
     parser.add_argument("--regional-url", default=os.environ.get("REGIONAL_HUB_URL"))
     parser.add_argument(
-        "--regional-ca", default=os.environ.get("DBMAP_REGIONAL_CA_FILE", "regional/shared/trust/ca.crt"),
+        "--regional-ca", default=os.environ.get("DBMAP_REGIONAL_CA_FILE", "deployments/regional/shared/trust/ca.crt"),
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -826,8 +826,8 @@ def build_parser() -> argparse.ArgumentParser:
         "map", help="Replace the analysis layer within the selected map dataset",
     )
     publish_parser.add_argument(
-        "--publish-target", choices=("local", "regional"),
-        help="Destination Hub (defaults to the analysis source selected by --target)",
+        "--publish-target",
+        help="Destination installation (defaults to the analysis source selected by --target)",
     )
     add_shared_analysis_arguments(publish_parser)
     publish_parser.add_argument(
@@ -850,8 +850,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Publish open candidates and promoted Events through the Events API",
     )
     events_parser.add_argument(
-        "--publish-target", choices=("local", "regional"),
-        help="Destination Hub (defaults to the analysis source selected by --target)",
+        "--publish-target",
+        help="Destination installation (defaults to the analysis source selected by --target)",
     )
     add_shared_analysis_arguments(events_parser)
     events_parser.add_argument(
@@ -898,21 +898,82 @@ def _validate_shared_args(
                 parser.error(str(exc))
 
 
-def connection_for_target(
-    args: argparse.Namespace, parser: argparse.ArgumentParser, target: str,
-) -> tuple[str, str, str]:
-    if target == "local":
-        base_url, token = validate_hub_connection(args, parser)
-        return base_url, args.ca, token
+def _selected_installation(target: str | None):
+    from lib.hub_cli import active_installation
+    from lib.installation import InstallationError, resolve_installation
 
-    url = urllib.parse.urlsplit(args.regional_url or "")
-    if (url.scheme != "https" or not url.hostname or url.username or url.password
-            or url.query or url.fragment):
-        parser.error("--regional-url must be an HTTPS base URL without credentials, query, or fragment")
-    token = os.environ.get("REGIONAL_ACCESS_TOKEN", "").strip()
-    if not token:
-        parser.error("set REGIONAL_ACCESS_TOKEN to a Regional user access token")
-    return args.regional_url.rstrip("/"), args.regional_ca, token
+    if target is None:
+        selected = active_installation()
+        if selected is not None:
+            return selected
+    root = Path(__file__).resolve().parents[1]
+    try:
+        return resolve_installation(root, explicit=target, interactive=False)
+    except InstallationError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _connection_from_local_file(
+    installation, parser: argparse.ArgumentParser, *, privilege: str = "admin"
+) -> tuple[str, str, str]:
+    from lib.installation import parse_env_file
+
+    try:
+        values = parse_env_file(installation.env_file)
+    except OSError as exc:
+        parser.error(f"could not read {installation.env_file}: {exc}")
+    host = values.get("DBMAP_LAN_IP", "").strip()
+    if not host:
+        parser.error(
+            f"Hub address not configured in {installation.env_file}; set DBMAP_LAN_IP"
+        )
+    port = values.get("DBMAP_HTTPS_PORT", "8443").strip() or "8443"
+    base_path = values.get("DBMAP_PUBLIC_BASE_PATH", "").strip().rstrip("/")
+    if base_path and (
+        not base_path.startswith("/")
+        or "//" in base_path
+        or any(part in {".", ".."} for part in base_path.split("/"))
+    ):
+        parser.error("DBMAP_PUBLIC_BASE_PATH must be empty or a normalized absolute path")
+    credential = "DBMAP_VIEWER_TOKEN" if privilege == "read" else "DBMAP_ADMIN_TOKEN"
+    token = values.get(credential, "")
+    if len(token) < 32:
+        parser.error(f"{credential} must be configured in {installation.env_file}")
+    ca_file = values.get("DBMAP_CA_FILE", "shared/trust/ca.crt")
+    if not Path(ca_file).is_file():
+        parser.error(f"CA file does not exist: {ca_file}")
+    return f"https://{host}:{port}{base_path}", ca_file, token
+
+
+def connection_for_target(
+    args: argparse.Namespace, parser: argparse.ArgumentParser, target: str | None,
+) -> tuple[str, str, str]:
+    try:
+        selected = _selected_installation(target)
+    except ValueError as exc:
+        parser.error(str(exc))
+    source = None
+    source_name = getattr(args, "target", None)
+    if selected.role == "local" and source_name:
+        try:
+            source = _selected_installation(source_name)
+        except ValueError as exc:
+            parser.error(str(exc))
+    privilege = "read" if getattr(args, "command", None) == "analyze" else "admin"
+    if selected.role == "local" and (source is None or source.name == selected.name):
+        base_url, token = validate_hub_connection(args, parser, privilege=privilege)
+        return base_url, args.ca, token
+    if selected.role == "local":
+        return _connection_from_local_file(selected, parser, privilege=privilege)
+
+    base_url, _ca_file, token = _connection_from_local_file(selected, parser, privilege=privilege)
+    if args.regional_url:
+        url = urllib.parse.urlsplit(args.regional_url)
+        if (url.scheme != "https" or not url.hostname or url.username or url.password
+                or url.query or url.fragment):
+            parser.error("--regional-url must be an HTTPS base URL without credentials, query, or fragment")
+        base_url = args.regional_url.rstrip("/")
+    return base_url, args.regional_ca, token
 
 
 def main(argv: list[str] | None = None) -> int:

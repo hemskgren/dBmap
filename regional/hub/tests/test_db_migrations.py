@@ -150,9 +150,9 @@ def test_local_hub_mqtt_hostname_and_port_are_split_without_touching_devices(tmp
             "INSERT INTO local_hubs "
             "(hub_id, name, https_url, mqtt_host, mqtt_port, mqtt_use_tls, api_token_hash, "
             "status, enrolled_at, last_sync_at) VALUES "
-            "('se-sth-01', 'Stockholm', 'https://dbmap.ddns.net:8443', 'dbmap.ddns.net:8883', 8883, 1, "
+            "('hub-a', 'Site A', 'https://hub.my-public-name.com:8443', 'hub.my-public-name.com:8883', 8883, 1, "
             "'unused', 'active', '2026-01-01', '2026-02-01'), "
-            "('typed-port', 'Typed', 'https://dbmap.ddns.net:8444', 'dbmap.ddns.net:8884', 8883, 1, "
+            "('typed-port', 'Typed', 'https://hub.my-public-name.com:8444', 'hub.my-public-name.com:8884', 8883, 1, "
             "'unused', 'active', '2026-01-01', NULL), "
             "('explicit', 'Explicit', 'https://other.example:8445', 'other.example:8884', 8885, 1, "
             "'unused', 'active', '2026-01-01', '2026-03-01')"
@@ -161,7 +161,7 @@ def test_local_hub_mqtt_hostname_and_port_are_split_without_touching_devices(tmp
             "INSERT INTO devices (device_id, hub_id, node_type, registration_state, "
             "regional_labels_json, source_revision, local_status, health, availability, "
             "lifecycle_state, provisioning_state, created_at, updated_at) VALUES "
-            "('kept-device', 'se-sth-01', 'ear', 'registered', '[]', 0, "
+            "('kept-device', 'hub-a', 'ear', 'registered', '[]', 0, "
             "'unknown', 'unknown', 'unobserved', 'active', 'pending', "
             "'2026-01-01', '2026-01-01')"
         )
@@ -176,10 +176,10 @@ def test_local_hub_mqtt_hostname_and_port_are_split_without_touching_devices(tmp
             )
         }
         device = connection.exec_driver_sql(
-            "SELECT device_id FROM devices WHERE hub_id = 'se-sth-01'"
+            "SELECT device_id FROM devices WHERE hub_id = 'hub-a'"
         ).scalar_one()
-    assert rows["se-sth-01"] == ("dbmap.ddns.net", 8883, "2026-02-01", None)
-    assert rows["typed-port"] == ("dbmap.ddns.net", 8884, None, None)
+    assert rows["hub-a"] == ("hub.my-public-name.com", 8883, "2026-02-01", None)
+    assert rows["typed-port"] == ("hub.my-public-name.com", 8884, None, None)
     assert rows["explicit"] == ("other.example:8884", 8885, "2026-03-01", None)
     assert device == "kept-device"
 
@@ -205,7 +205,7 @@ def test_manual_local_hub_routes_migrate_as_unverified_and_nullable(tmp_path, mo
             "INSERT INTO local_hubs "
             "(hub_id, name, https_url, mqtt_host, mqtt_port, mqtt_use_tls, api_token_hash, "
             "status, enrolled_at, last_sync_at) VALUES "
-            "('manual', 'Manual Hub', 'https://dbmap.ddns.net:8443', 'dbmap.ddns.net:8883', 8883, 1, "
+            "('manual', 'Manual Hub', 'https://hub.my-public-name.com:8443', 'hub.my-public-name.com:8883', 8883, 1, "
             "'credential', 'active', '2026-01-01', '2026-04-01')"
         )
         connection.exec_driver_sql(
@@ -241,7 +241,7 @@ def test_manual_local_hub_routes_migrate_as_unverified_and_nullable(tmp_path, mo
             "FROM local_hubs WHERE hub_id = 'empty'"
         ).one()
     assert tuple(row) == (
-        "https://dbmap.ddns.net:8443", "dbmap.ddns.net", 8883, 1, "2026-04-01",
+        "https://hub.my-public-name.com:8443", "hub.my-public-name.com", 8883, 1, "2026-04-01",
         None, None, None, "credential",
     )
     assert device == "kept-device"

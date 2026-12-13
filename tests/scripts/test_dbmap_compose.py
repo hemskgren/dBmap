@@ -120,9 +120,13 @@ def container(identifier, project, config_file, service="hub", hub_variable=None
     }
 
 
-def layout(tmp_path: Path, *, regional_project="dbmap-regional", local_project="dbmap-local-01", local_hub="se-sth-01", regional_hub="regional", local_profiles="operations,firmware-build", extra_targets=None, local_port="8443"):
+def layout(tmp_path: Path, *, regional_project="dbmap-regional", local_project="dbmap-local-01", local_hub="hub-a", regional_hub="regional", local_profiles="operations,firmware-build", extra_targets=None, local_port="8443"):
     root = tmp_path / "dBmap"
-    (root / "deploy").mkdir(parents=True, exist_ok=True)
+    (root / "deploy" / "regional").mkdir(parents=True, exist_ok=True)
+    template = Path(__file__).parents[2] / "deploy" / "regional" / "sp-security.json"
+    (root / "deploy" / "regional" / "sp-security.json").write_text(
+        template.read_text(encoding="utf-8"), encoding="utf-8"
+    )
     (root / "regional").mkdir(exist_ok=True)
     (root / "compose.yaml").write_text("name: test\nservices: {}\n", encoding="utf-8")
     (root / "regional" / "compose.yaml").write_text("name: test\nservices: {}\n", encoding="utf-8")
@@ -141,7 +145,7 @@ def layout(tmp_path: Path, *, regional_project="dbmap-regional", local_project="
             f"COMPOSE_PROJECT_NAME={regional_project}",
             f"REGIONAL_HUB_ID={regional_hub}",
             "REGIONAL_BOOTSTRAP_ADMIN_PASSWORD=regional-secret-token",
-            "REGIONAL_HTTPS_PORT=8444",
+            "DBMAP_HTTPS_PORT=8444",
         ]) + "\n",
         encoding="utf-8",
     )
@@ -195,6 +199,7 @@ def run_compose(root: Path, args: list[str], fixture: dict, cwd: Path | None = N
         text=True,
         capture_output=True,
         check=False,
+        stdin=subprocess.DEVNULL,
     )
     entries = []
     if log.exists():
@@ -229,7 +234,7 @@ def test_regional_deployment_is_independent_of_directory_and_inherited_environme
         "COMPOSE_PROFILES": "operations,firmware-build",
         "COMPOSE_FILE": str(root / "compose.yaml"),
         "COMPOSE_ENV_FILES": str(root / ".env"),
-        "DBMAP_HUB_ID": "se-sth-01",
+        "DBMAP_HUB_ID": "hub-a",
         "DBMAP_ADMIN_TOKEN": "inherited-secret-token",
         "REGIONAL_BOOTSTRAP_ADMIN_PASSWORD": "inherited-regional-secret",
     }
@@ -267,7 +272,7 @@ def test_local_targets_keep_their_own_project_profiles_and_ports(tmp_path):
     root = layout(tmp_path)
     local_env = root / ".env.local-02"
     local_env.write_text(
-        "COMPOSE_PROJECT_NAME=dbmap-local-02\nDBMAP_HUB_ID=se-sth-02\nCOMPOSE_PROFILES=firmware-build\nDBMAP_ADMIN_TOKEN=second-secret\n",
+        "COMPOSE_PROJECT_NAME=dbmap-local-02\nDBMAP_HUB_ID=hub-b\nCOMPOSE_PROFILES=firmware-build\nDBMAP_ADMIN_TOKEN=second-secret\n",
         encoding="utf-8",
     )
     (root / "compose.local-02.yaml").write_text("name: test\nservices: {}\n", encoding="utf-8")
@@ -282,7 +287,7 @@ def test_local_targets_keep_their_own_project_profiles_and_ports(tmp_path):
     root = layout(tmp_path, extra_targets=extra)
     local_env = root / ".env.local-02"
     local_env.write_text(
-        "COMPOSE_PROJECT_NAME=dbmap-local-02\nDBMAP_HUB_ID=se-sth-02\nCOMPOSE_PROFILES=firmware-build\nDBMAP_ADMIN_TOKEN=second-secret\n",
+        "COMPOSE_PROJECT_NAME=dbmap-local-02\nDBMAP_HUB_ID=hub-b\nCOMPOSE_PROFILES=firmware-build\nDBMAP_ADMIN_TOKEN=second-secret\n",
         encoding="utf-8",
     )
     (root / "compose.local-02.yaml").write_text("name: test\nservices: {}\n", encoding="utf-8")
@@ -302,9 +307,9 @@ def test_local_targets_keep_their_own_project_profiles_and_ports(tmp_path):
     assert first.returncode == 0, first.stderr
     assert second.returncode == 0, second.stderr
     assert "Project:      dbmap-local-01" in first.stdout
-    assert "Hub ID:       se-sth-01" in first.stdout
+    assert "Hub ID:       hub-a" in first.stdout
     assert "Project:      dbmap-local-02" in second.stdout
-    assert "Hub ID:       se-sth-02" in second.stdout
+    assert "Hub ID:       hub-b" in second.stdout
     assert first_log[0]["profiles"] == "operations,firmware-build"
     assert second_log[0]["profiles"] == "firmware-build"
     assert all(entry["has_admin_token"] is False for entry in [*first_log, *second_log])
@@ -329,13 +334,12 @@ def test_existing_local_project_rejects_regional_request(tmp_path):
     local_file = str(root / "compose.yaml")
     fixture = {
         "containers": [
-            container("local", "dbmap-local-01", local_file, hub_variable="DBMAP_HUB_ID", hub_id="se-sth-01")
+            container("local", "dbmap-local-01", local_file, hub_variable="DBMAP_HUB_ID", hub_id="hub-a")
         ]
     }
     completed, entries = run_compose(root, ["regional", "up", "-d", "--build", "hub", "web"], fixture)
     assert completed.returncode == 1
-    assert "different Compose file" in completed.stderr
-    assert "No containers, images, networks or volumes were modified." in completed.stderr
+    assert "COMPOSE_PROJECT_NAME dbmap-local-01 is used by local-01 and regional." in completed.stderr
     assert mutating(entries) == []
 
 
@@ -356,7 +360,7 @@ def test_existing_regional_project_rejects_local_request(tmp_path):
     }
     completed, entries = run_compose(root, ["local-01", "up", "-d", "hub"], fixture)
     assert completed.returncode == 1
-    assert "different Compose file" in completed.stderr
+    assert "COMPOSE_PROJECT_NAME dbmap-regional is used by local-01 and regional." in completed.stderr
     assert mutating(entries) == []
 
 
@@ -382,7 +386,7 @@ def test_conflicting_hub_id_volume_ownership_and_unlabeled_adoption(tmp_path):
         ["local-01", "up", "-d", "hub"],
         {
             "containers": [
-                container("local", "dbmap-local-01", local_file, hub_variable="DBMAP_HUB_ID", hub_id="se-sth-01")
+                container("local", "dbmap-local-01", local_file, hub_variable="DBMAP_HUB_ID", hub_id="hub-a")
             ],
             "volumes": [
                 {
@@ -414,7 +418,7 @@ def test_conflicting_hub_id_volume_ownership_and_unlabeled_adoption(tmp_path):
                     "dbmap-local-01",
                     local_file,
                     hub_variable="DBMAP_HUB_ID",
-                    hub_id="se-sth-01",
+                    hub_id="hub-a",
                     ports=[("127.0.0.1", "8443")],
                 )
             ],
@@ -523,11 +527,12 @@ def test_failed_preflight_and_dry_run_do_not_change_docker_resources(tmp_path):
     root = layout(tmp_path, regional_project="dbmap-local-01")
     fixture = {
         "containers": [
-            container("local", "dbmap-local-01", str(root / "compose.yaml"), hub_variable="DBMAP_HUB_ID", hub_id="se-sth-01")
+            container("local", "dbmap-local-01", str(root / "compose.yaml"), hub_variable="DBMAP_HUB_ID", hub_id="hub-a")
         ]
     }
     failed, failed_log = run_compose(root, ["regional", "up", "-d", "--build", "hub", "web"], fixture)
-    dry, dry_log = run_compose(root, ["local-01", "--dry-run", "up", "-d", "hub"], {"config": config_for("dbmap-local-01", [])})
+    clean = layout(tmp_path / "clean")
+    dry, dry_log = run_compose(clean, ["local-01", "--dry-run", "up", "-d", "hub"], {"config": config_for("dbmap-local-01", [])})
     assert failed.returncode == 1
     assert mutating(failed_log) == []
     assert dry.returncode == 0, dry.stderr
@@ -570,3 +575,116 @@ def test_up_rejects_network_replacement_and_dependency_recreation(tmp_path):
     assert dependency.returncode == 1
     assert "dbmap-local-01-mosquitto-1" in dependency.stderr
     assert mutating(dependency_log) == []
+
+
+def _check_fixture(project):
+    return {
+        "config": config_for(project, []),
+        "containers": [],
+        "volumes": [],
+        "networks": [],
+    }
+
+
+def test_one_enabled_installation_selects_local_01(tmp_path):
+    root = layout(tmp_path)
+    completed, _entries = run_compose(root, ["check"], _check_fixture("dbmap-local-01"))
+    assert completed.returncode == 0, completed.stderr
+    assert "Target:       local-01" in completed.stdout
+    assert "Project:      dbmap-local-01" in completed.stdout
+    assert "Compose file: " + str(root / "compose.yaml") in completed.stdout
+
+
+def test_local_alias_and_explicit_disabled_target_keep_project_identity(tmp_path):
+    root = layout(tmp_path, extra_targets={
+        "local-02": {
+            "role": "local",
+            "env_file": ".env.local-02",
+            "compose_file": "compose.yaml",
+            "hub_id_variable": "DBMAP_HUB_ID",
+        }
+    })
+    (root / ".env.local-02").write_text(
+        "COMPOSE_PROJECT_NAME=dbmap-local-02\nDBMAP_HUB_ID=hub-b\n",
+        encoding="utf-8",
+    )
+    aliased, _entries = run_compose(root, ["local", "check"], _check_fixture("dbmap-local-01"))
+    assert aliased.returncode == 0, aliased.stderr
+    assert "Project:      dbmap-local-01" in aliased.stdout
+    disabled, _entries = run_compose(root, ["local-02", "check"], _check_fixture("dbmap-local-02"))
+    assert disabled.returncode == 0, disabled.stderr
+    assert "Target:       local-02" in disabled.stdout
+    assert "Project:      dbmap-local-02" in disabled.stdout
+    (root / ".env").write_text(
+        (root / ".env").read_text(encoding="utf-8") + "LOCAL_02_ENABLED=true\n",
+        encoding="utf-8",
+    )
+    ambiguous, _entries = run_compose(root, ["local", "check"], _check_fixture("dbmap-local-01"))
+    assert ambiguous.returncode == 1
+    assert "only enabled Local" in ambiguous.stderr
+
+
+def test_multiple_enabled_installations_do_not_guess_a_compose_target(tmp_path):
+    root = layout(tmp_path)
+    (root / ".env").write_text(
+        (root / ".env").read_text(encoding="utf-8") + "REGIONAL_ENABLED=true\n",
+        encoding="utf-8",
+    )
+    missing, _entries = run_compose(root, ["check"], _check_fixture("dbmap-local-01"))
+    assert missing.returncode == 1
+    assert "Pass an explicit target" in missing.stderr
+    explicit, _entries = run_compose(root, ["regional", "check"], _check_fixture("dbmap-regional"))
+    assert explicit.returncode == 0, explicit.stderr
+    assert "Project:      dbmap-regional" in explicit.stdout
+
+
+def test_regional_check_creates_a_missing_security_file_and_stops_before_docker_when_invalid(tmp_path):
+    root = layout(tmp_path)
+    created, entries = run_compose(root, ["regional", "check"], _check_fixture("dbmap-regional"))
+    assert created.returncode == 0, created.stderr
+    destination = root / "deployments" / "regional" / "sp-security.json"
+    assert destination.is_file()
+    assert "Created deployments/regional/sp-security.json" in created.stdout
+    assert entries
+    again, _entries = run_compose(root, ["regional", "check"], _check_fixture("dbmap-regional"))
+    assert again.returncode == 0, again.stderr
+    assert "matches the generated configuration" in again.stdout
+    (root / ".env").write_text("COMPOSE_PROJECT_NAME=dbmap-local-01\n", encoding="utf-8")
+    rejected, rejected_log = run_compose(root, ["regional", "check"], _check_fixture("dbmap-regional"))
+    assert rejected.returncode == 1
+    assert "DBMAP_HUB_ID" in rejected.stderr
+    assert rejected_log == []
+
+
+def test_current_catalog_preserves_local_and_regional_identity() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads((root / "deploy" / "compose-targets.json").read_text(encoding="utf-8"))
+    assert catalog["local-01"] == {
+        "role": "local",
+        "env_file": "deployments/local-01/.env",
+        "compose_file": "compose.yaml",
+        "hub_id_variable": "DBMAP_HUB_ID",
+    }
+    assert catalog["regional"]["env_file"] == "deployments/regional/.env"
+    assert catalog["regional"]["compose_file"] == "regional/compose.yaml"
+    assert catalog["local-02"]["compose_file"] == "compose.yaml"
+    assert catalog["local-02"]["env_file"] == "deployments/local-02/.env"
+    local_compose = (root / "compose.yaml").read_text(encoding="utf-8")
+    assert "image: ${DBMAP_DEPLOYMENT_PROJECT}-web:local" in local_compose
+    assert "./${DBMAP_INSTALL_DIR:-.}/shared/hub/certs" in local_compose
+    assert "${DBMAP_DEPLOYMENT_PROJECT}-mosquitto:local" in local_compose
+    for name in (
+        "mosquitto-data:",
+        "mqtt-telemetry:",
+        "bootstrap-data:",
+        "operations-data:",
+        "firmware-catalog:",
+        "firmware-artifacts:",
+        "observations-data:",
+        "opa-private:",
+        "firmware-private:",
+    ):
+        assert name in local_compose
+    regional_compose = (root / "regional" / "compose.yaml").read_text(encoding="utf-8")
+    assert "regional-data:" in regional_compose
+    assert "regional-firmware:" in regional_compose

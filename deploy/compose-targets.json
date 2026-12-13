@@ -1,13 +1,19 @@
 {
   "local-01": {
     "role": "local",
-    "env_file": ".env",
+    "env_file": "deployments/local-01/.env",
+    "compose_file": "compose.yaml",
+    "hub_id_variable": "DBMAP_HUB_ID"
+  },
+  "local-02": {
+    "role": "local",
+    "env_file": "deployments/local-02/.env",
     "compose_file": "compose.yaml",
     "hub_id_variable": "DBMAP_HUB_ID"
   },
   "regional": {
     "role": "regional",
-    "env_file": "regional/.env",
+    "env_file": "deployments/regional/.env",
     "compose_file": "regional/compose.yaml",
     "hub_id_variable": "REGIONAL_HUB_ID"
   }

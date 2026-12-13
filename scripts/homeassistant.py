@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -29,7 +31,35 @@ from lib.homeassistant_client import (
     validate_entity_id,
     validate_playable_url,
 )
-from lib.hub_cli import load_project_env, print_help_without_arguments
+from lib.hub_cli import print_help_without_arguments
+
+
+def load_root_tool_env(project_root: Path | None = None) -> None:
+    """Load shared tool settings from the repository-root ``.env``.
+
+    Home Assistant does not select an installation. Hub credentials stay in
+    the installation environment file.
+    """
+    env_file = (project_root or Path(__file__).resolve().parents[1]) / ".env"
+    try:
+        lines = env_file.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise OSError(f"could not read project environment file {env_file}: {exc}") from exc
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("export "):
+            stripped = stripped[len("export ") :].strip()
+        key, separator, value = stripped.partition("=")
+        if not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        os.environ.setdefault(key, value)
 
 
 def add_ha_url_argument(parser: argparse.ArgumentParser) -> None:
@@ -629,11 +659,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     try:
-        load_project_env()
-    except ValueError as exc:
+        load_root_tool_env()
+    except OSError as exc:
         print(f"configuration failed: {exc}", file=sys.stderr)
         return 1
-
     parser = build_parser()
     if print_help_without_arguments(parser):
         return 0

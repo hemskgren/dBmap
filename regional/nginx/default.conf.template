@@ -1,12 +1,12 @@
 server {
     listen 80;
-    server_name ${REGIONAL_HOSTNAME};
-    return 308 https://$host:${REGIONAL_HTTPS_PORT}$request_uri;
+    server_name ${DBMAP_INSTALLATION_HOSTNAME};
+    return 308 https://$host:${DBMAP_HTTPS_PORT}$request_uri;
 }
 
 server {
     listen 443 ssl;
-    server_name ${REGIONAL_HOSTNAME};
+    server_name ${DBMAP_INSTALLATION_HOSTNAME};
     server_tokens off;
 
     ssl_protocols TLSv1.2 TLSv1.3;
@@ -25,6 +25,9 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Strict-Transport-Security "max-age=31536000" always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    # Host-mounted for fail2ban (combined format: client IP + status).
+    access_log /var/log/nginx/dbmap/access.log combined;
 
     location ^~ /api/v1/observations/ { return 404; }
     location ^~ /api/v1/candidates/ { return 404; }

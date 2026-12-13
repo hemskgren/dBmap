@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import ssl
 import subprocess
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -304,9 +305,41 @@ print(json.dumps(out))
     return json.loads(_run_python_in_hub(code))
 
 
+def _compose_command(*arguments: str) -> list[str]:
+    """Compose command for the selected installation, not the inherited project."""
+    from lib.installation import (
+        explicit_cli_target,
+        parse_env_file,
+        resolve_installation,
+    )
+
+    selected = resolve_installation(
+        REPO_ROOT,
+        explicit=explicit_cli_target(sys.argv[1:]),
+        interactive=False,
+    )
+    project = ""
+    if selected.env_file.is_file():
+        project = parse_env_file(selected.env_file).get("COMPOSE_PROJECT_NAME", "").strip()
+    command = [
+        "docker",
+        "compose",
+        "--project-directory",
+        str(selected.compose_file.parent),
+        "--env-file",
+        str(selected.env_file),
+        "--file",
+        str(selected.compose_file),
+    ]
+    if project:
+        command[2:2] = ["--project-name", project]
+    command.extend(arguments)
+    return command
+
+
 def _compose_ps_hub() -> bool:
     result = subprocess.run(
-        ["docker", "compose", "ps", "-q", "hub"],
+        _compose_command("ps", "-q", "hub"),
         cwd=REPO_ROOT,
         check=False,
         text=True,
@@ -317,20 +350,9 @@ def _compose_ps_hub() -> bool:
 
 def _run_python_in_hub(code: str) -> str:
     if _compose_ps_hub():
-        command = [
-            "docker",
-            "compose",
-            "exec",
-            "-T",
-            "hub",
-            "python",
-            "-c",
-            code,
-        ]
+        command = _compose_command("exec", "-T", "hub", "python", "-c", code)
     else:
-        command = [
-            "docker",
-            "compose",
+        command = _compose_command(
             "run",
             "--rm",
             "--no-deps",
@@ -339,7 +361,7 @@ def _run_python_in_hub(code: str) -> str:
             "hub",
             "-c",
             code,
-        ]
+        )
     result = subprocess.run(
         command,
         cwd=REPO_ROOT,

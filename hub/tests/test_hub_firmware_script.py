@@ -119,7 +119,23 @@ def test_hub_host_defaults_to_environment(monkeypatch):
 def test_project_env_defaults_are_loaded_without_overriding_environment(
     tmp_path, monkeypatch
 ):
-    env_file = tmp_path / ".env"
+    catalog = tmp_path / "deploy"
+    catalog.mkdir()
+    (catalog / "compose-targets.json").write_text(
+        json.dumps(
+            {
+                "local-01": {
+                    "role": "local",
+                    "env_file": "deployments/local-01/.env",
+                    "compose_file": "compose.yaml",
+                    "hub_id_variable": "DBMAP_HUB_ID",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    env_file = tmp_path / "deployments" / "local-01" / ".env"
+    env_file.parent.mkdir(parents=True)
     env_file.write_text(
         "DBMAP_LAN_IP=192.0.2.10\n"
         "DBMAP_ADMIN_TOKEN='private-token'\n"
@@ -129,6 +145,7 @@ def test_project_env_defaults_are_loaded_without_overriding_environment(
     monkeypatch.delenv("DBMAP_LAN_IP", raising=False)
     monkeypatch.delenv("DBMAP_ADMIN_TOKEN", raising=False)
     monkeypatch.setenv("DBMAP_HTTPS_PORT", "10443")
+    monkeypatch.setattr(sys, "argv", ["hub_firmware.py", "list"])
 
     hub_firmware.load_project_env(tmp_path)
     args = hub_firmware.build_parser().parse_args(["list"])

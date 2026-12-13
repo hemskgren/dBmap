@@ -7,6 +7,8 @@ An empty or invalid public configuration is not replaced with the LAN route.
 import re
 from urllib.parse import urlsplit
 
+from app.public_endpoint import in_local_namespace
+
 _HOSTNAME = re.compile(
     r"^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)"
     r"(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*$"
@@ -16,7 +18,7 @@ _IPV4 = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
 
 def resolve_external_device_route(settings) -> dict | None:
     """Return the public device route, or None when it is not configured or invalid."""
-    url = (getattr(settings, "public_hub_url", "") or "").strip().rstrip("/")
+    url = (getattr(settings, "public_api_url", "") or "").strip().rstrip("/")
     if not url or not _valid_https(url):
         return None
     host = (getattr(settings, "public_mqtt_host", "") or "").strip().rstrip(".")
@@ -38,11 +40,11 @@ def _valid_https(url: str) -> bool:
         parsed = urlsplit(url)
     except ValueError:
         return False
-    hostname = (parsed.hostname or "").rstrip(".").lower()
+    hostname = (parsed.hostname or "").strip()
     return (
         parsed.scheme == "https"
         and bool(hostname)
-        and hostname != "hub.local"
+        and not in_local_namespace(hostname)
         and not parsed.username
         and not parsed.password
         and not parsed.query
@@ -51,7 +53,7 @@ def _valid_https(url: str) -> bool:
 
 
 def _valid_mqtt_host(host: str) -> bool:
-    if not host or host.lower() == "hub.local":
+    if not host or in_local_namespace(host):
         return False
     if any(token in host for token in ("://", "/", ":", "@", " ", "\\")):
         return False

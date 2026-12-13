@@ -1425,20 +1425,20 @@ def test_local_hubs_keep_distinct_public_routes_and_external_provisioning(client
     admin, _ = _login(client, "test-admin", "secure-test-admin-password")
     member, user = _login(client, "member-one", "secure-test-member-one-password")
     specs = {
-        "se-sth-01": {
-            "name": "Stockholm 01",
-            "https_url": "https://dbmap.ddns.net:8443",
-            "mqtt_host": "dbmap.ddns.net",
+        "hub-a": {
+            "name": "Site A",
+            "https_url": "https://hub.my-public-name.com:8443",
+            "mqtt_host": "hub.my-public-name.com",
             "mqtt_port": 8883,
         },
-        "se-sth-02": {
-            "name": "Stockholm 02",
-            "https_url": "https://dbmap.ddns.net:8444",
-            "mqtt_host": "dbmap.ddns.net",
+        "hub-b": {
+            "name": "Site B",
+            "https_url": "https://hub.my-public-name.com:8444",
+            "mqtt_host": "hub.my-public-name.com",
             "mqtt_port": 8884,
         },
-        "se-gbg-01": {
-            "name": "Gothenburg",
+        "hub-c": {
+            "name": "Site C",
             "https_url": "https://gbg.example.test:8443",
             "mqtt_host": "gbg.example.test",
             "mqtt_port": 8885,
@@ -1458,39 +1458,39 @@ def test_local_hubs_keep_distinct_public_routes_and_external_provisioning(client
         assert created.json()["mqtt_profile"] == "external"
 
     duplicated = client.post("/api/v1/local-hubs", headers=_auth(admin), json={
-        "hub_id": "se-sth-01", "name": "Again",
-        "https_url": "https://dbmap.ddns.net:8443", "mqtt_host": "dbmap.ddns.net", "mqtt_port": 8883,
+        "hub_id": "hub-a", "name": "Again",
+        "https_url": "https://hub.my-public-name.com:8443", "mqtt_host": "hub.my-public-name.com", "mqtt_port": 8883,
     })
     assert duplicated.status_code == 422
-    assert client.put("/api/v1/local-hubs/se-sth-01", headers=_auth(member), json={
-        "name": "Stockholm 01",
+    assert client.put("/api/v1/local-hubs/hub-a", headers=_auth(member), json={
+        "name": "Site A",
     }).status_code == 403
     assert client.post(
-        "/api/v1/local-hubs/se-sth-01/device-route/refresh", headers=_auth(member),
+        "/api/v1/local-hubs/hub-a/device-route/refresh", headers=_auth(member),
     ).status_code == 403
-    assert client.delete("/api/v1/local-hubs/se-sth-01", headers=_auth(member)).status_code == 403
+    assert client.delete("/api/v1/local-hubs/hub-a", headers=_auth(member)).status_code == 403
 
     synced = client.post(
-        "/api/v1/local-hubs/se-sth-01/sync", headers=_auth(credentials["se-sth-01"]),
+        "/api/v1/local-hubs/hub-a/sync", headers=_auth(credentials["hub-a"]),
         json={"batch_id": str(uuid4())},
     )
     assert synced.status_code == 200, synced.text
     before = next(hub for hub in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
-                  if hub["hub_id"] == "se-sth-01")
-    edited = client.put("/api/v1/local-hubs/se-sth-02", headers=_auth(admin), json={
-        "name": "Stockholm 02 edited",
+                  if hub["hub_id"] == "hub-a")
+    edited = client.put("/api/v1/local-hubs/hub-b", headers=_auth(admin), json={
+        "name": "Site B edited",
     })
     assert edited.status_code == 200, edited.text
-    assert edited.json()["name"] == "Stockholm 02 edited"
-    assert edited.json()["hub_id"] == "se-sth-02"
+    assert edited.json()["name"] == "Site B edited"
+    assert edited.json()["hub_id"] == "hub-b"
     assert edited.json()["route_state"] == "not_configured"
-    specs["se-sth-02"]["name"] = "Stockholm 02 edited"
+    specs["hub-b"]["name"] = "Site B edited"
     listed = {hub["hub_id"]: hub for hub in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()}
-    assert listed["se-sth-01"]["last_sync_at"] == before["last_sync_at"]
-    assert listed["se-sth-01"]["https_url"] is None
-    assert listed["se-sth-02"]["name"] == "Stockholm 02 edited"
-    assert client.put("/api/v1/local-hubs/se-sth-02", headers=_auth(admin), json={
-        "name": "Stockholm 02 edited", "mqtt_host": "sth-02.example.net", "mqtt_port": 8886,
+    assert listed["hub-a"]["last_sync_at"] == before["last_sync_at"]
+    assert listed["hub-a"]["https_url"] is None
+    assert listed["hub-b"]["name"] == "Site B edited"
+    assert client.put("/api/v1/local-hubs/hub-b", headers=_auth(admin), json={
+        "name": "Site B edited", "mqtt_host": "sth-02.example.net", "mqtt_port": 8886,
     }).status_code == 422
 
     class Local:
@@ -1536,7 +1536,7 @@ def test_local_hubs_keep_distinct_public_routes_and_external_provisioning(client
             **extra,
         })
 
-    chips = {"se-sth-01": "001122aabb01", "se-sth-02": "001122aabb02", "se-gbg-01": "001122aabb03"}
+    chips = {"hub-a": "001122aabb01", "hub-b": "001122aabb02", "hub-c": "001122aabb03"}
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = dict(zip(chips, pool.map(lambda item: register(*item), chips.items()), strict=True))
     routes = {}
@@ -1557,26 +1557,26 @@ def test_local_hubs_keep_distinct_public_routes_and_external_provisioning(client
         assert cached["https_url"] == spec["https_url"]
         assert cached["mqtt_endpoint"] == f"{spec['mqtt_host']}:{spec['mqtt_port']}"
         assert cached["name"] == spec["name"]
-    assert listed["se-sth-01"]["last_sync_at"] == next(
+    assert listed["hub-a"]["last_sync_at"] == next(
         hub["last_sync_at"] for hub in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
-        if hub["hub_id"] == "se-sth-01"
+        if hub["hub_id"] == "hub-a"
     )
-    assert routes["se-sth-01"] != routes["se-sth-02"]
-    assert routes["se-sth-01"]["mqtt_host"] != routes["se-gbg-01"]["mqtt_host"]
+    assert routes["hub-a"] != routes["hub-b"]
+    assert routes["hub-a"]["mqtt_host"] != routes["hub-c"]["mqtt_host"]
     assert all(route["mqtt_profile"] == "external" and "hub.local" not in route["mqtt_host"] for route in routes.values())
 
     unknown_chip = "001122aabb04"
-    lookup = f"/api/v1/local-hubs/se-sth-02/usb-identity/{unknown_chip}"
+    lookup = f"/api/v1/local-hubs/hub-b/usb-identity/{unknown_chip}"
     reported = {"reported_node_id": "EAR-OLD", "reported_hub_id": "not-registered"}
     assert client.get(lookup, headers=_auth(member), params=reported).json() == {
         "mode": "unknown", "reported_hub_id": "not-registered",
     }
-    refused = register("se-sth-02", unknown_chip, **reported)
+    refused = register("hub-b", unknown_chip, **reported)
     assert refused.status_code == 409 and "not registered here" in refused.json()["detail"]
     assert client.get("/api/v1/devices/", headers=_auth(admin)).json()["pagination"]["total_count"] == 3
-    accepted = register("se-sth-02", unknown_chip, confirm_unknown_hub=True, **reported)
+    accepted = register("hub-b", unknown_chip, confirm_unknown_hub=True, **reported)
     assert accepted.status_code == 201, accepted.text
-    assert accepted.json()["provisioning"] == routes["se-sth-02"]
+    assert accepted.json()["provisioning"] == routes["hub-b"]
 
     for hub_id in specs:
         blocked = client.delete(f"/api/v1/local-hubs/{hub_id}", headers=_auth(admin))
@@ -1605,8 +1605,8 @@ def test_route_refresh_keeps_the_last_verified_cache_until_the_next_success(clie
     hub, credential = _create_hub(client, admin)
     hub_id = hub["hub_id"]
     good = {
-        "https_url": "https://dbmap.ddns.net:8443",
-        "mqtt_host": "dbmap.ddns.net",
+        "https_url": "https://hub.my-public-name.com:8443",
+        "mqtt_host": "hub.my-public-name.com",
         "mqtt_port": 8883,
         "mqtt_use_tls": True,
     }
@@ -1682,10 +1682,10 @@ def test_route_refresh_keeps_the_last_verified_cache_until_the_next_success(clie
                      if item["hub_id"] == hub_id)
     assert last_sync
 
-    state["route"] = {"https_url": "https://dbmap.ddns.net:8443", "mqtt_host": "hub.local", "mqtt_port": 8883, "mqtt_use_tls": True}
+    state["route"] = {"https_url": "https://hub.my-public-name.com:8443", "mqtt_host": "hub.local", "mqtt_port": 8883, "mqtt_use_tls": True}
     failed = client.post(f"/api/v1/local-hubs/{hub_id}/device-route/refresh", headers=_auth(admin))
     assert failed.status_code == 422, failed.text
-    assert "hub.local" in failed.json()["detail"]
+    assert ".local" in failed.json()["detail"]
     stale = next(item for item in client.get("/api/v1/local-hubs", headers=_auth(admin)).json()
                  if item["hub_id"] == hub_id)
     assert stale["route_state"] == "stale"
@@ -1703,8 +1703,8 @@ def test_route_refresh_keeps_the_last_verified_cache_until_the_next_success(clie
 
     state["mutations"].clear()
     state["route"] = {
-        "https_url": "http://dbmap.ddns.net:8443",
-        "mqtt_host": "dbmap.ddns.net:8883",
+        "https_url": "http://hub.my-public-name.com:8443",
+        "mqtt_host": "hub.my-public-name.com:8883",
         "mqtt_port": 0,
         "mqtt_use_tls": False,
     }
@@ -1733,7 +1733,7 @@ def test_route_refresh_keeps_the_last_verified_cache_until_the_next_success(clie
     state["mutations"].clear()
     state["node_id"] = "EAR-ROUTE-2"
     state["route"] = {
-        "https_url": "https://dbmap.ddns.net:9443",
+        "https_url": "https://hub.my-public-name.com:9443",
         "mqtt_host": "live.example",
         "mqtt_port": 8884,
         "mqtt_use_tls": True,
@@ -1744,7 +1744,7 @@ def test_route_refresh_keeps_the_last_verified_cache_until_the_next_success(clie
         "chip_variant": "ESP32-S3", "chip_family": "esp32s3", "firmware_id": "ear-fixture",
     })
     assert from_stale.status_code == 201, from_stale.text
-    assert from_stale.json()["provisioning"]["hub_url"] == "https://dbmap.ddns.net:9443"
+    assert from_stale.json()["provisioning"]["hub_url"] == "https://hub.my-public-name.com:9443"
     assert from_stale.json()["provisioning"]["mqtt_host"] == "live.example"
     assert from_stale.json()["provisioning"]["mqtt_port"] == 8884
     assert any(method == "POST" and path == "/api/v1/nodes" for method, path in state["mutations"])
@@ -1816,3 +1816,32 @@ def test_failed_live_discovery_blocks_registration_with_audience_specific_errors
         row = db.get(LocalHub, hub_id)
         assert row.https_url is None
         assert "could not be reached" in (row.route_last_error or "")
+
+
+def test_static_api_credentials_read_and_reject_administration(client):
+    from app.config import settings
+
+    settings.admin_token = "a" * 32
+    settings.viewer_token = "v" * 32
+    try:
+        viewer = {"Authorization": "Bearer " + settings.viewer_token}
+        status = client.get("/api/v1/hub/status", headers=viewer)
+        assert status.status_code == 200
+        assert status.json()["mode"] == "Regional Hub"
+        denied = client.post(
+            "/api/v1/users", headers=viewer, json={"display_name": "Should not create"}
+        )
+        assert denied.status_code == 403
+        admin = client.get(
+            "/api/v1/hub/status",
+            headers={"Authorization": "Bearer " + settings.admin_token},
+        )
+        assert admin.status_code == 200
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"username": "test-admin", "password": "secure-test-admin-password"},
+        )
+        assert login.status_code == 200
+    finally:
+        settings.admin_token = ""
+        settings.viewer_token = ""

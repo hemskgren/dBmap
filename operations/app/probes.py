@@ -131,8 +131,6 @@ def hub_api_json(
 _HUB_COMPONENTS = {
     "hub-api",
     "database",
-    "nginx",
-    "web",
     "mosquitto",
     "opa",
 }
@@ -176,12 +174,11 @@ def fetch_service_logs(service: str) -> tuple[dict | None, str | None]:
 
 def probe_nginx() -> tuple[str, str | None]:
     path = f"{settings.public_base_path.rstrip('/')}/health"
-    base = settings.nginx_probe_name
     return https_status(
         settings.nginx_probe_host,
         settings.nginx_probe_port,
         path,
-        base,
+        settings.nginx_probe_host,
     )
 
 
@@ -191,7 +188,7 @@ def probe_nginx_local() -> tuple[str, str | None]:
         settings.nginx_probe_host,
         settings.nginx_probe_port,
         path,
-        settings.nginx_probe_name,
+        settings.nginx_probe_host,
     )
     return state, reason
 
@@ -336,11 +333,11 @@ def probe_mqtt_broker() -> tuple[str, str | None]:
 
 
 def probe_public_api() -> tuple[str, str | None]:
-    if not settings.public_hub_url:
-        return "unknown", "Public Hub URL is not configured"
-    parsed = urlsplit(settings.public_hub_url)
+    if not settings.public_api_url:
+        return "unknown", "Public API URL is not configured"
+    parsed = urlsplit(settings.public_api_url)
     if parsed.scheme != "https" or not parsed.hostname:
-        return "unknown", "Invalid public Hub URL"
+        return "unknown", "Invalid public API URL"
     try:
         port = parsed.port or 443
         context = ssl.create_default_context(cafile=settings.opa_ca_file)

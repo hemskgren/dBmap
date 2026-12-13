@@ -2331,15 +2331,6 @@
             ['Statistics received', formatSeen(details.updated_at)],
           ]) addDetailField(metadata, label, value);
           panel.append(metadata);
-        } else if (component === 'nginx' || component === 'web' || component === 'firmware-builder') {
-          for (const [label, value] of [
-            ['Status', details.status], ['Listener', details.listener], ['Browser route', details.browser_route],
-            ['Profile', details.profile], ['Check', details.check], ['HTTP status', details.http_status],
-            ['Message', details.message],
-          ]) {
-            if (value !== null && value !== undefined && value !== '') addDetailField(metadata, label, value);
-          }
-          panel.append(metadata);
         } else {
           for (const [label, value] of [
             ['Status', details.status], ['Endpoint security', details.endpoint_scheme?.toUpperCase()],

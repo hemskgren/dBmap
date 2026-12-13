@@ -1,3 +1,4 @@
+import argparse
 import subprocess
 import sys
 from importlib.util import module_from_spec, spec_from_file_location
@@ -62,7 +63,7 @@ def test_hub_script_without_arguments_prints_help(script_name):
     (
         ("ear_audio_compare.py", "{list,watch}"),
         ("hub_summary.py", "{list,watch}"),
-        ("hub_event_track.py", "{list,watch,summary}"),
+        ("hub_event_track.py", "{list,brief,watch,summary}"),
     ),
 )
 def test_report_tools_show_list_and_watch_positional_commands(script_name, commands):
@@ -76,3 +77,17 @@ def test_report_tools_show_list_and_watch_positional_commands(script_name, comma
     assert result.returncode == 0
     assert "positional arguments:" in result.stdout
     assert commands in result.stdout
+
+
+def test_read_commands_use_the_viewer_token(monkeypatch, tmp_path: Path) -> None:
+    certificate = tmp_path / "ca.crt"
+    certificate.write_text("certificate", encoding="utf-8")
+    monkeypatch.setenv("DBMAP_VIEWER_TOKEN", "v" * 32)
+    monkeypatch.setenv("DBMAP_ADMIN_TOKEN", "a" * 32)
+    parser = argparse.ArgumentParser()
+    args = argparse.Namespace(hub_host="192.0.2.10", hub_port=8443, base_path="", ca=str(certificate))
+    _url, token = hub_cli.validate_hub_connection(args, parser, privilege="read")
+    assert token == "v" * 32
+    monkeypatch.delenv("DBMAP_VIEWER_TOKEN")
+    with pytest.raises(SystemExit):
+        hub_cli.validate_hub_connection(args, parser, privilege="read")

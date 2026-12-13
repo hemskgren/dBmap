@@ -19,6 +19,9 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import installation
+import regional_security
+
 IDENTITY_LABEL = "io.dbmap.deployment."
 PROJECT_LABEL = "com.docker.compose.project"
 CONFIG_LABEL = "com.docker.compose.project.config_files"
@@ -27,6 +30,29 @@ VOLUME_LABEL = "com.docker.compose.volume"
 NETWORK_LABEL = "com.docker.compose.network"
 PROJECT_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 READ_ONLY = {"ps", "logs", "images", "top", "port", "events", "version", "help"}
+COMPOSE_COMMANDS = READ_ONLY | {
+    "build",
+    "check",
+    "config",
+    "convert",
+    "cp",
+    "create",
+    "down",
+    "exec",
+    "kill",
+    "pause",
+    "pull",
+    "push",
+    "restart",
+    "rm",
+    "run",
+    "scale",
+    "start",
+    "stop",
+    "unpause",
+    "up",
+    "wait",
+}
 VALUE_FLAGS = {"--timeout", "-t", "--scale", "--wait-timeout"}
 PASSTHROUGH = (
     "PATH",
@@ -105,67 +131,55 @@ def repo_root() -> Path:
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export ") :].strip()
-        if "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
-            value = value[1:-1]
-        values[key] = value
-    return values
+    return installation.parse_env_file(path)
 
 
-def load_target(root: Path, name: str) -> Target:
-    catalog_path = root / "deploy" / "compose-targets.json"
-    if not catalog_path.is_file():
-        raise DeploymentError(f"Deployment target catalog is missing: {catalog_path}")
-    try:
-        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise DeploymentError(f"Deployment target catalog is invalid: {exc}") from exc
-    spec = catalog.get(name)
-    if not isinstance(spec, dict):
-        known = ", ".join(sorted(catalog)) or "(none)"
-        raise DeploymentError(f"Unknown deployment target '{name}'. Known targets: {known}")
-    role = spec.get("role")
-    if role not in {"local", "regional"}:
-        raise DeploymentError(f"Target '{name}' has no local or regional role.")
-    env_file = (root / str(spec.get("env_file", ""))).resolve()
-    compose_file = (root / str(spec.get("compose_file", ""))).resolve()
-    hub_variable = str(spec.get("hub_id_variable", ""))
-    if not env_file.is_file():
-        raise DeploymentError(f"Environment file is missing: {env_file}")
-    if not compose_file.is_file():
-        raise DeploymentError(f"Compose file is missing: {compose_file}")
-    if not hub_variable:
-        raise DeploymentError(f"Target '{name}' does not name a Hub ID variable.")
-    values = parse_env_file(env_file)
+def target_from_installation(selected: installation.Installation) -> Target:
+    if not selected.env_file.is_file():
+        raise DeploymentError(f"Environment file is missing: {selected.env_file}")
+    if not selected.compose_file.is_file():
+        raise DeploymentError(f"Compose file is missing: {selected.compose_file}")
+    values = parse_env_file(selected.env_file)
     project = values.get("COMPOSE_PROJECT_NAME", "").strip().lower()
-    hub_id = values.get(hub_variable, "").strip()
+    hub_id = values.get(selected.hub_id_variable, "").strip()
     if not PROJECT_NAME.fullmatch(project):
         raise DeploymentError(
-            f"COMPOSE_PROJECT_NAME in {env_file} must be an explicit project name."
+            f"COMPOSE_PROJECT_NAME in {selected.env_file} must be an explicit project name."
         )
     if not hub_id:
-        raise DeploymentError(f"{hub_variable} in {env_file} must be set.")
+        raise DeploymentError(f"{selected.hub_id_variable} in {selected.env_file} must be set.")
     return Target(
-        name=name,
-        role=role,
-        env_file=env_file,
-        compose_file=compose_file,
-        hub_id_variable=hub_variable,
+        name=selected.name,
+        role=selected.role,
+        env_file=selected.env_file,
+        compose_file=selected.compose_file,
+        hub_id_variable=selected.hub_id_variable,
         project=project,
         hub_id=hub_id,
         profiles=values.get("COMPOSE_PROFILES", "").strip(),
     )
+
+
+def load_target(root: Path, name: str) -> Target:
+    try:
+        selected = installation.resolve_installation(root, explicit=name, interactive=False)
+    except installation.InstallationError as exc:
+        raise DeploymentError(str(exc)) from exc
+    return target_from_installation(selected)
+
+
+def split_invocation(arguments: list[str]) -> tuple[str | None, list[str]]:
+    """Separate an explicit target from Compose arguments.
+
+    A catalog name, the ``local`` alias, or any other non-command token is an
+    explicit target. Compose commands and flags leave the target implicit.
+    """
+    if not arguments:
+        return None, []
+    token = arguments[0]
+    if token.startswith("-") or token in COMPOSE_COMMANDS:
+        return None, arguments
+    return token, arguments[1:]
 
 
 def application_source_revision(start: Path) -> str:
@@ -668,9 +682,10 @@ def summary(target: Target, arguments: list[str], status: str) -> str:
 
 def usage() -> str:
     return (
-        "Usage: scripts/dbmap-compose.sh <target> [--dry-run] <compose arguments>\n"
-        "       scripts/dbmap-compose.sh <target> check\n"
-        "There is no default target. Volume deletion is rejected; use "
+        "Usage: scripts/dbmap-compose.sh [target] [--dry-run] <compose arguments>\n"
+        "       scripts/dbmap-compose.sh [target] check\n"
+        "Omit the target when one installation is enabled. "
+        "Volume deletion is rejected; use "
         "scripts/maintenance/reset-deployment.sh for that maintenance workflow."
     )
 
@@ -702,8 +717,7 @@ def main(argv: list[str] | None = None) -> int:
     if not arguments or arguments[0] in {"-h", "--help"}:
         print(usage())
         return 0 if arguments and arguments[0] in {"-h", "--help"} else 2
-    target_name = arguments[0]
-    rest = arguments[1:]
+    explicit, rest = split_invocation(arguments)
     dry_run = False
     if rest and rest[0] == "--dry-run":
         dry_run = True
@@ -713,8 +727,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         reject_identity_overrides(rest)
-        target = load_target(repo_root(), target_name)
+        if explicit is None:
+            selected = installation.resolve_installation(
+                repo_root(), explicit=None, interactive=sys.stdin.isatty(),
+            )
+            target = target_from_installation(selected)
+        else:
+            target = load_target(repo_root(), explicit)
         environment = isolated_environment(target)
+        if target.role == "regional":
+            regional_security.ensure_regional_security(repo_root())
         if rest == ["check"]:
             preflight(target, environment)
             print(summary(target, ["check"], "PASSED"))
@@ -745,7 +767,7 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 lock.close()
         return execute(target, rest, environment)
-    except DeploymentError as exc:
+    except (DeploymentError, installation.InstallationError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 

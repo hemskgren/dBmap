@@ -21,8 +21,8 @@ services:
     volumes:
       - ./mqtt/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./mqtt/docker-entrypoint.sh:/docker-entrypoint.sh:ro
-      - ./shared/mosquitto/certs:/mosquitto/certs:ro
-      - ./shared/mosquitto/logs:/mosquitto/log
+      - ./${DBMAP_INSTALL_DIR:-.}/shared/mosquitto/certs:/mosquitto/certs:ro
+      - ./${DBMAP_INSTALL_DIR:-.}/shared/mosquitto/logs:/mosquitto/log
       - mosquitto-data:/mosquitto/data
       - mqtt-telemetry:/sp-mqtt-telemetry
     entrypoint: ["/bin/sh", "/docker-entrypoint.sh"]
@@ -33,7 +33,7 @@ services:
       retries: 5
 
   web:
-    image: dbmap-web:local
+    image: ${DBMAP_DEPLOYMENT_PROJECT}-web:local
     build:
       context: ./web
       additional_contexts:
@@ -48,7 +48,7 @@ services:
     expose:
       - "443"
     volumes:
-      - ./shared/web/certs:/certs:ro
+      - ./${DBMAP_INSTALL_DIR:-.}/shared/web/certs:/certs:ro
     healthcheck:
       test:
         - CMD
@@ -77,7 +77,7 @@ services:
       - "8181"
     volumes:
       - ./policy:/policies:ro
-      - ./shared/opa/certs:/certs:ro
+      - ./${DBMAP_INSTALL_DIR:-.}/shared/opa/certs:/certs:ro
     networks:
       - opa-private
     healthcheck:
@@ -109,8 +109,8 @@ services:
       DBMAP_PUBLIC_BASE_PATH: ${DBMAP_PUBLIC_BASE_PATH:-}
       NGINX_ENVSUBST_FILTER: ^DBMAP_HTTPS_PORT$|^DBMAP_PUBLIC_BASE_PATH$
     volumes:
-      - ./shared/nginx/certs:/certs:ro
-      - ./shared/nginx/logs:/var/log/nginx/dbmap
+      - ./${DBMAP_INSTALL_DIR:-.}/shared/nginx/certs:/certs:ro
+      - ./${DBMAP_INSTALL_DIR:-.}/shared/nginx/logs:/var/log/nginx/dbmap
     networks:
       - default
       - firmware-private
@@ -166,13 +166,14 @@ services:
       DBMAP_OBSERVATIONS_MQTT_PASSWORD: ${DBMAP_OBSERVATIONS_MQTT_PASSWORD:-}
       DBMAP_MQTT_ADMIN_USERNAME: admin
       DBMAP_MQTT_ADMIN_PASSWORD: ${DBMAP_DYNSEC_ADMIN_PASSWORD:?Set DBMAP_DYNSEC_ADMIN_PASSWORD in .env}
-      DBMAP_PUBLIC_MQTT_HOST: ${DBMAP_PUBLIC_MQTT_HOST:-${DBMAP_ADVERTISED_MQTT_HOST:-hub.local}}
-      DBMAP_PUBLIC_MQTT_PORT: ${DBMAP_PUBLIC_MQTT_PORT:-${DBMAP_ADVERTISED_MQTT_PORT:-8883}}
+      DBMAP_PUBLIC_MQTT_HOST: ${DBMAP_PUBLIC_MQTT_HOST:-}
+      DBMAP_PUBLIC_MQTT_PORT: ${DBMAP_PUBLIC_MQTT_PORT:-8883}
       DBMAP_PUBLIC_MQTT_USE_TLS: "true"
-      DBMAP_LOCAL_MQTT_HOST: ${DBMAP_LOCAL_MQTT_HOST:-hub.local}
+      DBMAP_LOCAL_MQTT_HOST: ${DBMAP_LOCAL_MQTT_HOST:?Set DBMAP_LOCAL_MQTT_HOST in .env}
       DBMAP_LOCAL_MQTT_PORT: ${DBMAP_LOCAL_MQTT_PORT:-8883}
-      DBMAP_PUBLIC_HUB_URL: ${DBMAP_PUBLIC_HUB_URL:-}
-      DBMAP_HUB_ID: ${DBMAP_HUB_ID:-${DBMAP_SITE_ID:-local-01}}
+      DBMAP_PUBLIC_API_HOST: ${DBMAP_PUBLIC_API_HOST:-}
+      DBMAP_PUBLIC_API_URL: ${DBMAP_PUBLIC_API_URL:-}
+      DBMAP_HUB_ID: ${DBMAP_HUB_ID:?Set DBMAP_HUB_ID in .env}
       DBMAP_REGIONAL_HUB_ID: ${DBMAP_REGIONAL_HUB_ID:-}
       DBMAP_REGIONAL_TOKEN: ${DBMAP_REGIONAL_TOKEN:-}
       DBMAP_REGIONAL_HUB_URL: ${REGIONAL_HUB_URL:-}
@@ -182,7 +183,7 @@ services:
       DBMAP_DEVICE_MONITOR_GAP_THRESHOLD_S: ${DBMAP_DEVICE_MONITOR_GAP_THRESHOLD_S:-120}
       DBMAP_FIRMWARE_CATALOG_DIR: /firmware-catalog
       DBMAP_PUBLIC_BASE_PATH: ${DBMAP_PUBLIC_BASE_PATH:-}
-      DBMAP_NGINX_PROBE_PORT: ${DBMAP_HTTPS_PORT:-8443}
+      DBMAP_HTTPS_PORT: ${DBMAP_HTTPS_PORT:-8443}
       SP_SECURITY_CONFIG: /sp-security.json
       SP_SECURITY_SERVICE_ID: hub
       SP_SECURITY_DOMAIN: ${SP_SECURITY_DOMAIN:?Set SP_SECURITY_DOMAIN in .env}
@@ -193,7 +194,7 @@ services:
       - firmware-catalog:/firmware-catalog
       - mqtt-telemetry:/sp-mqtt-telemetry
       - ./deploy/local/sp-security.json:/sp-security.json:ro
-      - ./shared/hub/certs:/certs:ro
+      - ./${DBMAP_INSTALL_DIR:-.}/shared/hub/certs:/certs:ro
     networks:
       - default
       - opa-private
@@ -230,16 +231,17 @@ services:
       DBMAP_VIEWER_TOKEN: ${DBMAP_VIEWER_TOKEN:?Set DBMAP_VIEWER_TOKEN in .env}
       DBMAP_OPA_DECISION_URL: ${DBMAP_OPA_DECISION_URL:-https://opa:8181/v1/data/dbmap/authz/allow}
       DBMAP_OPA_CA_FILE: /certs/ca.crt
-      DBMAP_HUB_ID: ${DBMAP_HUB_ID:-${DBMAP_SITE_ID:-local-01}}
+      DBMAP_HUB_ID: ${DBMAP_HUB_ID:?Set DBMAP_HUB_ID in .env}
       DBMAP_DATABASE_URL: sqlite:////data/operations.db
       DBMAP_DOCKER_SOCKET: ${DBMAP_DOCKER_SOCKET:-/var/run/docker.sock}
       DBMAP_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-}
       DBMAP_HUB_API_HOST: hub
       DBMAP_HUB_API_PORT: "8443"
       DBMAP_PUBLIC_BASE_PATH: ${DBMAP_PUBLIC_BASE_PATH:-}
+      # Gateway listens on DBMAP_HTTPS_PORT inside the Compose network. Probe that
+      # listener as the service name nginx; do not use a public or mDNS name.
       DBMAP_NGINX_PROBE_HOST: nginx
       DBMAP_NGINX_PROBE_PORT: ${DBMAP_HTTPS_PORT:-8443}
-      DBMAP_NGINX_PROBE_NAME: hub.local
       DBMAP_WEB_PROBE_HOST: web
       DBMAP_WEB_PROBE_PORT: "443"
       DBMAP_OBSERVATIONS_PROBE_ENABLED: ${DBMAP_OBSERVATIONS_PROBE_ENABLED:-true}
@@ -253,9 +255,9 @@ services:
       DBMAP_MQTT_CA_FILE: /certs/ca.crt
       DBMAP_MQTT_USERNAME: hub-bootstrap
       DBMAP_MQTT_PASSWORD: ${DBMAP_MQTT_HUB_PASSWORD:?Set DBMAP_MQTT_HUB_PASSWORD in .env}
-      DBMAP_PUBLIC_HUB_URL: ${DBMAP_PUBLIC_HUB_URL:-}
-      DBMAP_PUBLIC_MQTT_HOST: ${DBMAP_PUBLIC_MQTT_HOST:-${DBMAP_ADVERTISED_MQTT_HOST:-hub.local}}
-      DBMAP_PUBLIC_MQTT_PORT: ${DBMAP_PUBLIC_MQTT_PORT:-${DBMAP_ADVERTISED_MQTT_PORT:-8883}}
+      DBMAP_PUBLIC_API_URL: ${DBMAP_PUBLIC_API_URL:-}
+      DBMAP_PUBLIC_MQTT_HOST: ${DBMAP_PUBLIC_MQTT_HOST:-}
+      DBMAP_PUBLIC_MQTT_PORT: ${DBMAP_PUBLIC_MQTT_PORT:-8883}
       DBMAP_PUBLIC_MQTT_USE_TLS: "true"
       DBMAP_CORE_MONITOR_ENABLED: ${DBMAP_CORE_MONITOR_ENABLED:-true}
       DBMAP_CORE_MONITOR_INTERVAL_S: ${DBMAP_CORE_MONITOR_INTERVAL_S:-60}
@@ -267,8 +269,8 @@ services:
       DBMAP_PROBE_TIMEOUT_S: ${DBMAP_PROBE_TIMEOUT_S:-2}
     volumes:
       - operations-data:/data
-      - ./shared/operations/certs:/certs:ro
-      - ./shared/mosquitto/logs:/mosquitto/log:ro
+      - ./${DBMAP_INSTALL_DIR:-.}/shared/operations/certs:/certs:ro
+      - ./${DBMAP_INSTALL_DIR:-.}/shared/mosquitto/logs:/mosquitto/log:ro
       - ${DBMAP_DOCKER_SOCKET:-/var/run/docker.sock}:${DBMAP_DOCKER_SOCKET:-/var/run/docker.sock}
     networks:
       - default
@@ -299,7 +301,7 @@ services:
       - "8443"
     volumes:
       - ./firmware:/firmware:ro
-      - ./shared/firmware-builder/certs:/certs:ro
+      - ./${DBMAP_INSTALL_DIR:-.}/shared/firmware-builder/certs:/certs:ro
       - firmware-artifacts:/artifacts
     networks:
       - firmware-private
@@ -361,7 +363,7 @@ services:
       DBMAP_MAP_OBJECT_MAX_OBJECTS: ${DBMAP_MAP_OBJECT_MAX_OBJECTS:-1000}
     volumes:
       - observations-data:/data
-      - ./shared/observations/certs:/certs:ro
+      - ./${DBMAP_INSTALL_DIR:-.}/shared/observations/certs:/certs:ro
       - ./deploy/local/observations-security.json:/sp-security.json:ro
     networks:
       - default

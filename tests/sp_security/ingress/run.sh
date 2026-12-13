@@ -35,7 +35,7 @@ for profile in ${SP_SECURITY_TEST_PROFILES:-local regional}; do
     hub_alias=hub
     proxy_image=regional-nginx
     template="$PWD/regional/nginx/default.conf.template"
-    port_env=(-e REGIONAL_HOSTNAME=ingress -e REGIONAL_HTTPS_PORT=443)
+    port_env=(-e DBMAP_INSTALLATION_HOSTNAME=ingress -e DBMAP_HTTPS_PORT=443)
     hub_env=(-e REGIONAL_DATABASE_URL=sqlite:////fixture-data/sp-test.db -e REGIONAL_BOOTSTRAP_ADMIN_USERNAME=fixture-admin -e REGIONAL_BOOTSTRAP_ADMIN_PASSWORD=fixture-admin-password -e REGIONAL_BOOTSTRAP_MEMBER_1_USERNAME=fixture-member-one -e REGIONAL_BOOTSTRAP_MEMBER_1_PASSWORD=fixture-member-one-password -e REGIONAL_BOOTSTRAP_MEMBER_2_USERNAME=fixture-member-two -e REGIONAL_BOOTSTRAP_MEMBER_2_PASSWORD=fixture-member-two-password)
   fi
   docker run -d --name "$ingress_container" --network "$net" --network-alias ingress \

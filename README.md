@@ -52,7 +52,9 @@ simulator/             Ear and scenario tools
 scripts/               Hub/Operations and analysis CLIs (`lib/` = shared helpers)
 docs/                  How to run and how it fits together
 AGENTS.md              Canonical AI agent working instructions
-compose.yaml           Local Hub stack
+compose.yaml           Local Hub stack, shared by every Local installation
+deployments/           Per-installation environment files and runtime leaves
+deploy/                Installation catalog
 ```
 
 Device APIs are part of `hub`; Local Observation report APIs and storage are
@@ -76,7 +78,7 @@ uv run python scripts/hub_operations.py events --page-size 50
 uv run python scripts/hub_operations.py failed-connections
 ```
 
-It uses the project `.env`, Hub CA, and authenticated Operations APIs.
+It uses the selected installation environment file, the Hub CA, and authenticated Operations APIs. Name `--target` when more than one installation is enabled.
 Add `--output json` for machine-readable output. Events are paginated; the
 CLI reports when a response is only a partial history. See
 [Operations CLI documentation](docs/operations.md#operations-cli) for examples

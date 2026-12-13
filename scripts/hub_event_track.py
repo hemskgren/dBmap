@@ -45,6 +45,7 @@ from lib.hub_cli import (
     format_hub_http_error,
     load_project_env,
     print_help_without_arguments,
+    require_installation_role,
     validate_hub_connection,
 )
 from lib.localization_epoch_diagnostic import (
@@ -3548,7 +3549,8 @@ def main() -> int:
             since, until = parse_utc_time_range(args.since, args.until)
         except ValueError as exc:
             parser.error(str(exc))
-    base_url, admin_token = validate_hub_connection(args, parser)
+    require_installation_role(parser, "local", feature="Observation history")
+    base_url, admin_token = validate_hub_connection(args, parser, privilege="read")
     if args.command == "summary":
         try:
             summary_node_ids = {item for item in args.node_id if item}

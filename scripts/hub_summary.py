@@ -12,6 +12,7 @@ from collections import Counter
 from typing import Any
 
 from lib.hub_cli import (
+    active_installation,
     add_hub_connection_arguments,
     fetch_device_items,
     format_display_now,
@@ -265,6 +266,16 @@ def component_states(status: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def print_regional_status(status: dict[str, Any]) -> None:
+    summary = status.get("summary")
+    if not isinstance(summary, dict):
+        summary = {}
+    print("Hub status")
+    print(f"  Mode:       {status.get('mode') or 'Regional Hub'}")
+    print(f"  Local Hubs: {summary.get('local_hubs', 'Not reported')}")
+    print(f"  Devices:    {summary.get('devices', 'Not reported')}")
+
+
 def print_human_status(status: dict[str, Any]) -> None:
     print("Hub status")
     print(f"  Mode:   {status.get('mode') or 'Unknown'}")
@@ -343,30 +354,55 @@ def main() -> int:
     )
     if print_help_without_arguments(parser):
         return 0
+    original_error = parser.error
+
+    def error(message: str) -> None:
+        if "unrecognized arguments" in message and "--target" in message:
+            message += (
+                "\nPlace --target before the command, for example: "
+                "--target local-01 list"
+            )
+        original_error(message)
+
+    parser.error = error
     args = parser.parse_args()
-    base_url, admin_token = validate_hub_connection(args, parser)
+    base_url, token = validate_hub_connection(args, parser, privilege="read")
     watching = args.command == "watch"
     if watching:
         try:
             parse_watch_interval(args.interval_seconds)
         except ValueError as exc:
             parser.error(str(exc))
+    regional = active_installation() is not None and active_installation().role == "regional"
     try:
-        previous = fetch_status(base_url, args.ca, admin_token)
+        if regional:
+            previous = api_get(base_url, args.ca, token, "/api/v1/hub/status")
+            if not isinstance(previous, dict):
+                raise HubApiError("hub returned an invalid status response")
+        else:
+            previous = fetch_status(base_url, args.ca, token)
         if args.output == "json":
             print(
                 json.dumps(previous, indent=None if watching else 2, sort_keys=True),
                 flush=watching,
             )
         else:
-            print_human_status(previous)
+            if regional:
+                print_regional_status(previous)
+            else:
+                print_human_status(previous)
         if not watching:
             return 0
         if args.output == "text":
             print("\nWatching service status; press Ctrl+C to stop.")
         while True:
             time.sleep(args.interval_seconds)
-            current = fetch_status(base_url, args.ca, admin_token)
+            if regional:
+                current = api_get(base_url, args.ca, token, "/api/v1/hub/status")
+                if not isinstance(current, dict):
+                    raise HubApiError("hub returned an invalid status response")
+            else:
+                current = fetch_status(base_url, args.ca, token)
             if args.output == "json":
                 print(
                     json.dumps(current, separators=(",", ":"), sort_keys=True),

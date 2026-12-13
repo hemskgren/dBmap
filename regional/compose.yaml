@@ -22,7 +22,7 @@ services:
       - /certs/hub.key
       - --no-proxy-headers
     env_file:
-      - path: .env
+      - path: ../deployments/regional/.env
         required: false
     environment:
       SP_SECURITY_CAPTURE_SOCKET_PEER: "1"
@@ -49,10 +49,10 @@ services:
     volumes:
       - regional-data:/data
       - regional-firmware:/firmware
-      - ../deploy/regional/sp-security.json:/sp-security.json:ro
-      - ${REGIONAL_CA_CERT_PATH:-./shared/trust/ca.crt}:/certs/ca.crt:ro
-      - ${REGIONAL_HUB_CERT_PATH:-./shared/hub/certs/hub.crt}:/certs/hub.crt:ro
-      - ${REGIONAL_HUB_KEY_PATH:-./shared/hub/certs/hub.key}:/certs/hub.key:ro
+      - ${REGIONAL_SECURITY_CONFIG:-../deployments/regional/sp-security.json}:/sp-security.json:ro
+      - ${REGIONAL_CA_CERT_PATH:-../deployments/regional/shared/trust/ca.crt}:/certs/ca.crt:ro
+      - ${REGIONAL_HUB_CERT_PATH:-../deployments/regional/shared/hub/certs/hub.crt}:/certs/hub.crt:ro
+      - ${REGIONAL_HUB_KEY_PATH:-../deployments/regional/shared/hub/certs/hub.key}:/certs/hub.key:ro
     networks:
       - services
       - local-api-egress
@@ -77,9 +77,9 @@ services:
     expose:
       - "8181"
     volumes:
-      - ${REGIONAL_CA_CERT_PATH:-./shared/trust/ca.crt}:/certs/ca.crt:ro
-      - ${REGIONAL_OPA_CERT_PATH:-./shared/opa/certs/opa.crt}:/certs/opa.crt:ro
-      - ${REGIONAL_OPA_KEY_PATH:-./shared/opa/certs/opa.key}:/certs/opa.key:ro
+      - ${REGIONAL_CA_CERT_PATH:-../deployments/regional/shared/trust/ca.crt}:/certs/ca.crt:ro
+      - ${REGIONAL_OPA_CERT_PATH:-../deployments/regional/shared/opa/certs/opa.crt}:/certs/opa.crt:ro
+      - ${REGIONAL_OPA_KEY_PATH:-../deployments/regional/shared/opa/certs/opa.key}:/certs/opa.key:ro
     networks:
       - services
     healthcheck:
@@ -108,9 +108,9 @@ services:
     expose:
       - "8443"
     volumes:
-      - ${REGIONAL_CA_CERT_PATH:-./shared/trust/ca.crt}:/certs/ca.crt:ro
-      - ${REGIONAL_WEB_CERT_PATH:-./shared/web/certs/web.crt}:/certs/web.crt:ro
-      - ${REGIONAL_WEB_KEY_PATH:-./shared/web/certs/web.key}:/certs/web.key:ro
+      - ${REGIONAL_CA_CERT_PATH:-../deployments/regional/shared/trust/ca.crt}:/certs/ca.crt:ro
+      - ${REGIONAL_WEB_CERT_PATH:-../deployments/regional/shared/web/certs/web.crt}:/certs/web.crt:ro
+      - ${REGIONAL_WEB_KEY_PATH:-../deployments/regional/shared/web/certs/web.key}:/certs/web.key:ro
     environment:
       SP_MAP_ENABLED: ${SP_MAP_ENABLED:-false}
       DBMAP_MAP_TILE_PROVIDER: ${DBMAP_MAP_TILE_PROVIDER:-}
@@ -132,16 +132,17 @@ services:
       context: ./nginx
     restart: unless-stopped
     ports:
-      - "${REGIONAL_BIND_IP:-127.0.0.1}:${REGIONAL_HTTP_PORT:-8080}:80"
-      - "${REGIONAL_BIND_IP:-127.0.0.1}:${REGIONAL_HTTPS_PORT:-8444}:443"
+      - "${DBMAP_LAN_IP:-127.0.0.1}:${DBMAP_HTTP_PORT:-8080}:80"
+      - "${DBMAP_LAN_IP:-127.0.0.1}:${DBMAP_HTTPS_PORT:-8444}:443"
     environment:
-      REGIONAL_HOSTNAME: ${REGIONAL_HOSTNAME:-regional.local}
-      REGIONAL_HTTPS_PORT: ${REGIONAL_HTTPS_PORT:-8444}
-      NGINX_ENVSUBST_FILTER: ^REGIONAL_HOSTNAME$|^REGIONAL_HTTPS_PORT$
+      DBMAP_INSTALLATION_HOSTNAME: ${DBMAP_INSTALLATION_HOSTNAME:-regional.local}
+      DBMAP_HTTPS_PORT: ${DBMAP_HTTPS_PORT:-8444}
+      NGINX_ENVSUBST_FILTER: ^DBMAP_INSTALLATION_HOSTNAME$|^DBMAP_HTTPS_PORT$
     volumes:
-      - ${REGIONAL_CA_CERT_PATH:-./shared/trust/ca.crt}:/certs/ca.crt:ro
-      - ${REGIONAL_NGINX_CERT_PATH:-./shared/nginx/certs/nginx.crt}:/certs/nginx.crt:ro
-      - ${REGIONAL_NGINX_KEY_PATH:-./shared/nginx/certs/nginx.key}:/certs/nginx.key:ro
+      - ${REGIONAL_CA_CERT_PATH:-../deployments/regional/shared/trust/ca.crt}:/certs/ca.crt:ro
+      - ${REGIONAL_NGINX_CERT_PATH:-../deployments/regional/shared/nginx/certs/nginx.crt}:/certs/nginx.crt:ro
+      - ${REGIONAL_NGINX_KEY_PATH:-../deployments/regional/shared/nginx/certs/nginx.key}:/certs/nginx.key:ro
+      - ../deployments/regional/shared/nginx/logs:/var/log/nginx/dbmap
     networks:
       - proxy
       - services

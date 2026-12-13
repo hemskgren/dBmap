@@ -336,6 +336,33 @@ def _group_ids(db: Session, user_id: str, *, editable: bool = False) -> tuple[st
     return tuple(db.scalars(statement).all())
 
 
+def _same_secret(presented: str, configured: str) -> bool:
+    if not configured or len(presented) != len(configured):
+        return False
+    return hmac.compare_digest(presented, configured)
+
+
+def _api_credential_principal(token: str) -> Principal | None:
+    """Static API bearer tokens. They are not Regional login sessions."""
+    if _same_secret(token, settings.admin_token):
+        return Principal(
+            user_id="regional-admin",
+            username=None,
+            role="admin",
+            group_ids=(),
+            editable_group_ids=(),
+        )
+    if _same_secret(token, settings.viewer_token):
+        return Principal(
+            user_id="regional-viewer",
+            username=None,
+            role="viewer",
+            group_ids=(),
+            editable_group_ids=(),
+        )
+    return None
+
+
 def require_user(
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
@@ -344,6 +371,11 @@ def require_user(
         note_audit(operation="session.access", reason="credential_missing", mechanism="session")
         raise HTTPException(status_code=401, detail="Regional access token required")
     token = authorization[7:].strip()
+    api_principal = _api_credential_principal(token)
+    if api_principal is not None:
+        note_principal(api_principal.user_id)
+        track("api", hashlib.sha256(token.encode()).hexdigest())
+        return api_principal
     user = resolve_session(db, token)
     if user is None:
         note_audit(operation="session.access", reason="credential_unrecognized", mechanism="session")
@@ -626,7 +658,7 @@ _ROUTE_MESSAGES = {
     ),
     "invalid_https": "The Local Hub public Device HTTPS URL is missing or invalid.",
     "embedded_port": "The Local Hub MQTT hostname must not include a port.",
-    "lan_host": "The Local Hub public MQTT hostname cannot be hub.local.",
+    "lan_host": "The Local Hub public route cannot use the .local namespace.",
     "invalid_port": "The Local Hub MQTT port is missing or invalid.",
     "tls_disabled": "The Local Hub public MQTT route must use TLS.",
     "invalid": "The Local Hub returned an invalid public device route.",

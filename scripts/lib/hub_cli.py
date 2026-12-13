@@ -154,32 +154,79 @@ def print_help_without_arguments(parser: argparse.ArgumentParser) -> bool:
     return False
 
 
-def load_project_env(project_root: Path | None = None) -> None:
-    # scripts/lib/hub_cli.py → parents[2] is the project root (was parents[1] at scripts/_hub_cli.py).
-    env_file = (project_root or Path(__file__).resolve().parents[2]) / ".env"
+_ACTIVE_INSTALLATION = None
+
+
+def active_installation():
+    """Installation selected by the most recent ``load_project_env`` call."""
+    return _ACTIVE_INSTALLATION
+
+
+def _installation_module():
+    scripts = Path(__file__).resolve().parents[1]
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    from lib import installation
+
+    return installation
+
+
+def _apply_env_file(path: Path, *, required: bool) -> None:
+    installation = _installation_module()
     try:
-        lines = env_file.read_text(encoding="utf-8").splitlines()
+        values = installation.parse_env_file(path)
     except FileNotFoundError:
+        if required:
+            raise HubCliError(f"Environment file is missing: {path}")
         return
     except OSError as exc:
-        raise HubCliError(
-            f"could not read project environment file {env_file}: {exc}"
-        ) from exc
+        raise HubCliError(f"could not read project environment file {path}: {exc}") from exc
+    for key, value in values.items():
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            os.environ.setdefault(key, value)
 
-    for line in lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        key, separator, value = stripped.partition("=")
-        if not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-            value = value[1:-1]
-        os.environ.setdefault(key, value)
+
+def load_project_env(
+    project_root: Path | None = None,
+    *,
+    target: str | None = None,
+    argv: list[str] | None = None,
+) -> None:
+    """Load the selected installation environment.
+
+    ``--target`` in ``argv`` selects that installation, including a disabled
+    one. Help requests keep the historical root environment file so usage text
+    stays available. A missing selected file leaves the process environment
+    unchanged, matching the previous root ``.env`` behavior.
+    """
+    global _ACTIVE_INSTALLATION
+    root = project_root or Path(__file__).resolve().parents[2]
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    installation = _installation_module()
+    if not arguments or any(argument in {"-h", "--help"} for argument in arguments):
+        _apply_env_file(root / ".env", required=False)
+        return
+    explicit = target if target is not None else installation.explicit_cli_target(arguments)
+    try:
+        selected = installation.resolve_installation(
+            root,
+            explicit=explicit,
+            interactive=False if explicit else None,
+        )
+    except installation.InstallationError as exc:
+        raise HubCliError(str(exc)) from exc
+    _ACTIVE_INSTALLATION = selected
+    _apply_env_file(selected.env_file, required=explicit is not None)
 
 
 def add_hub_connection_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--target",
+        help=(
+            "Installation name. Omit it when one installation is enabled. "
+            "local means local-01 only while that is the only enabled Local installation."
+        ),
+    )
     parser.add_argument(
         "--hub-host",
         default=os.environ.get("DBMAP_LAN_IP"),
@@ -203,9 +250,24 @@ def add_hub_connection_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def require_installation_role(
+    parser: argparse.ArgumentParser, *roles: str, feature: str
+) -> None:
+    """Reject a command the selected installation does not provide."""
+    selected = active_installation()
+    if selected is None or selected.role in roles:
+        return
+    parser.error(f"{feature} is not available on {selected.name}.")
+
+
 def validate_hub_connection(
-    args: argparse.Namespace, parser: argparse.ArgumentParser
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    *,
+    privilege: str = "admin",
 ) -> tuple[str, str]:
+    if privilege not in {"read", "admin"}:
+        parser.error(f"unknown credential privilege {privilege}")
     if not args.hub_host:
         parser.error(
             "Hub address not configured; set DBMAP_LAN_IP in the project .env file"
@@ -218,12 +280,13 @@ def validate_hub_connection(
     ):
         parser.error("--base-path must be empty or a normalized absolute path")
 
-    admin_token = os.environ.get("DBMAP_ADMIN_TOKEN", "")
-    if len(admin_token) < 32:
-        parser.error("DBMAP_ADMIN_TOKEN must be configured in the project .env file")
+    credential = "DBMAP_VIEWER_TOKEN" if privilege == "read" else "DBMAP_ADMIN_TOKEN"
+    token = os.environ.get(credential, "")
+    if len(token) < 32:
+        parser.error(f"{credential} must be configured in the installation environment")
     if not Path(args.ca).is_file():
         parser.error(f"CA file does not exist: {args.ca}")
-    return f"https://{args.hub_host}:{args.hub_port}{base_path}", admin_token
+    return f"https://{args.hub_host}:{args.hub_port}{base_path}", token
 
 
 def fetch_device_items(get, *, node_type=None):

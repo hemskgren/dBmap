@@ -1,4 +1,4 @@
-"""Log lines shaped like the web and firmware-builder HTTP servers."""
+"""Log lines shaped like the other HTTPS application servers."""
 
 import logging
 import sys
@@ -67,7 +67,7 @@ def _restyle(logger_name: str, formatter: logging.Formatter, stream) -> None:
 
 
 def configure_logging() -> None:
-    """Stamp Hub logs with the same date and time as web and firmware-builder."""
+    """Stamp Hub logs with the shared application timestamp."""
     formatter = HubFormatter()
     root = logging.getLogger()
     root.setLevel(logging.INFO)

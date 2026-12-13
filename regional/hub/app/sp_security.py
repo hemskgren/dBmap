@@ -101,7 +101,9 @@ def credentials():
     rows = security.configured_credentials()
     if rows is not None:
         for row in rows:
-            if row.direction == "outbound":
+            if row.direction == "inbound" and row.method == "bearer":
+                yield security.configured_view(row)
+            elif row.direction == "outbound":
                 yield security.configured_view(row, connected=True)
     with SessionLocal() as db:
         for row in db.scalars(select(User).where(User.password_hash.is_not(None))):

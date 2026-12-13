@@ -15,7 +15,7 @@ def test_certificate_script_uses_regional_shared_layout(tmp_path: Path) -> None:
     shutil.copy2(REGIONAL_DIR / "gen-certs.sh", script)
     (regional_dir / ".env").write_text(
         "REGIONAL_BOOTSTRAP_ADMIN_DISPLAY_NAME=Community Admin\n"
-        "REGIONAL_HOSTNAME=regional.test  # comment\n",
+        "DBMAP_INSTALLATION_HOSTNAME=regional.test  # comment\n",
         encoding="utf-8",
     )
 
@@ -50,15 +50,15 @@ def test_certificate_script_uses_regional_shared_layout(tmp_path: Path) -> None:
 
     environment = os.environ.copy()
     for key in tuple(environment):
-        if key.startswith("REGIONAL_"):
+        if key.startswith("REGIONAL_") or key in {"DBMAP_LAN_IP", "DBMAP_INSTALLATION_HOSTNAME"}:
             del environment[key]
     environment.update(
         {
             "REGIONAL_CA_SOURCE_CERT_PATH": str(ca_cert),
             "REGIONAL_CA_SIGNING_KEY_PATH": str(ca_key),
             "REGIONAL_CA_SERIAL_PATH": str(ca_dir / "ca.srl"),
-            "REGIONAL_HOSTNAME": "regional.test",
-            "REGIONAL_BIND_IP": "127.0.0.1",
+            "DBMAP_INSTALLATION_HOSTNAME": "regional.test",
+            "DBMAP_LAN_IP": "127.0.0.1",
         }
     )
     subprocess.run(
@@ -69,10 +69,11 @@ def test_certificate_script_uses_regional_shared_layout(tmp_path: Path) -> None:
         env=environment,
     )
 
-    regional_ca = regional_dir / "shared/trust/ca.crt"
+    install_shared = tmp_path / "deployments" / "regional" / "shared"
+    regional_ca = install_shared / "trust" / "ca.crt"
     assert regional_ca.read_bytes() == ca_cert.read_bytes()
     for service in SERVICES:
-        service_dir = regional_dir / "shared" / service / "certs"
+        service_dir = install_shared / service / "certs"
         certificate = service_dir / f"{service}.crt"
         private_key = service_dir / f"{service}.key"
         assert certificate.is_file()

@@ -369,7 +369,7 @@ def service_details(service: str) -> dict:
     health_checks = {
         "hub-api": f"GET https://{settings.hub_api_host}:{settings.hub_api_port}/health",
         "nginx": (
-            f"GET https://{settings.nginx_probe_name}:{settings.nginx_probe_port}"
+            f"GET https://{settings.nginx_probe_host}:{settings.nginx_probe_port}"
             f"{base_path}/api/v1/nginx/health"
         ),
         "web": f"GET https://{settings.web_probe_host}/health",
@@ -390,8 +390,6 @@ def service_details(service: str) -> dict:
     hub_components = {
         "hub-api": "hub-api",
         "database": "database",
-        "nginx": "nginx",
-        "web": "web",
         "mqtt": "mosquitto",
         "opa": "opa",
     }
@@ -410,7 +408,7 @@ def service_details(service: str) -> dict:
             "status": end_to_end_state,
             "reason": end_to_end_reason,
             "health_check": (
-                f"GET https://{settings.nginx_probe_name}:{settings.nginx_probe_port}"
+                f"GET https://{settings.nginx_probe_host}:{settings.nginx_probe_port}"
                 f"{base_path}/health"
             ),
             "source": "Operations end-to-end probe through Nginx",

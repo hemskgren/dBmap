@@ -4,6 +4,15 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _normalize_hostname(value: str) -> str:
+    return value.strip().rstrip(".").lower()
+
+
+def _in_local_namespace(value: str) -> bool:
+    name = _normalize_hostname(value)
+    return name == "local" or name.endswith(".local")
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DBMAP_", extra="ignore")
 
@@ -14,12 +23,7 @@ class Settings(BaseSettings):
     compose_project: str = ""
     mosquitto_log_path: str = "/mosquitto/log/mosquitto.log"
 
-    hub_id: str = Field(
-        default="local-01",
-        min_length=1,
-        max_length=64,
-        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
-    )
+    hub_id: str = ""
     opa_decision_url: str = "https://opa:8181/v1/data/dbmap/authz/allow"
     opa_ca_file: str = "/certs/ca.crt"
     opa_timeout_s: float = 2.0
@@ -29,7 +33,6 @@ class Settings(BaseSettings):
     public_base_path: str = ""
     nginx_probe_host: str = "nginx"
     nginx_probe_port: int = 8443
-    nginx_probe_name: str = "hub.local"
     web_probe_host: str = "web"
     web_probe_port: int = 443
     observations_probe_enabled: bool = False
@@ -44,8 +47,8 @@ class Settings(BaseSettings):
     mqtt_username: str = "hub-bootstrap"
     mqtt_password: str = ""
 
-    public_hub_url: str = ""
-    public_mqtt_host: str = "hub.local"
+    public_api_url: str = ""
+    public_mqtt_host: str = ""
     public_mqtt_port: int = 8883
     public_mqtt_use_tls: bool = True
 
@@ -58,20 +61,30 @@ class Settings(BaseSettings):
     public_monitor_interval_s: float = Field(default=60.0, ge=5.0, le=3600.0)
     probe_timeout_s: float = Field(default=2.0, ge=0.5, le=30.0)
 
-    @field_validator("public_hub_url")
+    @field_validator("public_mqtt_host")
     @classmethod
-    def validate_public_hub_url(cls, value: str) -> str:
+    def validate_public_mqtt_host(cls, value: str) -> str:
+        value = value.strip().rstrip(".")
+        if value and _in_local_namespace(value):
+            raise ValueError("public_mqtt_host must not use the .local namespace")
+        return value
+
+    @field_validator("public_api_url")
+    @classmethod
+    def validate_public_api_url(cls, value: str) -> str:
         value = value.strip().rstrip("/")
         if not value:
             return value
         parsed = urlsplit(value)
+        hostname = parsed.hostname or ""
         if (
             parsed.scheme != "https"
-            or not parsed.hostname
+            or not hostname
             or parsed.query
             or parsed.fragment
+            or _in_local_namespace(hostname)
         ):
-            raise ValueError("public_hub_url must be an HTTPS base URL")
+            raise ValueError("public_api_url must be an HTTPS base URL")
         return value
 
 

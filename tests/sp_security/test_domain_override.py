@@ -47,16 +47,16 @@ def test_json_domain_remains_when_the_override_is_absent(tmp_path, monkeypatch):
 def test_valid_override_becomes_the_runtime_domain(tmp_path, monkeypatch):
     path = tmp_path / "security.json"
     write_config(path)
-    monkeypatch.setenv("SP_SECURITY_DOMAIN", "se-sth-01")
+    monkeypatch.setenv("SP_SECURITY_DOMAIN", "hub-a")
     monkeypatch.setenv("SP_SECURITY_CONFIG", str(path))
     monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "hub")
     monkeypatch.setenv("DBMAP_ADMIN_TOKEN", "synthetic-administrator")
     loaded = load_security_config()
-    assert loaded.config.domain == "se-sth-01"
+    assert loaded.config.domain == "hub-a"
     host = SecurityHost(create_engine(f"sqlite:///{tmp_path / 'hub.db'}"))
     with host.run():
         identity = host.public_identity()
-        assert identity["domain"] == "se-sth-01"
+        assert identity["domain"] == "hub-a"
         assert identity["configuration_status"] == "ready"
         assert identity["service_id"] == "hub"
         assert identity["participants"] == [
@@ -104,8 +104,8 @@ def test_two_installations_share_one_file_and_resolve_different_domains(tmp_path
     monkeypatch.setenv("DBMAP_ADMIN_TOKEN", "synthetic-administrator")
     domains = {}
     for service, domain, database in (
-        ("hub", "se-sth-01", "first.db"),
-        ("observations", "se-sth-02", "second.db"),
+        ("hub", "hub-a", "first.db"),
+        ("observations", "hub-b", "second.db"),
     ):
         monkeypatch.setenv("SP_SECURITY_DOMAIN", domain)
         monkeypatch.setenv("SP_SECURITY_SERVICE_ID", service)
@@ -113,4 +113,4 @@ def test_two_installations_share_one_file_and_resolve_different_domains(tmp_path
         with host.run():
             domains[service] = host.public_identity()["domain"]
             assert host.binding_states["local.admin"] == "initialized"
-    assert domains == {"hub": "se-sth-01", "observations": "se-sth-02"}
+    assert domains == {"hub": "hub-a", "observations": "hub-b"}

@@ -191,7 +191,7 @@ def test_adoption_keeps_networks_volumes_and_unrequested_services(tmp_path: Path
         ".env",
         "compose.yaml",
         "DBMAP_HUB_ID",
-        "se-sth-01",
+        "hub-a",
         OLD_COMPOSE,
     )
     try:
@@ -249,7 +249,7 @@ def test_labeled_network_plan_stops_before_any_container_changes(tmp_path: Path)
         ".env",
         "compose.yaml",
         "DBMAP_HUB_ID",
-        "se-sth-01",
+        "hub-a",
         OLD_COMPOSE,
     )
     try:
@@ -278,7 +278,7 @@ def test_local_and_regional_targets_update_independently(tmp_path: Path):
     created: list[tuple[str, Path]] = []
     try:
         for target, role, variable, hub_id, env_name, compose_name in (
-            ("local-01", "local", "DBMAP_HUB_ID", "se-sth-01", ".env", "compose.yaml"),
+            ("local-01", "local", "DBMAP_HUB_ID", "hub-a", ".env", "compose.yaml"),
             ("regional", "regional", "REGIONAL_HUB_ID", "regional", "regional.env", "regional-compose.yaml"),
         ):
             project = f"dbmap-adopt-{uuid.uuid4().hex[:8]}"

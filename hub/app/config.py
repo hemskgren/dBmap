@@ -1,7 +1,10 @@
+import re
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.public_endpoint import in_local_namespace, normalize_hostname, url_hostname
 
 
 class Settings(BaseSettings):
@@ -38,14 +41,7 @@ class Settings(BaseSettings):
     opa_ca_file: str = "/certs/ca.crt"
     opa_timeout_s: float = 2.0
     public_base_path: str = ""
-    nginx_probe_host: str = "nginx"
-    nginx_probe_port: int = 8443
-    nginx_probe_name: str = "hub.local"
-    web_probe_host: str = "web"
-    web_probe_port: int = 443
-    firmware_probe_host: str = "firmware-builder"
-    firmware_probe_port: int = 8443
-    edge_probe_timeout_s: float = 2.0
+    https_port: int = 8443
 
     # Device connectivity / Hub-observed availability (D0). Tunable via .env.
     device_online_window_s: float = Field(default=90.0, ge=30.0, le=600.0)
@@ -72,40 +68,75 @@ class Settings(BaseSettings):
     mqtt_admin_password: str = ""
     mqtt_enabled: bool = True
 
-    public_mqtt_host: str = "hub.local"
+    public_mqtt_host: str = ""
     public_mqtt_port: int = 8883
     public_mqtt_use_tls: bool = True
-    local_mqtt_host: str = "hub.local"
+    local_mqtt_host: str = ""
     local_mqtt_port: int = 8883
-    public_hub_url: str = ""
+    public_api_host: str = ""
+    public_api_url: str = ""
 
     def local_hub_url(self) -> str:
         """Configured Local Hub HTTPS base for device call-home (not the browser origin)."""
         base = self.public_base_path.strip().rstrip("/")
-        return f"https://{self.local_mqtt_host}:{self.nginx_probe_port}{base}"
+        return f"https://{self.local_mqtt_host}:{self.https_port}{base}"
 
-    @field_validator("public_hub_url")
+    @field_validator("public_mqtt_host")
     @classmethod
-    def validate_public_hub_url(cls, value: str) -> str:
+    def validate_public_mqtt_host(cls, value: str) -> str:
+        value = value.strip().rstrip(".")
+        if value and in_local_namespace(value):
+            raise ValueError("public_mqtt_host must not use the .local namespace")
+        return value
+
+    @field_validator("public_api_host")
+    @classmethod
+    def validate_public_api_host(cls, value: str) -> str:
+        value = value.strip().rstrip(".")
+        if value and in_local_namespace(value):
+            raise ValueError("public_api_host must not use the .local namespace")
+        return value
+
+    @field_validator("public_api_url")
+    @classmethod
+    def validate_public_api_url(cls, value: str) -> str:
         value = value.strip().rstrip("/")
+        if not value:
+            return value
         parsed = urlsplit(value)
-        if value and (
+        hostname = url_hostname(value)
+        if (
             parsed.scheme != "https"
-            or not parsed.hostname
+            or not hostname
             or parsed.query
             or parsed.fragment
+            or in_local_namespace(hostname)
         ):
             raise ValueError(
-                "public_hub_url must be an HTTPS base URL without query or fragment"
+                "public_api_url must be an HTTPS base URL without query or fragment"
             )
         return value
 
-    hub_id: str = Field(
-        default="local-01",
-        min_length=1,
-        max_length=64,
-        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
-    )
+    @model_validator(mode="after")
+    def public_api_host_matches_url(self):
+        if (
+            self.public_api_url
+            and self.public_api_host
+            and normalize_hostname(url_hostname(self.public_api_url))
+            != normalize_hostname(self.public_api_host)
+        ):
+            raise ValueError("public_api_host must match the public API URL hostname")
+        return self
+
+    hub_id: str = ""
+
+    @field_validator("hub_id")
+    @classmethod
+    def validate_hub_id(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", value):
+            raise ValueError("hub_id must be an explicit installation identity")
+        return value
     regional_hub_id: str = Field(default="", max_length=64)
     group_creation_limit_per_user: int = Field(default=1, ge=0, le=100)
 

@@ -20,6 +20,7 @@ from lib.hub_cli import (
     format_display_datetime,
     format_display_now,
     load_project_env,
+    require_installation_role,
     summarize_hub_http_error_body,
     validate_hub_connection,
 )
@@ -671,7 +672,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     args = parser.parse_args(arguments)
-    base_url, admin_token = validate_hub_connection(args, parser)
+    require_installation_role(parser, "local", feature="Operations monitoring")
+    base_url, admin_token = validate_hub_connection(args, parser, privilege="read")
     try:
         return _run_command(args, base_url, admin_token)
     except KeyboardInterrupt:

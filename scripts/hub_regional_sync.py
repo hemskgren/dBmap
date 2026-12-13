@@ -22,6 +22,7 @@ from lib.hub_cli import (
     add_hub_connection_arguments,
     fetch_device_items,
     load_project_env,
+    require_installation_role,
     validate_hub_connection,
 )
 
@@ -355,7 +356,7 @@ def main():
         add_hub_connection_arguments(subparser)
         subparser.add_argument("--regional-url", default=os.getenv("REGIONAL_HUB_URL"))
         subparser.add_argument("--regional-ca", default=os.getenv(
-            "DBMAP_REGIONAL_CA_FILE", "regional/shared/trust/ca.crt",
+            "DBMAP_REGIONAL_CA_FILE", "deployments/regional/shared/trust/ca.crt",
         ))
         if command == "owner":
             subparser.add_argument("--clean", action="store_true", help="Remove unreferenced Regional identities.")
@@ -375,6 +376,7 @@ def main():
         parser.error("set REGIONAL_HUB_TOKEN to this Local Hub's existing credential")
     if not Path(args.regional_ca).is_file():
         parser.error("--regional-ca must point to the Regional CA certificate")
+    require_installation_role(parser, "local", feature="Local Hub synchronization")
     local_url, local_token = validate_hub_connection(args, parser)
     try:
         status = api_get(local_url, args.ca, local_token, "/api/v1/hub/status")

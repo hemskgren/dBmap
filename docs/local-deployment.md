@@ -13,8 +13,9 @@ Run dBmap’s **local Hub** on an Intel mini-PC (`linux/amd64` Docker). Ears lis
 7. [Devices and firmware](#devices-and-firmware)
 8. [Hub host tools](#hub-host-tools)
 9. [Wipe Hub device data](#wipe-hub-device-data-destructive)
-10. [Ear simulator](#ear-simulator)
-11. [Layout and tests](#layout-and-tests)
+10. [Remove and rebuild Local-02](#remove-and-rebuild-local-02)
+11. [Ear simulator](#ear-simulator)
+12. [Layout and tests](#layout-and-tests)
 
 Related: [Connectivity](./connectivity.md) · [Health and availability](./health-and-availability.md) · [Device registration](./device-registration-and-deployment.md) · [Wiring](./device-wiring-and-pinout.md) · [Protocol](./protocol.md) · [Hub API](./hub-api.openapi.yaml) · [Simulator](./simulator.md) · [SP Security operations](./security-operations.md) · [SECURITY.md](../SECURITY.md)
 
@@ -43,52 +44,48 @@ On the Hub host, pick a stable LAN IPv4 (DHCP reservation recommended). `hub.loc
 
 A completely new installation and a from-scratch development rebuild start with empty Compose volumes and load `deploy/local/sp-security.json` on the first Hub start. Replacing only the Hub database, or upgrading an existing database, is a different procedure. Follow [SP Security operations](./security-operations.md#installation-kinds). Do not use `down -v` on a deployment whose volumes you intend to keep.
 
-### If `.env` already exists
-
-Do **not** run `init-local-secrets.sh` (it will not overwrite). Ensure `.env` has at least:
+The root `.env` contains installation selection and shared tool configuration. Installation selection is the enablement flags. Shared tool configuration includes the Home Assistant settings used by `scripts/homeassistant.py`. Installation settings, including Hub tokens, live in the catalog file, `deployments/local-01/.env` for Local-01. Do **not** run `init-local-secrets.sh` when that file exists. The running Local-01 file has at least:
 
 ```dotenv
 DBMAP_LAN_IP=<mini-PC-LAN-IP>
 DBMAP_HTTPS_PORT=8443
 DBMAP_PUBLIC_BASE_PATH=
-DBMAP_HUB_ID=local-01
+DBMAP_HUB_ID=hub-a
 DBMAP_ADMIN_TOKEN=<random-secret-1>
 DBMAP_VIEWER_TOKEN=<random-secret-2>
 DBMAP_MQTT_HUB_PASSWORD=<random-secret-3>
 DBMAP_DYNSEC_ADMIN_PASSWORD=<random-secret-4>
-DBMAP_PUBLIC_MQTT_HOST=hub.local
+DBMAP_PUBLIC_MQTT_HOST=hub.my-public-name.com
 DBMAP_PUBLIC_MQTT_PORT=8883
-DBMAP_LOCAL_MQTT_HOST=hub.local
+DBMAP_LOCAL_MQTT_HOST=192.0.2.10
 DBMAP_LOCAL_MQTT_PORT=8883
-DBMAP_PUBLIC_HUB_URL=
-DBMAP_PUBLIC_HUB_HOST=
+DBMAP_INSTALLATION_HOSTNAME=hub.local
+DBMAP_PUBLIC_API_HOST=hub.my-public-name.com
+DBMAP_PUBLIC_API_URL=https://hub.my-public-name.com:8443
 ```
 
-Generate each secret with `openssl rand -hex 32`. Keep admin and viewer tokens different. `chmod 600 .env`. Observations starts with the default Compose project. `COMPOSE_PROFILES` is only for the optional services, comma-separated — for example `firmware-build` when you also want the on-Hub ESP-IDF builder. An existing `.env` that still sets `COMPOSE_PROFILES=analysis` or `COMPOSE_PROFILES=observations` does not control this service; clear that value, or leave only `operations` and `firmware-build`.
+Generate each secret with `openssl rand -hex 32`. Keep admin and viewer tokens different. The installation file is mode `600`. Observations starts with the default Compose project. `COMPOSE_PROFILES` in that installation file is only for the optional services, comma-separated — for example `firmware-build` when you also want the on-Hub ESP-IDF builder. A value of `analysis` or `observations` does not control Observations; clear it, or leave only `operations` and `firmware-build`.
 
-`DBMAP_HUB_ID` is the Hub id shown in the UI (default `local-01`). Change it in `.env` and recreate `hub` if you run several Hubs later.
+`DBMAP_HUB_ID` is the Hub id shown in the UI. Local-01 uses `hub-a`. A new installation gets its own id. Recreate that installation's `hub` after changing it.
 
-### If `.env` does not exist
+### If the installation file does not exist
 
 ```bash
-./scripts/init-local-secrets.sh <mini-PC-LAN-IP>
+./scripts/init-local-secrets.sh --target local-01 <mini-PC-LAN-IP>
 ```
+
+That command writes the LAN address and secrets. It does not choose a Hub id, hostname, or MQTT host. Set those before the first start. Leave the public API and public MQTT values empty for a LAN-only installation. It refuses to write the root enablement file. When the installation file already exists, it leaves the file unchanged and lists missing key names. It does not print the values.
 
 ## Certificates and Compose
 
-Deployment commands are in [Deployment](./deployment.md). Generate certificates in a subshell so `.env` is not exported into the shell that later runs Compose:
+Deployment commands are in [Deployment](./deployment.md). Generate certificates by target. The script reads the installation file itself. Do not source it into the shell:
 
 ```bash
-(
-  set -a
-  . ./.env
-  set +a
-  ./scripts/gen-mqtt-certs.sh
-)
+./scripts/gen-mqtt-certs.sh --target local-01
 ./scripts/dbmap-compose.sh local-01 up --build -d
 ```
 
-Material lands under `shared/` (public trust at `shared/trust/ca.crt`; CA key only on the host). Each Compose service gets its own leaf under `shared/<service>/certs/`. The directory name is the Compose service name: `hub`, `web`, `observations`, `nginx`, `mosquitto`, `opa`, `operations`, and `firmware-builder`. Nginx publishes HTTPS on `DBMAP_HTTPS_PORT` (default `8443`); Mosquitto publishes `DBMAP_MQTT_PUBLISH_PORT` (default `8883`) on `DBMAP_LAN_IP` and keeps listening on `8883` inside the project network. Hub API, web, and OPA stay on the Compose network.
+The CA stays at `shared/trust/ca.crt` and `shared/ca/ca.key`. Leaves are written under that installation's runtime directory, `deployments/<name>/shared/<service>/certs/`, from `DBMAP_INSTALL_DIR`. Local-01 uses `deployments/local-01`. Local-02 uses `deployments/local-02`. The directory name is the Compose service name: `hub`, `web`, `observations`, `nginx`, `mosquitto`, `opa`, `operations`, and `firmware-builder`. Nginx publishes HTTPS on `DBMAP_HTTPS_PORT` (default `8443`); Mosquitto publishes `DBMAP_MQTT_PUBLISH_PORT` (default `8883`) on `DBMAP_LAN_IP` and keeps listening on `8883` inside the project network. Hub API, web, and OPA stay on the Compose network.
 
 - Optional path prefix: `DBMAP_PUBLIC_BASE_PATH=/dbmap` (or empty for `/`).
 - OPA is HTTPS-only on a private network; policy lives in `policy/` and reloads on change. Policy unit tests: `sh scripts/test-policy.sh`.
@@ -102,101 +99,27 @@ Local vs external device call-home pairs come from `.env` (`DBMAP_LOCAL_*` / `DB
 
 ### Two Local Hubs on one host
 
-Common commands, profiles, volumes, and the limits of a second Local Hub are in [Deployment](./deployment.md). Each installation is its own environment file, `shared/` certificates, and Compose project. Compose prefixes containers, networks, and volumes with the project name. Service DNS names stay `nginx`, `hub`, `mosquitto`, `web`, `opa`, `observations`, `operations`, and `firmware-builder`. `hub` keeps listening on container port `8443`. Mosquitto keeps listening on container port `8883`. Nginx listens on `DBMAP_HTTPS_PORT` both inside the project and on `DBMAP_LAN_IP`.
+Common commands, profiles, volumes, and the limits of a second Local Hub are in [Deployment](./deployment.md). Each installation is its own environment file, leaf certificates, and Compose project. The CA is shared. Compose prefixes containers, networks, and volumes with the project name. Service DNS names stay `nginx`, `hub`, `mosquitto`, `web`, `opa`, `observations`, `operations`, and `firmware-builder`. `hub` keeps listening on container port `8443`. Mosquitto keeps listening on container port `8883`. Nginx listens on `DBMAP_HTTPS_PORT` both inside the project and on `DBMAP_LAN_IP`.
 
 Verified from the Compose file, certificate script, provisioning response, Security config loader, and Operations container lookup:
 
 - `COMPOSE_PROJECT_NAME` in that target's environment file selects the project. `scripts/dbmap-compose.sh` reads it from the file and passes `--project-name`. An exported shell value does not select a project. A missing project name stops the deployment. See [Deployment](./deployment.md).
-- `DBMAP_MQTT_PUBLISH_PORT` is the host port mapped to container port `8883`. Device provisioning does not read that variable. `POST /api/v1/provision` returns `DBMAP_LOCAL_MQTT_HOST` and `DBMAP_LOCAL_MQTT_PORT` for `mqtt_profile=local`, otherwise `DBMAP_PUBLIC_MQTT_HOST` and `DBMAP_PUBLIC_MQTT_PORT`. Those advertised ports have to be the published host port.
-- `scripts/gen-mqtt-certs.sh` always puts `DNS:hub.local`, `DNS:localhost`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the Nginx certificate, and `DNS:mosquitto`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the broker certificate. It adds `DBMAP_PUBLIC_HUB_HOST`, `DBMAP_LOCAL_MQTT_HOST`, and `DBMAP_PUBLIC_MQTT_HOST` only when those variables are set at generation time. A hostname that was not present then is not accepted by TLS. Operations probes Nginx as `hub.local` unless `DBMAP_NGINX_PROBE_NAME` is changed, and the generated certificate includes `hub.local`. Leaf certificates are `shared/web/certs/web.crt` (`DNS:web`), `shared/hub/certs/hub.crt` (`DNS:hub` and `DNS:localhost`), and `shared/observations/certs/observations.crt` (`DNS:observations` and `DNS:localhost`). Nginx verifies those names with `proxy_ssl_name`. The Web image name remains `dbmap-web:local`. The broker account remains `hub-bootstrap`. A second run reuses `shared/trust/ca.crt` and `shared/ca/ca.key` and reissues the leaf certificates. It does not create `shared/hub-bootstrap`, `shared/dbmap-web`, `shared/analysis`, or `shared/observation`.
-- The device call-home URL is `https://DBMAP_LOCAL_MQTT_HOST:DBMAP_HTTPS_PORT`. It is not taken from the browser address.
+- `DBMAP_MQTT_PUBLISH_PORT` is the host port mapped to container port `8883`. Device provisioning does not read that variable. `POST /api/v1/provision` returns `DBMAP_LOCAL_MQTT_HOST` and `DBMAP_LOCAL_MQTT_PORT` for `mqtt_profile=local`, and also when `mqtt_profile` is omitted and `DBMAP_PUBLIC_MQTT_HOST` is empty. An explicit public MQTT host is used when the profile is omitted. `mqtt_profile=external` uses that public host. Those advertised ports have to be the published host port. The public MQTT hostname does not have to match the public HTTPS hostname.
+- `scripts/gen-mqtt-certs.sh` always puts `DNS:nginx`, `DNS:localhost`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the Nginx certificate, and `DNS:mosquitto`, `IP:127.0.0.1`, and `DBMAP_LAN_IP` on the broker certificate. It adds `DBMAP_INSTALLATION_HOSTNAME`, the public API hostname, `DBMAP_LOCAL_MQTT_HOST`, and `DBMAP_PUBLIC_MQTT_HOST` when those values are set at generation time. The public API hostname comes from `DBMAP_PUBLIC_API_URL` when that URL is set, and from `DBMAP_PUBLIC_API_HOST` when the URL is empty. If both are set, their hostnames must match. A hostname that was not present then is not accepted by TLS. Operations probes the gateway as the internal name `nginx` on `DBMAP_HTTPS_PORT`. Leaf certificates are `<runtime>/web/certs/web.crt` (`DNS:web`), `<runtime>/hub/certs/hub.crt` (`DNS:hub` and `DNS:localhost`), and `<runtime>/observations/certs/observations.crt` (`DNS:observations` and `DNS:localhost`). `<runtime>` is that installation's `DBMAP_INSTALL_DIR` plus `/shared`. Nginx verifies those names with `proxy_ssl_name`. The Web image name is `${DBMAP_DEPLOYMENT_PROJECT}-web:local`. The broker account remains `hub-bootstrap`. A second run reuses `shared/trust/ca.crt` and `shared/ca/ca.key` and reissues the leaf certificates. It does not create `shared/hub-bootstrap`, `shared/dbmap-web`, `shared/analysis`, or `shared/observation`.
+- The local device call-home URL is `https://DBMAP_LOCAL_MQTT_HOST:DBMAP_HTTPS_PORT` plus `DBMAP_PUBLIC_BASE_PATH`. It is not taken from the browser address. The external URL is `DBMAP_PUBLIC_API_URL` unchanged.
 - SP Security `domain` comes from `SP_SECURITY_DOMAIN` when that variable is set. An empty or invalid value makes the configuration invalid and does not fall back to the JSON file. When the variable is absent, the domain remains the `domain` field in the mounted JSON file. It is not copied from `DBMAP_HUB_ID`. Local Compose requires `SP_SECURITY_DOMAIN` for Hub and Observations, and both services must receive the same value. Both tracked Local Security files use the installation-neutral domain `local-01`. The installation domain is `SP_SECURITY_DOMAIN`, not a committed JSON value. `SP_SECURITY_SERVICE_ID` must match a participant `service`. Both Hub compositions use `hub`. Observations uses `observations`. The domain stays the security boundary. A domain is stored in that service's own database. Local discovery lists both `hub` and `observations`. Observations lists only itself. Regional does not set the variable and keeps domain `regional` with only `hub`.
 - Regional enrollment is `POST /api/v1/local-hubs` and rejects a repeated Hub ID. A later Regional call to that Local Hub reads `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN`, with the Hub ID uppercased and hyphens turned into underscores. The Hub ID must match `[a-z0-9]+(?:-[a-z0-9]+)*`. The token must be that Local Hub's `DBMAP_REGIONAL_TOKEN`. This is separate from the credential returned by enrollment. Regional verifies the Local certificate with the CA mounted at `/certs/ca.crt`.
-- A standalone Local Hub leaves `DBMAP_REGIONAL_TOKEN` and `REGIONAL_HUB_TOKEN` unset. The optional Security rows stay `absent`. Device Web-install, USB chip lookup, and the Regional connection check need `DBMAP_REGIONAL_TOKEN` set to a value different from the administrator and viewer tokens, plus the matching `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN` in `regional/.env`. For Hub id `se-sth-01` those names are `SE_STH_01_API_URL` and `SE_STH_01_API_TOKEN`, and the Regional identity file names credential `regional.outbound.se-sth-01`. Enrollment returns a different secret. Put that secret in `REGIONAL_HUB_TOKEN`. Compose exposes it to the Hub as `DBMAP_REGIONAL_HUB_TOKEN` for `local.regional-outbound`. Recreate the Hub and Regional containers after changing either value or its generation and epoch. Inbound callbacks record a source address only through the trusted Nginx ingress. Outbound sync records use without a source address.
+- A standalone Local Hub leaves `DBMAP_REGIONAL_TOKEN` and `REGIONAL_HUB_TOKEN` unset. The optional Security rows stay `absent`. Device Web-install, USB chip lookup, and the Regional connection check need `DBMAP_REGIONAL_TOKEN` set to a value different from the administrator and viewer tokens, plus the matching `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN` in `deployments/regional/.env`. For Hub id `hub-a` those names are `HUB_A_API_URL` and `HUB_A_API_TOKEN`, and the Regional identity file names the matching credential `regional.outbound.<hub-id>`. Enrollment returns a different secret. Put that secret in `REGIONAL_HUB_TOKEN`. Compose exposes it to the Hub as `DBMAP_REGIONAL_HUB_TOKEN` for `local.regional-outbound`. Recreate the Hub and Regional containers after changing either value or its generation and epoch. Inbound callbacks record a source address only through the trusted Nginx ingress. Outbound sync records use without a source address.
 - Operations lists containers with its own `com.docker.compose.project` label, or `DBMAP_COMPOSE_PROJECT` when that value is set. It does not select a project named `dbmap` as a fallback.
 - The firmware builder and `firmware-catalog` volume are in the same Compose project as the Hub whose Nginx proxies to `firmware-builder`.
 
-`scripts/hub_device_admin.py` and `scripts/maintenance/reset-deployment.sh` read `COMPOSE_PROJECT_NAME` from the selected checkout file and pass `--project-name`. An exported shell value does not redirect either command.
+`scripts/hub_device_admin.py` uses the selected Local installation's Compose file, environment file, project directory, and `COMPOSE_PROJECT_NAME`. Device data wipe is not available on Regional. `scripts/maintenance/reset-deployment.sh` reads `COMPOSE_PROJECT_NAME` from the selected installation and passes `--project-name`. An exported shell value does not redirect either command.
 
-The following block is an example of a second Local Hub that needs another published port. It is not the next installation of this checkout.
+Local-02 is that second installation. Its configured Local and External profiles, and the difference between verified LAN TLS and unverified router forwarding, are in [Deployment](./deployment.md#firmware-connectivity-profiles). It is not enrolled with Regional. Its callback names, if enrollment is later approved, would be `HUB_B_API_URL` and `HUB_B_API_TOKEN`.
 
-```dotenv
-# Example only: ~/hubs/se-sth-02/.env
-COMPOSE_PROJECT_NAME=dbmap-local-02
-DBMAP_HUB_ID=se-sth-02
-DBMAP_LAN_IP=192.0.2.10
-DBMAP_HTTPS_PORT=8444
-DBMAP_MQTT_PUBLISH_PORT=8884
-DBMAP_LOCAL_MQTT_HOST=se-sth-02.local
-DBMAP_LOCAL_MQTT_PORT=8884
-DBMAP_PUBLIC_MQTT_HOST=se-sth-02.local
-DBMAP_PUBLIC_MQTT_PORT=8884
-```
+Local-01 runs as project `dbmap-local-01`. Regional runs as `dbmap-regional`. Each installation keeps its Hub ID in its own environment file. The tracked Local Security JSON keeps the neutral domain `local-01`; the installation domain is `SP_SECURITY_DOMAIN`. Regional callback variables are `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN`. Changing a hostname that is not already on the certificate requires a new leaf. Do not rotate the CA to do that.
 
-Generate that checkout's certificates after those host variables are set, and give it distinct admin, viewer, MQTT, DynSec, and `DBMAP_REGIONAL_TOKEN` values. In Regional, the matching callback variables are `SE_STH_02_API_URL` and `SE_STH_02_API_TOKEN`.
-
-### Next installation of this checkout
-
-These values are the intended configuration after the current `dbmap` and `regional` volumes have been removed. They are not applied by the reset. Set them manually before the next start. Do not start that installation from the reset procedure.
-
-| Field | Intended value |
-| --- | --- |
-| Local `COMPOSE_PROJECT_NAME` | `dbmap-local-01` |
-| `DBMAP_HUB_ID` | `se-sth-01` |
-| `SP_SECURITY_DOMAIN` | `se-sth-01` |
-| Tracked Local Security JSON `domain` | `local-01` |
-| Regional `COMPOSE_PROJECT_NAME` | `dbmap-regional` |
-| `REGIONAL_HUB_ID` and `DBMAP_REGIONAL_HUB_ID` | Keep the current UUID `68ad9767-08bf-45b6-b491-a3b40477a058` |
-| `DBMAP_LAN_IP` | Keep `192.168.96.198` |
-| `DBMAP_HTTPS_PORT` | Keep `8443` |
-| `DBMAP_MQTT_PUBLISH_PORT`, `DBMAP_LOCAL_MQTT_PORT`, `DBMAP_PUBLIC_MQTT_PORT` | Keep `8883` |
-| `REGIONAL_BIND_IP` | Keep `192.168.96.198` |
-| `REGIONAL_HTTP_PORT`, `REGIONAL_HTTPS_PORT` | Keep `80` and `443` |
-
-`se-sth-01` is already a valid Hub ID and Security domain. Changing `DBMAP_LOCAL_MQTT_HOST` or `DBMAP_PUBLIC_MQTT_HOST` to a new DNS name requires a new certificate. The current names `hub.local` and `dbmap.ddns.net` are already on the existing certificate and can stay with the retained ports. Regional callback variables for this Hub ID are `SE_STH_01_API_URL` and `SE_STH_01_API_TOKEN`.
-
-### Prepare the existing shared directories
-
-The current checkout still has leaf certificates in the previous directories. This repository change does not move or delete them, and it does not regenerate them.
-
-Compose now mounts:
-
-| Service | Host directory | Files loaded in the container |
-| --- | --- | --- |
-| `hub` | `shared/hub/certs` | `/certs/hub.crt`, `/certs/hub.key`, `/certs/ca.crt` |
-| `web` | `shared/web/certs` | `/certs/web.crt`, `/certs/web.key`, `/certs/ca.crt` |
-| `observations` | `shared/observations/certs` | `/certs/observations.crt`, `/certs/observations.key`, `/certs/ca.crt` |
-| `nginx` | `shared/nginx/certs` | `/certs/nginx.crt`, `/certs/nginx.key` |
-| `mosquitto` | `shared/mosquitto/certs` | broker certificate and CA |
-| `opa` | `shared/opa/certs` | `/certs/opa.crt`, `/certs/opa.key`, `/certs/ca.crt` |
-| `operations` | `shared/operations/certs` | `/certs/operations.crt`, `/certs/operations.key`, `/certs/ca.crt` |
-| `firmware-builder` | `shared/firmware-builder/certs` | builder certificate and CA |
-
-Before the next start:
-
-1. Leave `shared/trust/ca.crt`, `shared/ca/ca.key`, and `shared/ca/ca.srl` in place. Do not pass `--rotate-ca`.
-2. Record the CA fingerprint with `openssl x509 -in shared/trust/ca.crt -noout -fingerprint -sha256`.
-3. Load the existing environment and run the generator once:
-
-```bash
-(
-  set -a
-  . ./.env
-  set +a
-  ./scripts/gen-mqtt-certs.sh
-)
-```
-
-4. Confirm the CA fingerprint is unchanged. The command reissues every service leaf, including Nginx and Mosquitto, and writes the new Hub, Web, and observations leaves into the directories in the table. It leaves the previous directories on disk.
-5. Start the stack only after those new files exist. Nginx checks `DNS:hub`, `DNS:web`, and `DNS:observations`.
-
-After that generation and a successful TLS check, these directories are unused and can be removed:
-
-- `shared/hub-bootstrap/`
-- `shared/dbmap-web/`
-- `shared/analysis/`
-
-They hold the previous leaf certificates and private keys. Removing them does not remove the CA. Leave them in place until the new leaves are verified.
+Compose mounts `./${DBMAP_INSTALL_DIR:-.}/shared/<service>/certs` for `hub`, `web`, `observations`, `nginx`, `mosquitto`, `opa`, `operations`, and `firmware-builder`. Do not run `gen-mqtt-certs.sh` against a running installation to add one certificate name. That script creates a new key for every service. Reissue only the affected leaf with its existing key. The Local-01 runtime layout, the current Hub image, and the Operations certificate constraint are in [Deployment](./deployment.md#local-01-runtime).
 
 ### Security & Access
 
@@ -206,7 +129,28 @@ Local-to-Regional CLI activity requires the optional authenticated Unix socket b
 
 ## Host fail2ban (HTTPS API and MQTT)
 
-Optional host jails: after **10** bad API logins or MQTT auth failures in **10 minutes**, ban the IP for **1 hour** on **both** HTTPS and MQTT. Private LAN ranges are ignored. Install and operate with `sudo ./scripts/install-fail2ban-nginx.sh` (check/unban/stop commands are printed by the script). See also Nginx access log `shared/nginx/logs/access.log` and Mosquitto `shared/mosquitto/logs/mosquitto.log`.
+`scripts/fail2ban.sh` manages host jails for every installation enabled in the root `.env`. It does not take an installation target. Local installations contribute their HTTPS port, MQTT port, Nginx access log, and Mosquitto log. Regional contributes its HTTPS port, its HTTP port, and `deployments/regional/shared/nginx/logs/access.log`. Regional does not run Mosquitto, so it adds no MQTT log. Detection stays the Nginx `/api/` authentication failure and the Mosquitto authentication failure. The ban covers every published port in that set, including Regional HTTP. An installation is omitted while its enablement flag is false. After **10** failures in **10 minutes**, the client is banned for **1 hour** on those ports. Private LAN ranges are ignored. A future HTTP-01 challenge uses Regional HTTP and does not itself match those authentication rules. A client that is already banned for authentication failures cannot complete that challenge until the ban expires. Let's Encrypt validators are not banned by a normal challenge request. The HTTP listener stays published. `dry-run` prints the plan and does not need root. `install` writes the jails, tests them with `fail2ban-client --test`, and reloads fail2ban only when that test succeeds. It also installs a root timer that writes `/run/dbmap/fail2ban-status.json` every 60 seconds. `status` and `status --json` read that file and do not need root. They do not open `/var/run/fail2ban/fail2ban.sock`. That socket stays root-only because it accepts administrative commands. `enable` and `disable` persist those jails. `start` and `stop` last until fail2ban reloads. An existing `sshd` jail is left unchanged. Log paths follow each installation's runtime directory.
+
+The timer runs `/usr/bin/python3 /usr/local/lib/dbmap/fail2ban_status.py`. `install` copies that program, `fail2ban_host.py`, and `installation.py` to `/usr/local/lib/dbmap/`, and writes `/etc/systemd/system/dbmap-fail2ban-status.service`, `/etc/systemd/system/dbmap-fail2ban-status.timer`, and `/etc/tmpfiles.d/dbmap-fail2ban-status.conf`. Those files are root-owned. The timer does not execute the checkout. Running `install` again replaces the same files. A successful `install`, `enable`, `disable`, `start`, or `stop` also writes a new snapshot immediately.
+
+The snapshot records the systemd state of `fail2ban.service` separately from whether the control socket answered. `status` reports:
+
+| State | Meaning | Exit |
+| --- | --- | --- |
+| ok | The snapshot is newer than 120 seconds and the socket answered | 0 |
+| stale | The snapshot is older than 120 seconds; the last jails are still shown | 0 |
+| unavailable | A fresh snapshot says the socket did not answer | 0 |
+| missing | `/run/dbmap/fail2ban-status.json` is not there | 1 |
+| invalid | The file is not a readable snapshot | 1 |
+
+```bash
+./scripts/fail2ban.sh dry-run
+./scripts/fail2ban.sh status
+./scripts/fail2ban.sh status --json
+sudo ./scripts/fail2ban.sh install
+```
+
+Confirm the plan lists `deployments/local-01/shared/nginx/logs/access.log`, `deployments/local-01/shared/mosquitto/logs/mosquitto.log`, and `deployments/regional/shared/nginx/logs/access.log`, and that it reports `ssh unchanged`. After `install`, `status` shows the `sshd` jail and a current collection time. Do not edit `/etc/fail2ban/jail.d/defaults-debian.conf`, and do not stop or disable the fail2ban service. That service also runs the SSH jail. Do not change the mode of the Fail2ban socket.
 
 API gateway failures return JSON `{"detail":"Hub temporarily unavailable"}`; the browser UI keeps a separate HTML page.
 
@@ -267,7 +211,7 @@ Older lab boards that used plaintext MQTT need erase + reflash onto the current 
 
 ## Hub host tools
 
-All `scripts/hub_*.py` tools read Hub address and `DBMAP_ADMIN_TOKEN` from `.env` (optional `--hub-host`, `--hub-port`, `--base-path`, `--ca`).
+The Hub CLI tools read the address from the selected installation file. Read-only commands use `DBMAP_VIEWER_TOKEN`. Commands that change the installation use `DBMAP_ADMIN_TOKEN`. Optional `--hub-host`, `--hub-port`, `--base-path`, and `--ca` override the connection. A command that the selected installation does not provide names that installation and stops before calling the API.
 
 ```bash
 uv run python scripts/hub_summary.py list          # Hub overview / component snapshot (not Operations history)
@@ -308,7 +252,7 @@ Weather is owned by Observations. `GET /api/v1/weather` snaps coordinates to a c
 
 **Keeps:** `.env`, TLS material, the firmware catalog volume, and Mosquitto DynSec. Devices must be provisioned again before they can connect. Simulator credential files `shared/simulator/sim-ear-*.json` are host files and are not deleted. Remove them when the nodes they name are gone, or the simulator will keep presenting credentials the Hub no longer has.
 
-The command reads this checkout's `COMPOSE_PROJECT_NAME` and passes that project to Compose. A `COMPOSE_PROJECT_NAME` value exported in the shell does not select a different checkout.
+The command uses that Local installation's Compose file and `COMPOSE_PROJECT_NAME`. A Regional target is rejected. A `COMPOSE_PROJECT_NAME` value exported in the shell does not select a different installation.
 
 ```bash
 uv run python scripts/hub_device_admin.py wipe-device-data --yes
@@ -321,7 +265,7 @@ To remove a whole Local or Regional Compose project, including its database, bro
 
 ## Reset one deployment
 
-`scripts/maintenance/reset-deployment.sh` stops one Compose project and removes its containers, networks, and named volumes. `local` selects this checkout. `regional` selects `regional/`. The project name is `COMPOSE_PROJECT_NAME` in that directory's `.env`. The script runs Compose in a clean environment and passes `--project-name`. `scripts/dbmap-compose.sh` rejects `down -v`; this maintenance script is the volume-deletion path.
+`scripts/maintenance/reset-deployment.sh` stops one Compose project and removes its containers, networks, and named volumes. `local` selects Local-01 while that is the only enabled Local installation. `local-02` selects Local-02 even while `LOCAL_02_ENABLED=false`. `regional` selects Regional. The project name is `COMPOSE_PROJECT_NAME` in that installation's environment file. The script runs Compose in a clean environment and passes `--project-name`. `scripts/dbmap-compose.sh` rejects `down -v`; this maintenance script is the volume-deletion path. Read the printed project name before adding `--yes`.
 
 Local removal includes the default project, so `observations-data` is removed with it, and the `operations` and `firmware-build` profiles, so `operations-data` and `firmware-artifacts` are removed even when `.env` does not enable them. Regional removal removes `regional-data` and `regional-firmware`.
 
@@ -334,6 +278,162 @@ scripts/maintenance/reset-deployment.sh regional --yes
 ```
 
 Without `--yes` the script prints the project and does not change Docker. Do not set `COMPOSE_PROJECT_NAME` on the current `dbmap` or `regional` checkout until that project's volumes have been removed.
+
+## Remove and rebuild Local-02
+
+These steps apply only to Local-02. Leave Local-01, Regional, the shared CA, and the enablement flags unchanged. Run every command from the repository root. Use `scripts/dbmap-compose.sh`. Do not run `docker compose` directly, and do not export `COMPOSE_PROJECT_NAME`.
+
+Local-02 is project `dbmap-local-02`. Its environment file is `deployments/local-02/.env`. `DBMAP_INSTALL_DIR=deployments/local-02`. The catalog entry is `local-02` in `deploy/compose-targets.json`. The Compose file is the repository `compose.yaml`. Read the Hub ID, security domain, hostname, LAN address, and published ports from that environment file. The examples below use Hub ID `hub-b`, hostname `hub2.local`, HTTPS `8444`, and MQTT `8884`. The usual services are `hub`, `web`, `nginx`, `opa`, `mosquitto`, and `observations`. Leave `COMPOSE_PROFILES` unset when Operations and the firmware builder are not part of this installation.
+
+The CA is `shared/trust/ca.crt` and `shared/ca/ca.key`. Do not delete those files, and do not pass `--rotate-ca`. Leaves and logs are under `deployments/local-02/shared/`. Named volumes are `dbmap-local-02_bootstrap-data`, `dbmap-local-02_mosquitto-data`, `dbmap-local-02_mqtt-telemetry`, `dbmap-local-02_observations-data`, and `dbmap-local-02_firmware-catalog`. The Hub database is `bootstrap-data`. Broker passwords and Dynamic Security state are `mosquitto-data`.
+
+While `LOCAL_02_ENABLED` is false, `scripts/fail2ban.sh` does not watch that installation's published ports. Removing or rebuilding Local-02 does not change the host jails. Do not run `fail2ban.sh disable`, `stop`, or `systemctl stop fail2ban`. Those actions affect Local-01, Regional, or SSH.
+
+Before either procedure, record the current containers and confirm the other projects:
+
+```bash
+./scripts/dbmap-compose.sh local-02 ps
+./scripts/dbmap-compose.sh local-01 ps
+./scripts/dbmap-compose.sh regional ps
+```
+
+Copy the environment file to a private directory before changing it. It contains the tokens and MQTT passwords. Do not print it, commit it, or source it into the shell.
+
+```bash
+mkdir -m 0700 -p "$HOME/dbmap-backups"
+cp -a deployments/local-02/.env "$HOME/dbmap-backups/local-02.env"
+chmod 600 "$HOME/dbmap-backups/local-02.env"
+```
+
+### Removal with retained data
+
+This stops Local-02 and removes its containers and project networks. It keeps the named volumes, `deployments/local-02/.env`, and `deployments/local-02/shared/`. Devices, the Hub database, broker state, and the current leaves remain. Do not run `gen-mqtt-certs.sh`. That script creates a new key for every service.
+
+`down` is not `down -v`. The wrapper rejects volume deletion.
+
+```bash
+./scripts/dbmap-compose.sh local-02 down
+```
+
+The command summary must name project `dbmap-local-02` and environment `deployments/local-02/.env`. If it names another project, stop.
+
+Bring the same installation back without rebuilding images:
+
+```bash
+./scripts/dbmap-compose.sh local-02 up -d --no-build
+```
+
+Preflight must pass, and the command must not report a network or volume replacement. The six services above must return to `healthy`. Local-01 and Regional container IDs must be unchanged.
+
+### Complete clean installation
+
+This deletes the Local-02 database, broker state, telemetry, observations, and firmware catalog. It also replaces every Local-02 leaf key. Devices must be provisioned again. Regional enrollment is not configured for this Hub; do not edit Regional files to compensate. A new administrator token, viewer token, or `DBMAP_REGIONAL_TOKEN` will not match anything that still has the previous value.
+
+Do not use `docker system prune`, `docker volume prune`, `docker network prune`, or `docker compose down -v`. Do not delete `shared/ca`, `shared/trust`, `deployments/local-01`, `deployments/regional`, or another project's volumes. `deployments/local-02/activation-backup-*` is a previous certificate backup. Leave it unless you have decided to discard that rollback copy.
+
+Preview the reset. It must print `dbmap-local-02` and must not change Docker:
+
+```bash
+./scripts/maintenance/reset-deployment.sh local-02
+```
+
+Only then remove the volumes:
+
+```bash
+./scripts/maintenance/reset-deployment.sh local-02 --yes
+```
+
+The script must report that the named volumes for `dbmap-local-02` are gone. Confirm Local-01 and Regional volumes are still present:
+
+```bash
+docker volume ls --format '{{.Name}}' | grep -E 'dbmap-local-01_|dbmap-local-02_|dbmap-regional_'
+```
+
+Remove the Local-02 leaves and logs. This does not remove the shared CA. Nginx and Mosquitto create log files as container users, so the operator cannot unlink those files:
+
+```bash
+sudo rm -rf deployments/local-02/shared
+```
+
+Keep the copied environment file as `deployments/local-02/.env` when the Hub ID, domain, hostname, ports, LAN address, and public route must stay the same. `init-local-secrets.sh` refuses to overwrite that file. Restore it from the private copy if it was removed:
+
+```bash
+cp -a "$HOME/dbmap-backups/local-02.env" deployments/local-02/.env
+chmod 600 deployments/local-02/.env
+```
+
+To generate new secrets instead, delete only the Local-02 environment file and run the initializer with the same LAN address. Then set the installation identity in that file before generating certificates. Example values for this second Local Hub are:
+
+```bash
+rm -f deployments/local-02/.env
+./scripts/init-local-secrets.sh --target local-02 <lan-ipv4>
+```
+
+```text
+COMPOSE_PROJECT_NAME=dbmap-local-02
+DBMAP_HUB_ID=hub-b
+SP_SECURITY_DOMAIN=hub-b
+DBMAP_INSTALL_DIR=deployments/local-02
+DBMAP_INSTALLATION_HOSTNAME=hub2.local
+DBMAP_HTTPS_PORT=8444
+DBMAP_MQTT_PUBLISH_PORT=8884
+DBMAP_LOCAL_MQTT_HOST=<same LAN address>
+DBMAP_LOCAL_MQTT_PORT=8884
+DBMAP_OBSERVATIONS_MQTT_ENABLED=true
+```
+
+Copy `DBMAP_PUBLIC_API_URL`, `DBMAP_PUBLIC_API_HOST`, `DBMAP_PUBLIC_MQTT_HOST`, and `DBMAP_PUBLIC_MQTT_PORT` from the private copy when the external route is still required. Leave them empty for a LAN-only installation. Leave `COMPOSE_PROFILES` unset. Leave `DBMAP_REGIONAL_TOKEN` and `REGIONAL_HUB_TOKEN` unset unless Regional enrollment has been approved separately. Keep the file mode `600`.
+
+Generate leaves with the existing CA. Do not pass `--rotate-ca`. Run this only after the Local-02 containers are gone:
+
+```bash
+./scripts/gen-mqtt-certs.sh --target local-02
+```
+
+The script must say it is using the existing CA. It writes new keys under `deployments/local-02/shared/<service>/certs/`.
+
+Before building, add a second tag to each image this project builds and addresses by name. The next build moves that tag. Hub, Web, and Mosquitto are those images. OPA is the shared public image `openpolicyagent/opa:1.21.1` and is not retagged.
+
+```bash
+docker tag dbmap-local-02-hub:latest dbmap-local-02-hub:previous
+docker tag dbmap-local-02-web:local dbmap-local-02-web:previous
+docker tag dbmap-local-02-mosquitto:local dbmap-local-02-mosquitto:previous
+./scripts/dbmap-compose.sh local-02 up -d --build
+```
+
+The summary must name project `dbmap-local-02`. The build must create `dbmap-local-02-hub:latest` and `dbmap-local-02-web:local`, not a Local-01 tag. Preflight must pass without a volume or network replacement.
+
+### Verification
+
+All six Local-02 services must be `healthy`:
+
+```bash
+./scripts/dbmap-compose.sh local-02 ps
+```
+
+`GET /api/v1/hub/status` requires the administrator bearer token. A request without it returns HTTP 401. `hub_summary.py` reads the token from the installation file. Place `--target` before the command:
+
+```bash
+uv run python scripts/hub_summary.py --target local-02 list
+```
+
+The summary must show the Hub ID from `deployments/local-02/.env` and Mosquitto online. A clean installation has no registered devices. Do not put the administrator token on the command line.
+
+Confirm the other installations are still healthy:
+
+```bash
+./scripts/dbmap-compose.sh local-01 ps
+./scripts/dbmap-compose.sh regional ps
+```
+
+Confirm fail2ban still ignores Local-02 and still protects SSH:
+
+```bash
+./scripts/fail2ban.sh dry-run
+./scripts/fail2ban.sh status
+```
+
+The plan must list Local-01 ports `8443` and `8883` and the Regional HTTPS and HTTP ports. It must not list `8444` or `8884`. It must report `ssh unchanged`. `status` reads the host snapshot and must show the `sshd` jail. It does not need root. A missing snapshot means the collector from `sudo ./scripts/fail2ban.sh install` has not run.
 
 ## Ear simulator
 
