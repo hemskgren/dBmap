@@ -10,10 +10,13 @@ Do not `source .env` before a deployment command. Certificate generation can rea
 
 | Target | Role | Environment file | Compose file | Project and Hub ID |
 | --- | --- | --- | --- | --- |
-| `local-01` | local | `.env` | `compose.yaml` | `COMPOSE_PROJECT_NAME`, `DBMAP_HUB_ID` |
-| `regional` | regional | `regional/.env` | `regional/compose.yaml` | `COMPOSE_PROJECT_NAME`, `REGIONAL_HUB_ID` |
+| `local-01` | local | `deployments/local-01/.env` | `compose.yaml` | `COMPOSE_PROJECT_NAME`, `DBMAP_HUB_ID` |
+| `local-02` | local | `deployments/local-02/.env` | `compose.yaml` | `COMPOSE_PROJECT_NAME`, `DBMAP_HUB_ID` |
+| `regional` | regional | `deployments/regional/.env` | `regional/compose.yaml` | `COMPOSE_PROJECT_NAME`, `REGIONAL_HUB_ID` |
 
-`deploy/compose-targets.json` maps a target name to those files and to the Hub ID variable. The project name and Hub ID remain in the environment file. Add another target there when a new environment file exists. Application code does not need a change.
+The repository-root `.env` holds only `LOCAL_01_ENABLED`, `LOCAL_02_ENABLED`, and `REGIONAL_ENABLED`. Enabled means the target may be selected automatically. It does not mean the containers are running. An explicit target is accepted even when its flag is false. Credentials stay in the installation environment file.
+
+`deploy/compose-targets.json` maps a target name to those files and to the Hub ID variable. The project name and Hub ID remain in the environment file. Add another target there when a new environment file exists. Application code does not need a change. Both Local targets use the same Compose file. Local-01 sets `DBMAP_INSTALL_DIR=deployments/local-01`, and Local-02 sets `DBMAP_INSTALL_DIR=deployments/local-02`. Each installation's leaves and service logs stay under that directory. Both use the CA in `shared/trust` and `shared/ca`.
 
 Ownership of a running installation comes from Compose's own labels: `com.docker.compose.project`, `com.docker.compose.service`, `com.docker.compose.project.config_files`, and the project label on its volumes and networks. The Compose files do not add `io.dbmap.deployment.*` labels. Those labels change the Compose configuration hash. On an existing project, Docker Compose then tries to recreate networks and volumes, and a targeted `up` stops the other containers attached to that network.
 
@@ -70,7 +73,7 @@ Preflight runs before `up` and the other mutating commands. It checks the reques
 
 Local:
 
-1. Copy `.env.example` to `.env`. Set `COMPOSE_PROJECT_NAME=dbmap-local-01` and `DBMAP_HUB_ID` before the first start. Keep the file private.
+1. Copy `.env.example` to `deployments/local-01/.env`, or run `./scripts/init-local-secrets.sh --target local-01 <lan-ipv4>`. Set `COMPOSE_PROJECT_NAME=dbmap-local-01` and `DBMAP_HUB_ID` before the first start. Keep the file private. Do not put those values in the root enablement file.
 2. Generate certificates in a subshell, as [Local deployment](./local-deployment.md) shows. Do not leave `COMPOSE_*` or `DBMAP_*` exported in the shell.
 3. Set `SP_SECURITY_DOMAIN` in `.env` to this installation's domain. Hub and Observations use that same value. Leave both tracked Local Security files at domain `local-01`. Do not commit `.env`.
 4. `./scripts/dbmap-compose.sh local-01 check`
@@ -78,7 +81,7 @@ Local:
 
 Regional:
 
-1. Copy `regional/.env.example` to `regional/.env`. Set `COMPOSE_PROJECT_NAME=dbmap-regional` and `REGIONAL_HUB_ID`.
+1. Copy `regional/.env.example` to `deployments/regional/.env`. Set `COMPOSE_PROJECT_NAME=dbmap-regional` and `REGIONAL_HUB_ID`. The first `./scripts/dbmap-compose.sh regional check` creates `deployments/regional/sp-security.json` from `deploy/regional/sp-security.json` and the enabled Local Hub IDs. [Regional installation security](../deployments/regional/README.md) describes the peer variables and regeneration.
 2. Generate Regional certificates with `regional/gen-certs.sh`.
 3. `./scripts/dbmap-compose.sh regional check`
 4. `./scripts/dbmap-compose.sh regional up -d --build`
@@ -110,7 +113,7 @@ Local networks are `default`, internal `opa-private`, and internal `firmware-pri
 
 Do not add custom labels to networks, volumes, or services to record deployment identity. Compose already labels them with the project, and extra labels change the configuration hash. The next `up` then tries to replace the network or volume. The Hub database is `bootstrap-data`. The Regional database is `regional-data`. Replacing either volume deletes that database.
 
-The Local web image tag `dbmap-web:local` is shared by every Local Compose file. Preflight stops a second project from building or replacing that tag while another project is using it. Giving each Local Hub its own web image tag is future work and is not done here. The Local Mosquitto image tag is `${DBMAP_DEPLOYMENT_PROJECT}-mosquitto:local`, so each project builds its own. Public images such as OPA are not treated as project collisions.
+The Local Web image tag is `${DBMAP_DEPLOYMENT_PROJECT}-web:local`, the same project prefix as `${DBMAP_DEPLOYMENT_PROJECT}-mosquitto:local`. A project named `dbmap-local-03` therefore builds `dbmap-local-03-web:local`. There is no shared `dbmap-web:local` default and no per-installation image override. Preflight still refuses a build when another project is already using the tag this project would build. Public images such as `openpolicyagent/opa:1.21.1` stay shared and are not project collisions.
 
 ## Data, backup, and reset
 
@@ -124,18 +127,18 @@ The Local broker image is `${DBMAP_DEPLOYMENT_PROJECT}-mosquitto:local`. Compose
 
 This configuration does not open a WebSocket listener, does not use the PROXY protocol, and does not set a will-delay interval in device firmware. The fixes that apply directly are the dynamic-security crash after a role is removed, the incoming and outgoing `max_packet_size` checks at the configured 16,384-byte limit, and the password verifier used by existing `$7$` PBKDF2-SHA-512 client hashes. The WebSocket memory-safety fix is in the same binary even though this listener does not exercise it.
 
-Before replacing the container, stop the broker and copy `/mosquitto/data` from the `mosquitto-data` volume. That directory contains `dynamic-security.json`, the persistence file, and the TLS material the entrypoint stages there. Keep the copy private. Host certificates under `shared/mosquitto/certs` stay on the host and are not replaced.
+Before replacing the container, stop the broker and copy `/mosquitto/data` from the `mosquitto-data` volume. That directory contains `dynamic-security.json`, the persistence file, and the TLS material the entrypoint stages there. Keep the copy private. Host certificates under that installation's `shared/mosquitto/certs` directory stay on the host and are not replaced. For Local-01 that directory is `deployments/local-01/shared/mosquitto/certs`.
 
 ```bash
 ./scripts/dbmap-compose.sh local-01 --dry-run up -d mosquitto
 ./scripts/dbmap-compose.sh local-01 stop mosquitto
-mkdir -m 0700 -p /protected/mosquitto-before-2.1.4
+mkdir -m 0700 -p "$HOME/dbmap-backups"
 ./scripts/dbmap-compose.sh local-01 run --rm --no-deps --entrypoint /bin/sh mosquitto \
-  -c 'tar -C /mosquitto/data -cf - .' > /protected/mosquitto-before-2.1.4/mosquitto-data.tar
+  -c 'tar -C /mosquitto/data -cf - .' > "$HOME/dbmap-backups/mosquitto-before-2.1.4.tar"
 ./scripts/dbmap-compose.sh local-01 up -d mosquitto
 ```
 
-Use a protected directory on the host. The `run` command mounts the existing volume and does not delete it.
+`$HOME/dbmap-backups` is mode `0700`. The archive contains broker state, so keep it private. The `run` command mounts the existing volume and does not delete it.
 
 The broker log file is mode `640`. Mosquitto 2.1.4 warns that a world-readable log file will be refused by a later release, and the entrypoint no longer leaves that file mode `644`.
 
@@ -149,28 +152,66 @@ Before rebuilding the Local Hub for the Sensor Platform device-monitor and lifec
 
 ## Routes and integration
 
-A device's public call-home route is Local Hub configuration: `DBMAP_PUBLIC_HUB_URL` and `DBMAP_PUBLIC_MQTT_*`. Regional reads it from `GET /api/v1/regional/integration` as `external_device_route`. That route is not typed into the Regional UI and is not derived from the Hub-to-Hub API URL.
+A device's public call-home route is Local Hub configuration: `DBMAP_PUBLIC_API_URL` and `DBMAP_PUBLIC_MQTT_*`. Regional reads it from `GET /api/v1/regional/integration` as `external_device_route`. That route is not typed into the Regional UI and is not derived from the Hub-to-Hub API URL.
 
 Hub-to-Hub integration is separate. Regional stores `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN` for the Local Hub API. Enrollment and device sync use that API. A community registration fetches the live device route from the Local Hub before it creates a device.
 
 ## Multiple Local Hubs
 
-Supported today: a catalog entry, a separate ignored environment file, a distinct `COMPOSE_PROJECT_NAME`, Hub ID, and published ports. `local-02` is an example, not a built-in limit. Application code does not need a change.
+One application tree and one Local Compose file serve every Local target. Each installation has its own catalog entry, environment file, Hub ID, security domain, project name, published ports, volumes, and networks. When `LOCAL_02_ENABLED` is false, tools do not select Local-02 unless the command names `--target local-02`. A later `local-03` is another catalog entry with project `dbmap-local-03`. Application code does not need a change. The Compose file stays at the repository root because its build contexts are relative to that directory.
 
-Preferred direction, not yet laid out on disk: one shared application tree, one Local Compose file, and one Local Security JSON configuration. Each installation then has its own directory, such as `local-01/` and `local-02/`, holding only that installation's `.env`, certificates, and runtime files. `deploy/compose-targets.json` and `scripts/dbmap-compose.sh` select the directory's environment file and the shared Compose file. Project names, `SP_SECURITY_DOMAIN`, credentials, published ports, volumes, and networks stay independent. Application images are shared where the tag is not project-prefixed. `dbmap-web:local` is already shared and must not be replaced by a second project while another installation is using it. Existing project names, including `dbmap-local-01`, stay unchanged so the current volume names stay valid. Moving the Local Compose file into an installation directory would also move the wrapper's project directory and break the current relative build contexts. That move needs a wrapper change and is not part of the current layout.
+Current limitations: no automatic certificate or security-domain setup for an additional Hub. A second checkout with its own catalog remains valid. Direct `docker compose` is not isolated. The wrapper is the supported interface. Removing and rebuilding Local-02 is in [Local deployment](./local-deployment.md#remove-and-rebuild-local-02).
 
-Current limitations: the shared `dbmap-web:local` tag, one working tree's `compose.yaml` for every Local target, and no automatic certificate or security-domain setup for the additional Hub. A second checkout with its own `.env` and catalog remains valid. Direct `docker compose` is not isolated. The wrapper is the supported interface.
+## Firmware connectivity profiles
+
+USB provisioning writes `hub_url` and `mqtt_profile`. `POST /api/v1/provision` then replaces the MQTT host, port, and credentials. It does not replace `hub_url`. The Local profile is `https://{DBMAP_LOCAL_MQTT_HOST}:{DBMAP_HTTPS_PORT}{DBMAP_PUBLIC_BASE_PATH}` and `DBMAP_LOCAL_MQTT_HOST`:`DBMAP_LOCAL_MQTT_PORT` with TLS. The External profile is `DBMAP_PUBLIC_API_URL` exactly, plus `DBMAP_PUBLIC_MQTT_HOST` and `DBMAP_PUBLIC_MQTT_PORT` with TLS. An empty public URL hides External and rejects `mqtt_profile=external`.
+
+| Profile | Local-01 | Local-02 |
+| --- | --- | --- |
+| Local HTTPS | `https://192.0.2.10:8443` | `https://192.0.2.10:8444` |
+| Local MQTT | `192.0.2.10:8883` | `192.0.2.10:8884` |
+| External HTTPS | `https://hub.my-public-name.com:8443` | `https://hub.my-public-name.com:8444` |
+| External MQTT | `mqtt.my-public-name.com:8883` | `mqtt.my-public-name.com:8884` |
+| Installation hostname | `hub.local` | `hub2.local` |
+
+The public HTTPS hostname and the public MQTT hostname are independent. An empty public URL and an empty public MQTT host leave the installation LAN-only: External is hidden, and an omitted firmware `mqtt_profile` uses the Local MQTT endpoint. A TLS check to the LAN address does not show that a router forwards the published ports. Router forwarding is not configured by this repository.
+
+## Local runtime directories
+
+Each Local installation stores service certificates and logs under `deployments/<name>/shared/`. `DBMAP_INSTALL_DIR` selects that directory. Local-01 uses `deployments/local-01`. The shared CA stays in `shared/trust` and `shared/ca`. `shared/simulator` and `shared/results` stay at the repository root.
+
+The Hub reads `DBMAP_PUBLIC_API_URL`. A Hub image from before that name reads `DBMAP_PUBLIC_HUB_URL` and does not read `DBMAP_PUBLIC_API_URL`.
+
+The Web image tag is `${DBMAP_DEPLOYMENT_PROJECT}-web:local`. Compose does not select a shared `dbmap-web:local` tag.
+
+Operations probes the gateway by the internal name `nginx` on `DBMAP_HTTPS_PORT`. `scripts/gen-mqtt-certs.sh` includes `DNS:nginx` on the Nginx leaf. A leaf issued before that name was added does not match the current probe until it is reissued with the same key. Do not rotate the CA for that reissue. The Mosquitto certificate does not need `DNS:nginx`.
+
+## Rolling back one Local installation
+
+Roll back only the services recreated for that installation. Leave the other installations running. Do not delete volumes.
+
+Before building a replacement Hub or Operations image, add a second tag to the running image. The next build moves `:latest` and would otherwise leave the previous image without a name. Do not point `dbmap-web:local` at another image, and do not use it as the name of a new Web build. Compose selects `${DBMAP_DEPLOYMENT_PROJECT}-web:local`.
+
+A rollback to a Hub image from before `DBMAP_PUBLIC_API_URL` has to supply the previous variable again:
+
+| Previous process variable | Current file and Compose name |
+| --- | --- |
+| `DBMAP_PUBLIC_HUB_URL` | `DBMAP_PUBLIC_API_URL` |
+| `DBMAP_NGINX_PROBE_PORT` | `DBMAP_HTTPS_PORT` |
+| `DBMAP_NGINX_PROBE_NAME` | removed; the probe host is `nginx` |
+
+The old Hub image does not read `DBMAP_PUBLIC_API_URL`. Starting it with only the current names drops the External route. The old Operations image verifies TLS as `DBMAP_NGINX_PROBE_NAME`.
 
 ## Another Local Hub
 
 Use a separate environment file and Compose project. Do not reuse `dbmap-local-01` or its published ports.
 
-1. Copy `.env.example` to a file ignored by Git, such as `.env.local-02`.
-2. Set `COMPOSE_PROJECT_NAME=dbmap-local-02`, a distinct `DBMAP_HUB_ID`, and distinct published ports.
-3. Add a `local-02` entry to `deploy/compose-targets.json` pointing at that environment file and `compose.yaml`.
-4. Generate certificates for that environment and run `./scripts/dbmap-compose.sh local-02 check` before `up`.
+1. Run `./scripts/init-local-secrets.sh --target <name> <lan-ipv4>`, or copy `.env.example` to the catalog path. The generator writes the LAN address and secrets only. Set the Hub ID, security domain, Compose project, installation hostname, ports, and any public route in that file. Leave the public API and public MQTT values empty for a LAN-only installation.
+2. Set `COMPOSE_PROJECT_NAME` to `dbmap-local-03` for the next installation, with a distinct Hub ID and published ports. The Web image becomes `dbmap-local-03-web:local` from that project name.
+3. Add the catalog entry in `deploy/compose-targets.json` pointing at that environment file and `compose.yaml`.
+4. Generate that installation's leaf certificates with the shared CA and run `./scripts/dbmap-compose.sh <name> check` before `up`.
 
-A second checkout remains valid as well. Point its target at that checkout's own `.env` and Compose file. The fixed image tag `dbmap-web:local` is shared by Local Compose files. Preflight stops a second project from building or replacing that tag while another project is already using it. Give the additional installation its own image tag before running it beside local-01, or build it only when local-01 is not using that tag.
+A second checkout remains valid as well. Point its target at that checkout's own environment file and Compose file. Its Web image follows that checkout's Compose project name. Preflight stops it from building a tag another running project already uses.
 
 ## External device route rollout
 
