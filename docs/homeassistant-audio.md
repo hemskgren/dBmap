@@ -23,7 +23,7 @@ uv run scripts/homeassistant.py audio scenario run \
   tests/audio/microphone-volume-comparison.json
 ```
 
-Connection settings load from the project `.env` via `scripts/lib/hub_cli.load_project_env`. Explicit CLI flags always win over env defaults. The token is never printed.
+Connection settings load from the repository-root `.env`. The command does not select an installation, and it works whichever installations are enabled. Explicit CLI flags always win over env defaults. The token is never printed.
 
 ## Configuration
 

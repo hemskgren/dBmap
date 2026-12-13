@@ -14,7 +14,7 @@ Do not `source .env` before a deployment command. Certificate generation can rea
 | `local-02` | local | `deployments/local-02/.env` | `compose.yaml` | `COMPOSE_PROJECT_NAME`, `DBMAP_HUB_ID` |
 | `regional` | regional | `deployments/regional/.env` | `regional/compose.yaml` | `COMPOSE_PROJECT_NAME`, `REGIONAL_HUB_ID` |
 
-The repository-root `.env` holds only `LOCAL_01_ENABLED`, `LOCAL_02_ENABLED`, and `REGIONAL_ENABLED`. Enabled means the target may be selected automatically. It does not mean the containers are running. An explicit target is accepted even when its flag is false. Credentials stay in the installation environment file.
+The repository-root `.env` holds installation selection and shared tool configuration. Installation selection is `LOCAL_01_ENABLED`, `LOCAL_02_ENABLED`, and `REGIONAL_ENABLED`. Enabled means the target may be selected automatically. It does not mean the containers are running. An explicit target is accepted even when its flag is false. Shared tool configuration in that file includes Home Assistant audio control. It is independent of which installations are enabled. Hub credentials stay in the installation environment file.
 
 `deploy/compose-targets.json` maps a target name to those files and to the Hub ID variable. The project name and Hub ID remain in the environment file. Add another target there when a new environment file exists. Application code does not need a change. Both Local targets use the same Compose file. Local-01 sets `DBMAP_INSTALL_DIR=deployments/local-01`, and Local-02 sets `DBMAP_INSTALL_DIR=deployments/local-02`. Each installation's leaves and service logs stay under that directory. Both use the CA in `shared/trust` and `shared/ca`.
 

@@ -1,8 +1,9 @@
 """Select one dBmap installation from the deployment catalog.
 
-Enablement flags live in the repository root ``.env``. A missing flag leaves
-``local-01`` enabled and every other catalog entry disabled for automatic
-selection. An explicit canonical name still selects a disabled installation.
+Enablement flags live in the repository root ``.env``, alongside shared tool
+settings such as Home Assistant. The resolver reads only the enablement flags.
+A missing flag leaves ``local-01`` enabled and every other catalog entry
+disabled for automatic selection. An explicit canonical name still selects a disabled installation.
 The legacy name ``local`` means ``local-01`` only when that installation is
 the only enabled Local installation.
 """

@@ -44,7 +44,7 @@ On the Hub host, pick a stable LAN IPv4 (DHCP reservation recommended). `hub.loc
 
 A completely new installation and a from-scratch development rebuild start with empty Compose volumes and load `deploy/local/sp-security.json` on the first Hub start. Replacing only the Hub database, or upgrading an existing database, is a different procedure. Follow [SP Security operations](./security-operations.md#installation-kinds). Do not use `down -v` on a deployment whose volumes you intend to keep.
 
-The root `.env` contains only the enablement flags. Installation settings, including tokens, live in the catalog file, `deployments/local-01/.env` for Local-01. Do **not** run `init-local-secrets.sh` when that file exists. The running Local-01 file has at least:
+The root `.env` contains installation selection and shared tool configuration. Installation selection is the enablement flags. Shared tool configuration includes the Home Assistant settings used by `scripts/homeassistant.py`. Installation settings, including Hub tokens, live in the catalog file, `deployments/local-01/.env` for Local-01. Do **not** run `init-local-secrets.sh` when that file exists. The running Local-01 file has at least:
 
 ```dotenv
 DBMAP_LAN_IP=<mini-PC-LAN-IP>
