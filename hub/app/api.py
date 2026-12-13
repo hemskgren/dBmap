@@ -25,7 +25,6 @@ from sqlalchemy.orm import Session
 
 from app import (
     deployment_service,
-    edge_status,
     firmware_catalog,
     group_service,
     identity_service,
@@ -1076,7 +1075,7 @@ def get_hub_status(db: Session = Depends(get_db)) -> dict:
         "regional_hub_id": settings.regional_hub_id or None,
         "regional_integration": settings.regional_integration_status(),
         "addresses": _hub_addresses(),
-        "components": _hub_components(mqtt_status, edge_status.statuses()),
+        "components": _hub_components(mqtt_status),
         "summary": {
             "device_count": len(nodes),
             "devices_by_type": dict(
@@ -1102,9 +1101,6 @@ def get_hub_status(db: Session = Depends(get_db)) -> dict:
     dependencies=[Depends(require_policy("hub.status.read", "hub"))],
 )
 def get_hub_component_details(component: str, db: Session = Depends(get_db)) -> dict:
-    probed = edge_status.detail(component)
-    if probed is not None:
-        return probed
     if component == "hub-api":
         return {
             "service": "Hub API",
@@ -1159,18 +1155,8 @@ def get_hub_component_details(component: str, db: Session = Depends(get_db)) -> 
     return details
 
 
-def _hub_components(mqtt_status: str, edge: dict[str, str]) -> list[dict]:
+def _hub_components(mqtt_status: str) -> list[dict]:
     return [
-        {
-            "id": "nginx",
-            "name": "Nginx",
-            "status": edge["nginx"],
-        },
-        {
-            "id": "web",
-            "name": "Web",
-            "status": edge["web"],
-        },
         {
             "id": "hub-api",
             "name": "Hub API",
@@ -1190,11 +1176,6 @@ def _hub_components(mqtt_status: str, edge: dict[str, str]) -> list[dict]:
             "id": "mosquitto",
             "name": "MQTT broker",
             "status": mqtt_status,
-        },
-        {
-            "id": "firmware-builder",
-            "name": "Firmware builder",
-            "status": edge["firmware-builder"],
         },
     ]
 

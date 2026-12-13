@@ -67,9 +67,7 @@ Operations service Details uses protected Hub-owned endpoints where required, wi
 | Database | In-process SQLite version, file size, and row counts. |
 | Policy engine | Additional `GET https://opa:8181/health?plugins=true`. |
 | MQTT broker | Returns `$SYS` metrics already collected on the Hub's existing MQTT session. No new connection. |
-| Nginx | `GET /health` through the Compose name `nginx`, with TLS server name `hub.local`. |
-| Web | `GET https://web/health`, a short response. The probe reads that response to completion. |
-| Firmware builder | `GET https://firmware-builder:8443/health`. No answer means the optional profile is not running. Admin Components/details only — excluded from Health and Availability scoring. |
+| Gateway, Web, and Firmware Builder | Not Hub status. Operations probes the gateway as `https://nginx:${DBMAP_HTTPS_PORT}` with TLS name `nginx`, and probes Web on its own service. Firmware Builder health is not a Hub component. |
 
 Operations reads bounded container runtime metadata, on-demand container log tails, and the host-mounted Mosquitto log. Hub has neither a Docker socket nor a Mosquitto log mount. The Operations Web **Failed connections (last 3h)** control under MQTT uses `GET /api/v1/operations/services/mosquitto/connection-failures`, authorized by `operations.logs.read`. It retains the existing three-hour filter and response, including auth, TLS/CA, and protocol/socket failures while omitting clean disconnects. Attempts dropped by host fail2ban never reach Mosquitto and do not appear there.
 
@@ -101,7 +99,7 @@ flowchart LR
   hub -->|"MQTT 3.1.1<br/>user hub-bootstrap"| mqtt
 ```
 
-Provisioning happens once, after Wi-Fi, and again only if a replacement bootstrap token is issued.
+Provisioning happens once, after Wi-Fi, and again only if a replacement bootstrap token is issued. The diagram shows the container ports. Each installation publishes its own host ports. Local-01 publishes HTTPS `8443` and MQTT `8883`. Local-02 publishes HTTPS `8444` and MQTT `8884`. Both bind those ports on `192.0.2.10`. The configured Local and External profiles, the LAN TLS checks, and the unverified router path are in [Deployment](./deployment.md#firmware-connectivity-profiles).
 
 | Step | Client | Server | What crosses |
 | --- | --- | --- | --- |

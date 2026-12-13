@@ -750,13 +750,10 @@ EXTRA_SCHEMAS = {
             "id": {
                 "type": "string",
                 "enum": [
-                    "nginx",
-                    "web",
                     "hub-api",
                     "database",
                     "opa",
                     "mosquitto",
-                    "firmware-builder",
                 ],
             },
             "name": {"type": "string"},

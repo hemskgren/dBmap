@@ -20,8 +20,8 @@ def test_nginx_probe_distinguishes_local_health_from_end_to_end_health(
     assert api_module.probes.probe_nginx() == ("ok", None)
 
     assert calls == [
-        ("nginx", 8443, "/edge/api/v1/nginx/health", "hub.local"),
-        ("nginx", 8443, "/edge/health", "hub.local"),
+        ("nginx", 8443, "/edge/api/v1/nginx/health", "nginx"),
+        ("nginx", 8443, "/edge/health", "nginx"),
     ]
 
 
@@ -133,8 +133,8 @@ def test_operations_details_and_logs_use_operations_owned_diagnostics(
     result = details.json()
     assert result["status"] == "ok"
     assert result["source"] == "Operations direct probe"
-    assert result["hub_diagnostics_source"] == "hub"
-    assert result["hub_diagnostics"]["status"] == "online"
+    assert "hub_diagnostics" not in result
+    assert "hub_diagnostics_source" not in result
     assert result["runtime"]["restart_count"] == 1
     assert result["hub_api_via_nginx"]["status"] == "offline"
     assert logs.status_code == 200

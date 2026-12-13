@@ -212,14 +212,14 @@ Sign in as a local admin, open **Firmware**, and select the matching ZIP and JSO
 
 ### 3.2. Upload with the CLI
 
-The script reads Hub settings from the project-root `.env` file automatically. Upload the same ZIP/JSON pair with:
+The script reads Hub settings from the selected installation environment file. With only Local-01 enabled, that file is `deployments/local-01/.env`. Name `--target` when more than one installation is enabled, or when the installation is disabled. Upload the same ZIP/JSON pair with:
 
 ```bash
 uv run python scripts/hub_firmware.py \
   upload "$ZIP" "path/to/${FIRMWARE_ID}.json"
 ```
 
-The helper loads `DBMAP_LAN_IP`, `DBMAP_ADMIN_TOKEN`, `DBMAP_HTTPS_PORT`, and `DBMAP_PUBLIC_BASE_PATH` from the project-root `.env` automatically; values already exported in the shell take precedence. The port defaults to `8443`, and the CA defaults to `shared/trust/ca.crt`. You can omit connection options for both listing and upload. `--hub-host`, `--hub-port`, `--base-path`, and `--ca` remain available as overrides. Run `uv run python scripts/hub_firmware.py` with no arguments to display help. Listing includes candidates. Keep `.env`, Wi-Fi passwords, bootstrap tokens, and firmware credentials private.
+The helper loads `DBMAP_LAN_IP`, `DBMAP_ADMIN_TOKEN`, `DBMAP_HTTPS_PORT`, and `DBMAP_PUBLIC_BASE_PATH` from that installation file; values already exported in the shell take precedence. The port defaults to `8443`, and the CA defaults to `shared/trust/ca.crt`. You can omit connection options for both listing and upload. `--hub-host`, `--hub-port`, `--base-path`, and `--ca` remain available as overrides. Run `uv run python scripts/hub_firmware.py` with no arguments to display help. Listing includes candidates. Keep `.env`, Wi-Fi passwords, bootstrap tokens, and firmware credentials private.
 
 List catalog entries without specifying the Hub host:
 

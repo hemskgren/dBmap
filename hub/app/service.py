@@ -397,7 +397,7 @@ def provision(db: Session, body: ProvisionRequest) -> ProvisionResponse:
         mqtt=MqttEndpoint(
             host=(
                 settings.local_mqtt_host
-                if body.mqtt_profile == "local"
+                if body.mqtt_profile == "local" or not settings.public_mqtt_host
                 else (
                     external_route["mqtt_host"]
                     if body.mqtt_profile == "external"
@@ -406,7 +406,7 @@ def provision(db: Session, body: ProvisionRequest) -> ProvisionResponse:
             ),
             port=(
                 settings.local_mqtt_port
-                if body.mqtt_profile == "local"
+                if body.mqtt_profile == "local" or not settings.public_mqtt_host
                 else (
                     external_route["mqtt_port"]
                     if body.mqtt_profile == "external"
