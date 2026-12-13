@@ -16,15 +16,24 @@
       "direction": "inbound"
     },
     {
-      "id": "regional.outbound.se-sth-01",
-      "principal_id": "se-sth-01",
+      "id": "regional.admin",
+      "principal_id": "regional-admin",
       "generation": 1,
-      "epoch": "se-sth-01-api-1",
-      "secret_env": "SE_STH_01_API_TOKEN",
-      "purpose": "peer API client",
+      "epoch": "regional-api-admin-1",
+      "secret_env": "DBMAP_ADMIN_TOKEN",
+      "purpose": "administration",
       "method": "bearer",
-      "direction": "outbound",
-      "optional": true
+      "direction": "inbound"
+    },
+    {
+      "id": "regional.viewer",
+      "principal_id": "regional-viewer",
+      "generation": 1,
+      "epoch": "regional-api-viewer-1",
+      "secret_env": "DBMAP_VIEWER_TOKEN",
+      "purpose": "read-only",
+      "method": "bearer",
+      "direction": "inbound"
     }
   ],
   "bootstrap_principals": [

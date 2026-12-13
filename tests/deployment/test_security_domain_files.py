@@ -33,13 +33,18 @@ def test_local_tracked_files_resolve_one_domain_and_regional_keeps_its_json(monk
     assert regional_loaded.status == "ready"
     assert regional_loaded.config.domain == "regional"
     assert [row.service for row in regional_loaded.config.participants] == ["hub"]
+    assert [row.id for row in regional_loaded.config.credentials] == [
+        "regional.bootstrap.admin",
+        "regional.admin",
+        "regional.viewer",
+    ]
 
-    monkeypatch.setenv("SP_SECURITY_DOMAIN", "se-sth-01")
+    monkeypatch.setenv("SP_SECURITY_DOMAIN", "hub-a")
     monkeypatch.setenv("SP_SECURITY_CONFIG", str(observations))
     monkeypatch.setenv("SP_SECURITY_SERVICE_ID", "observations")
     observations_loaded = load_security_config()
     assert observations_loaded.status == "ready"
-    assert observations_loaded.config.domain == "se-sth-01"
+    assert observations_loaded.config.domain == "hub-a"
     assert json.loads(observations.read_text(encoding="utf-8"))["domain"] == "local-01"
 
 

@@ -45,27 +45,32 @@ They are not implemented in `hub`.
    The environment bootstrap creates one admin and two members and creates the
    shared `Community Members` group. Existing passwords are not changed on
    restart.
-2. Set `REGIONAL_BIND_IP`, HTTP/HTTPS host ports and `REGIONAL_HOSTNAME`. The
+2. Set `DBMAP_LAN_IP`, `DBMAP_HTTP_PORT`, `DBMAP_HTTPS_PORT`, and `DBMAP_INSTALLATION_HOSTNAME`.
+   Set `DBMAP_ADMIN_TOKEN` and `DBMAP_VIEWER_TOKEN` to distinct random values of
+   at least 32 characters. Those are API bearer credentials. They are not the
+   bootstrap passwords and they are not the Local Hub peer tokens. The CLI uses
+   the viewer token for reads and the administrator token for changes. Web
+   sign-in continues to use the bootstrap usernames and passwords. The
    hostname or IP must resolve to the deployment and be included in the Nginx
    leaf certificate.
 3. This follows the Local Hub certificate layout while keeping Regional leaf
    material separate: service certificates live in
-   `regional/shared/<service>/certs/`, and public trust is in
-   `regional/shared/trust/ca.crt`. Certificate and key output paths are
-   operator-configurable through `.env`. The script uses the existing root
+   `deployments/regional/shared/<service>/certs/`, and public trust is in
+   `deployments/regional/shared/trust/ca.crt`. Certificate and key output paths are
+   operator-configurable through the installation environment file. The script uses the existing root
    repository CA by default: its host-only signing key and certificate are
    read from `../shared/ca/ca.key` and `../shared/trust/ca.crt`. The root CA
    serial file is used to avoid serial collisions.
 
    ```sh
-   cd regional
-   cp .env.example .env
-   # Edit .env securely, then:
-   ./gen-certs.sh
+   mkdir -p deployments/regional
+   cp regional/.env.example deployments/regional/.env
+   # Edit the installation environment securely, then:
+   ./regional/gen-certs.sh
    ```
 
    `gen-certs.sh` copies only the public CA certificate into
-   `regional/shared/trust/ca.crt` and writes separate `nginx`, `hub`, `opa`,
+   `deployments/regional/shared/trust/ca.crt` and writes separate `nginx`, `hub`, `opa`,
    and `web` leaf certificates and private keys under their service-specific
    `shared/<service>/certs/` directories, with the public CA certificate copied
    into each service directory to match the Local Hub layout. The root CA
@@ -82,8 +87,8 @@ They are not implemented in `hub`.
    ```
 
    Run these from any directory. The script selects `regional/compose.yaml`
-   and `regional/.env`. Browse to
-   `https://REGIONAL_HOSTNAME:REGIONAL_HTTPS_PORT/`. Install the existing CA
+   and `deployments/regional/.env`. Browse to
+   `https://DBMAP_INSTALLATION_HOSTNAME:DBMAP_HTTPS_PORT/`. Install the existing CA
    certificate on test clients to verify TLS. The HTTP listener redirects to
    HTTPS; choosing host port 443 requires no URL port suffix. Stop without
    deleting persistent records using `./scripts/dbmap-compose.sh regional down`.
@@ -96,8 +101,11 @@ They are not implemented in `hub`.
    Hub-to-Hub API URL in `<HUB_ID>_API_URL` is a separate setting.
 
    A new installation and a from-scratch rebuild use empty `regional-data` and
-   `regional-firmware` volumes. Compose mounts `deploy/regional/sp-security.json`
-   before the Hub process starts. Database-only reset and upgrade are separate
+   `regional-firmware` volumes. Compose mounts `deployments/regional/sp-security.json`
+   before the Hub process starts. The deployment wrapper creates that file from
+   `deploy/regional/sp-security.json` and the enabled Local Hub IDs when it is
+   absent. See [Regional installation security](../deployments/regional/README.md).
+   Database-only reset and upgrade are separate
    procedures in [SP Security operations](../docs/security-operations.md#installation-kinds).
    Username and password login remains the current human authentication path.
    Federated human identity is a future architecture package and is not part of
@@ -216,7 +224,7 @@ From the repository root, put the enrolled Local Hub's existing credential in
 the private root `.env` as `REGIONAL_HUB_TOKEN`. Set
 `REGIONAL_HUB_URL` to the certificate-valid Regional HTTPS origin. Use
 `DBMAP_REGIONAL_CA_FILE` if the public CA differs from the default
-`regional/shared/trust/ca.crt`. The CLI also accepts `--regional-url`,
+`deployments/regional/shared/trust/ca.crt`. The CLI also accepts `--regional-url`,
 `--regional-ca`, and the standard Local Hub connection arguments.
 
 ```sh
@@ -323,13 +331,13 @@ Local Hub. Do not copy it into `deploy/regional/sp-security.json`. Rotation
 issues the next generation and epoch. Recreate the Local Hub container after
 changing `DBMAP_REGIONAL_TOKEN`, `REGIONAL_HUB_TOKEN`, or their generation and epoch.
 
-In `regional/.env`, set `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN` for
+In `deployments/regional/.env`, set `<HUB_ID>_API_URL` and `<HUB_ID>_API_TOKEN` for
 each enrolled Local Hub that accepts these calls. For example, `local-01`
-uses `LOCAL_01_API_URL` and `LOCAL_01_API_TOKEN`, and `se-sth-01` uses
-`SE_STH_01_API_URL` and `SE_STH_01_API_TOKEN`. Two Local Hubs enroll
+uses `LOCAL_01_API_URL` and `LOCAL_01_API_TOKEN`, and `hub-a` uses
+`HUB_A_API_URL` and `HUB_A_API_TOKEN`. Two Local Hubs enroll
 independently when their Hub IDs differ. Connection IDs use lowercase
 letters, digits and separating hyphens. The token for each Hub must match that
-Hub's `DBMAP_REGIONAL_TOKEN`. Set `COMPOSE_PROJECT_NAME` in `regional/.env` before the first start. The
+Hub's `DBMAP_REGIONAL_TOKEN`. Set `COMPOSE_PROJECT_NAME` in `deployments/regional/.env` before the first start. The
 supported project is `dbmap-regional`. Deploy with
 [the deployment wrapper](../docs/deployment.md), not an exported shell
 variable. Remove one project with
@@ -344,7 +352,7 @@ with `GET /api/v1/local-hubs/{hub_id}/connection`.
 
 Regional administrators can view credential inventory, successful use, policy evidence and collection status. Set `SP_SECURITY_TRUSTED_PROXY_IPS` in the Regional Compose environment to the exact address of Regional Nginx on the shared Hub network to attribute inbound client IPs. This setting is independent of the Local Hub's trusted ingress.
 
-Regional outbound coverage comes from successful calls made by the configured Local peer client. `deploy/regional/sp-security.json` includes optional credential `regional.outbound.se-sth-01` for `SE_STH_01_API_TOKEN`. Add the same kind of row for another Hub ID, with its own id, principal, generation, and epoch. An empty variable stays `absent` and can be filled before or after enrollment. Recreate the Regional container after adding the row or the variable. A successful call updates that outbound credential and does not invent a source address. Inbound enrollment authentication updates `regional.inbound.<hub-id>` and uses the trusted Nginx ingress for source addresses. The Unix socket bridge applies to the Local sync CLI. See [SP Security operations](../docs/security-operations.md) for failure behavior, retention, active Rego verification, and upgrade and rollback guidance.
+Regional outbound coverage comes from successful calls made by the configured Local peer client. `deployments/regional/sp-security.json` holds optional outbound credentials, one for each enabled Local Hub ID. The deployment wrapper creates a missing file and leaves an existing file unchanged. See [Regional installation security](../deployments/regional/README.md). An empty variable stays `absent` and can be filled before or after enrollment. Recreate the Regional container after the generated file or the variable changes. A successful call updates that outbound credential and does not invent a source address. Inbound enrollment authentication updates `regional.inbound.<hub-id>` and uses the trusted Nginx ingress for source addresses. The Unix socket bridge applies to the Local sync CLI. See [SP Security operations](../docs/security-operations.md) for failure behavior, retention, active Rego verification, and upgrade and rollback guidance.
 
 ## Checks
 

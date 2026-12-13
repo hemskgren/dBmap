@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import installation
+import regional_security
 
 IDENTITY_LABEL = "io.dbmap.deployment."
 PROJECT_LABEL = "com.docker.compose.project"
@@ -734,6 +735,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             target = load_target(repo_root(), explicit)
         environment = isolated_environment(target)
+        if target.role == "regional":
+            regional_security.ensure_regional_security(repo_root())
         if rest == ["check"]:
             preflight(target, environment)
             print(summary(target, ["check"], "PASSED"))
