@@ -127,6 +127,9 @@ def test_one_cycle_prints_single_grouped_report(
         "is_file",
         lambda self: True if str(self).endswith("ca.crt") else Path.is_file(self),
     )
+    monkeypatch.setattr(keepalive, "load_simulator_environment", lambda: None)
+    monkeypatch.setenv("DBMAP_LOCAL_MQTT_HOST", "local-hub.example")
+    monkeypatch.setenv("DBMAP_LOCAL_MQTT_PORT", "8883")
     monkeypatch.setattr(
         keepalive.sys,
         "argv",
@@ -182,6 +185,9 @@ def test_cycle_with_failure_reports_and_exits_nonzero(
         return real_is_file(self)
 
     monkeypatch.setattr(keepalive.Path, "is_file", ca_ok)
+    monkeypatch.setattr(keepalive, "load_simulator_environment", lambda: None)
+    monkeypatch.setenv("DBMAP_LOCAL_MQTT_HOST", "local-hub.example")
+    monkeypatch.setenv("DBMAP_LOCAL_MQTT_PORT", "8883")
     monkeypatch.setattr(
         keepalive.sys,
         "argv",
@@ -236,6 +242,9 @@ def test_minimal_watch_uses_configured_local_tls_destination(
         if str(path).endswith("shared/trust/ca.crt")
         else real_is_file(path),
     )
+    monkeypatch.setattr(keepalive, "load_simulator_environment", lambda: None)
+    monkeypatch.setenv("DBMAP_LOCAL_MQTT_HOST", "local-hub.example")
+    monkeypatch.setenv("DBMAP_LOCAL_MQTT_PORT", "8883")
     monkeypatch.setattr(
         keepalive.sys,
         "argv",

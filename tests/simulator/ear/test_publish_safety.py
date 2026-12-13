@@ -16,6 +16,29 @@ import simulate_observation
 import simulate_scenario
 from publish_safety import BROKER_HOST, HUB_URL, NoRedirect
 
+
+def _installation_root(tmp_path: Path, body: str) -> None:
+    """A one-installation checkout. Settings live in the installation file."""
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / "compose-targets.json").write_text(
+        json.dumps(
+            {
+                "local-01": {
+                    "role": "local",
+                    "env_file": "deployments/local-01/.env",
+                    "compose_file": "compose.yaml",
+                    "hub_id_variable": "DBMAP_HUB_ID",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / ".env").write_text("LOCAL_01_ENABLED=true\n", encoding="utf-8")
+    installation = tmp_path / "deployments" / "local-01"
+    installation.mkdir(parents=True)
+    (installation / ".env").write_text(body, encoding="utf-8")
+
+
 PUBLISHERS = {
     "observation": simulate_observation.publish_payload,
     "keepalive": simulate_keepalive.publish_keepalive,
@@ -220,9 +243,9 @@ def test_cli_accepts_configured_local_destination_without_opt_in(
 def test_configured_local_tls_destination_does_not_need_opt_in(
     kind, monkeypatch, tmp_path, restore_loaded_project_environment, transport
 ):
-    (tmp_path / ".env").write_text(
+    _installation_root(
+        tmp_path,
         "DBMAP_LOCAL_MQTT_HOST=dotenv-hub.example\nDBMAP_LOCAL_MQTT_PORT=9883\n",
-        encoding="utf-8",
     )
     monkeypatch.setattr(publish_safety, "REPO_ROOT", tmp_path)
     monkeypatch.delenv("DBMAP_LOCAL_MQTT_HOST", raising=False)
@@ -240,9 +263,9 @@ def test_configured_local_tls_destination_does_not_need_opt_in(
 def test_scenario_observations_use_configured_local_destination(
     monkeypatch, transport, tmp_path, restore_loaded_project_environment
 ):
-    (tmp_path / ".env").write_text(
+    _installation_root(
+        tmp_path,
         "DBMAP_LOCAL_MQTT_HOST=dotenv-hub.example\nDBMAP_LOCAL_MQTT_PORT=9883\n",
-        encoding="utf-8",
     )
     monkeypatch.setattr(publish_safety, "REPO_ROOT", tmp_path)
     monkeypatch.delenv("DBMAP_LOCAL_MQTT_HOST", raising=False)
@@ -395,11 +418,11 @@ CLI_COMMANDS = [
 def test_project_env_destination_and_ca_defaults_for_each_cli(
     module, command, monkeypatch, tmp_path, restore_loaded_project_environment
 ):
-    (tmp_path / ".env").write_text(
+    _installation_root(
+        tmp_path,
         "DBMAP_LOCAL_MQTT_HOST=dotenv-hub.example\n"
         "DBMAP_LOCAL_MQTT_PORT=9883\n"
         "DBMAP_CA_FILE=custom/ca.pem\n",
-        encoding="utf-8",
     )
     monkeypatch.setattr(publish_safety, "REPO_ROOT", tmp_path)
     for key in ("DBMAP_LOCAL_MQTT_HOST", "DBMAP_LOCAL_MQTT_PORT", "DBMAP_CA_FILE"):
@@ -422,9 +445,9 @@ def test_project_env_destination_and_ca_defaults_for_each_cli(
 def test_process_environment_overrides_project_env_for_each_cli(
     module, command, monkeypatch, tmp_path, restore_loaded_project_environment
 ):
-    (tmp_path / ".env").write_text(
+    _installation_root(
+        tmp_path,
         "DBMAP_LOCAL_MQTT_HOST=dotenv-hub.example\nDBMAP_LOCAL_MQTT_PORT=9883\n",
-        encoding="utf-8",
     )
     monkeypatch.setattr(publish_safety, "REPO_ROOT", tmp_path)
     monkeypatch.setenv("DBMAP_LOCAL_MQTT_HOST", "process-hub.example")
@@ -447,9 +470,9 @@ def test_process_environment_overrides_project_env_for_each_cli(
 def test_explicit_cli_overrides_select_isolated_broker_for_each_cli(
     module, command, monkeypatch, tmp_path, restore_loaded_project_environment
 ):
-    (tmp_path / ".env").write_text(
+    _installation_root(
+        tmp_path,
         "DBMAP_LOCAL_MQTT_HOST=dotenv-hub.example\nDBMAP_LOCAL_MQTT_PORT=9883\n",
-        encoding="utf-8",
     )
     monkeypatch.setattr(publish_safety, "REPO_ROOT", tmp_path)
     monkeypatch.delenv("DBMAP_LOCAL_MQTT_HOST", raising=False)
@@ -481,9 +504,7 @@ def test_explicit_cli_overrides_select_isolated_broker_for_each_cli(
 def test_builtin_ca_default_is_repository_relative_for_each_cli(
     module, command, monkeypatch, tmp_path, restore_loaded_project_environment
 ):
-    (tmp_path / ".env").write_text(
-        "DBMAP_LOCAL_MQTT_HOST=local-hub.example\n", encoding="utf-8"
-    )
+    _installation_root(tmp_path, "DBMAP_LOCAL_MQTT_HOST=local-hub.example\n")
     monkeypatch.setattr(publish_safety, "REPO_ROOT", tmp_path)
     monkeypatch.delenv("DBMAP_CA_FILE", raising=False)
     module.load_simulator_environment()

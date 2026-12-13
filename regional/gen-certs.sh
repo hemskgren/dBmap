@@ -3,11 +3,18 @@ set -euo pipefail
 
 REGIONAL_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$REGIONAL_DIR"
+INSTALL_ENV="$REGIONAL_DIR/../deployments/regional/.env"
+ENV_FILE=""
+if [[ -f "$INSTALL_ENV" ]]; then
+  ENV_FILE="$INSTALL_ENV"
+elif [[ -f .env ]]; then
+  ENV_FILE=".env"
+fi
 
-if [[ -f .env ]]; then
+if [[ -n "$ENV_FILE" ]]; then
   while IFS='=' read -r key value; do
     case "$key" in
-      REGIONAL_CA_SOURCE_CERT_PATH|REGIONAL_CA_SIGNING_KEY_PATH|REGIONAL_CA_SERIAL_PATH|REGIONAL_CA_CERT_PATH|REGIONAL_HOSTNAME|REGIONAL_BIND_IP|REGIONAL_NGINX_CERT_PATH|REGIONAL_NGINX_KEY_PATH|REGIONAL_HUB_CERT_PATH|REGIONAL_HUB_KEY_PATH|REGIONAL_OPA_CERT_PATH|REGIONAL_OPA_KEY_PATH|REGIONAL_WEB_CERT_PATH|REGIONAL_WEB_KEY_PATH)
+      REGIONAL_CA_SOURCE_CERT_PATH|REGIONAL_CA_SIGNING_KEY_PATH|REGIONAL_CA_SERIAL_PATH|REGIONAL_CA_CERT_PATH|DBMAP_INSTALLATION_HOSTNAME|DBMAP_LAN_IP|REGIONAL_NGINX_CERT_PATH|REGIONAL_NGINX_KEY_PATH|REGIONAL_HUB_CERT_PATH|REGIONAL_HUB_KEY_PATH|REGIONAL_OPA_CERT_PATH|REGIONAL_OPA_KEY_PATH|REGIONAL_WEB_CERT_PATH|REGIONAL_WEB_KEY_PATH)
         value="${value#"${value%%[![:space:]]*}"}"
         if [[ "$value" == \"*\" ]]; then
           value="${value#\"}"
@@ -24,23 +31,23 @@ if [[ -f .env ]]; then
         printf -v "$key" '%s' "$value"
         ;;
     esac
-  done < .env
+  done < "$ENV_FILE"
 fi
 
 CA_CERT_SOURCE="${REGIONAL_CA_SOURCE_CERT_PATH:-../shared/trust/ca.crt}"
 CA_KEY="${REGIONAL_CA_SIGNING_KEY_PATH:-../shared/ca/ca.key}"
 CA_SERIAL="${REGIONAL_CA_SERIAL_PATH:-../shared/ca/ca.srl}"
-CA_CERT_TARGET="${REGIONAL_CA_CERT_PATH:-./shared/trust/ca.crt}"
-HOSTNAME="${REGIONAL_HOSTNAME:-regional.local}"
-BIND_IP="${REGIONAL_BIND_IP:-127.0.0.1}"
-NGINX_CERT="${REGIONAL_NGINX_CERT_PATH:-./shared/nginx/certs/nginx.crt}"
-NGINX_KEY="${REGIONAL_NGINX_KEY_PATH:-./shared/nginx/certs/nginx.key}"
-HUB_CERT="${REGIONAL_HUB_CERT_PATH:-./shared/hub/certs/hub.crt}"
-HUB_KEY="${REGIONAL_HUB_KEY_PATH:-./shared/hub/certs/hub.key}"
-OPA_CERT="${REGIONAL_OPA_CERT_PATH:-./shared/opa/certs/opa.crt}"
-OPA_KEY="${REGIONAL_OPA_KEY_PATH:-./shared/opa/certs/opa.key}"
-WEB_CERT="${REGIONAL_WEB_CERT_PATH:-./shared/web/certs/web.crt}"
-WEB_KEY="${REGIONAL_WEB_KEY_PATH:-./shared/web/certs/web.key}"
+CA_CERT_TARGET="${REGIONAL_CA_CERT_PATH:-../deployments/regional/shared/trust/ca.crt}"
+HOSTNAME="${DBMAP_INSTALLATION_HOSTNAME:-regional.local}"
+BIND_IP="${DBMAP_LAN_IP:-127.0.0.1}"
+NGINX_CERT="${REGIONAL_NGINX_CERT_PATH:-../deployments/regional/shared/nginx/certs/nginx.crt}"
+NGINX_KEY="${REGIONAL_NGINX_KEY_PATH:-../deployments/regional/shared/nginx/certs/nginx.key}"
+HUB_CERT="${REGIONAL_HUB_CERT_PATH:-../deployments/regional/shared/hub/certs/hub.crt}"
+HUB_KEY="${REGIONAL_HUB_KEY_PATH:-../deployments/regional/shared/hub/certs/hub.key}"
+OPA_CERT="${REGIONAL_OPA_CERT_PATH:-../deployments/regional/shared/opa/certs/opa.crt}"
+OPA_KEY="${REGIONAL_OPA_KEY_PATH:-../deployments/regional/shared/opa/certs/opa.key}"
+WEB_CERT="${REGIONAL_WEB_CERT_PATH:-../deployments/regional/shared/web/certs/web.crt}"
+WEB_KEY="${REGIONAL_WEB_KEY_PATH:-../deployments/regional/shared/web/certs/web.key}"
 
 if [[ ! -r "$CA_CERT_SOURCE" || ! -r "$CA_KEY" ]]; then
   echo "Existing CA certificate/key are required. Initialize the repository CA first; the signing key remains host-only." >&2
@@ -105,6 +112,6 @@ for cert_path in "$NGINX_CERT" "$HUB_CERT" "$OPA_CERT" "$WEB_CERT"; do
   chmod 644 "$service_cert_dir/ca.crt"
 done
 
-echo "Regional leaf certificates written under $REGIONAL_DIR/shared/<service>/certs."
+echo "Regional leaf certificates written under deployments/regional/shared/<service>/certs."
 echo "Regional CA trust certificate written to $CA_CERT_TARGET."
 echo "The CA signing key was used only on the host and was not copied into runtime paths."
