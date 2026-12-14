@@ -85,6 +85,8 @@ Deployment commands are in [Deployment](./deployment.md). Generate certificates 
 ./scripts/dbmap-compose.sh local-01 up --build -d
 ```
 
+For the separate offline CA workflow and operator training, see [Offline certificate authority tooling](./pki-offline.md).
+
 The CA stays at `shared/trust/ca.crt` and `shared/ca/ca.key`. Leaves are written under that installation's runtime directory, `deployments/<name>/shared/<service>/certs/`, from `DBMAP_INSTALL_DIR`. Local-01 uses `deployments/local-01`. Local-02 uses `deployments/local-02`. The directory name is the Compose service name: `hub`, `web`, `observations`, `nginx`, `mosquitto`, `opa`, `operations`, and `firmware-builder`. Nginx publishes HTTPS on `DBMAP_HTTPS_PORT` (default `8443`); Mosquitto publishes `DBMAP_MQTT_PUBLISH_PORT` (default `8883`) on `DBMAP_LAN_IP` and keeps listening on `8883` inside the project network. Hub API, web, and OPA stay on the Compose network.
 
 - Optional path prefix: `DBMAP_PUBLIC_BASE_PATH=/dbmap` (or empty for `/`).
