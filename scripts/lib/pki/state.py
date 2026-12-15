@@ -181,6 +181,23 @@ def write_new(path, data):
         os.fsync(handle.fileno())
 
 
+
+def replace_json(path, value, *, mode=0o600):
+    """Durably replace a JSON file within its containing filesystem."""
+    fd, temporary = tempfile.mkstemp(prefix=".pki-", dir=path.parent)
+    staged = Path(temporary)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            os.fchmod(handle.fileno(), mode)
+            handle.write(encode(value))
+            handle.flush()
+            os.fsync(handle.fileno())
+        staged.replace(path)
+        sync(path.parent)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def backup_payload(snapshot):
     files = {str(relative): base64.b64encode(path.read_bytes()).decode()
              for relative, path in safe_files(snapshot)}

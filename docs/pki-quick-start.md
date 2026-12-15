@@ -116,6 +116,24 @@ partitions, mappings and host paths before any retry.
 | `/mnt/sp-pki-lab/$lab_environment/` | `root/` and `ica/` mountpoints. |
 | `/var/lib/sp-pki-lab/$lab_environment/` | Independent Lab recovery records. |
 
+### Optional credential references
+
+A reference is a non-secret lookup label, such as a password-manager
+entry name or custody record ID. Never put a passphrase, fragment, or
+hint in a reference. Supply labels at preparation with, for example,
+`--root-credential-ref 'vault:Lab Root' --ica-credential-ref 'custody:LAB-010'`.
+For already prepared Lab media, a custodian can update the registry metadata:
+
+```bash
+sudo python3 scripts/pki/credential_reference.py \
+  "/etc/sp-pki/$lab_environment/ica.json" --reference 'vault:Lab ICA'
+```
+
+**Expect** — `PASS  Registry metadata updated`. **Changes** — The selected
+registry only. The USB and encryption keys are untouched. Use `--clear`
+to remove the reference. **If it fails** — Check that you selected the
+approved Lab registry and use a `vault:` or `custody:` reference.
+
 ## 4. Qualify on physical media
 
 **Where** — Same workstation, as the non-root operator in a local terminal.
@@ -127,15 +145,23 @@ python3 scripts/pki/lab.py production-usb --device "$usb" \
 ```
 
 **Expect** — `PASS  Verify physical ica mount` and later PASS checks for
-release and audit verification. The tool prints the unlock and mount commands.
+release and audit verification. Before each unlock, the tool shows the
+environment, Root or ICA purpose and credential reference (or directs you
+to your custody record). Enter the LUKS passphrase at the UDisks prompt.
+A separate sudo prompt may follow for mounting.
 Follow its prompt to record the ICA pins. Take all non-loopback interfaces
 down before the **Root ceremony**. Reconnect after Root is locked.
 **Changes** — Creates disposable CA state and releases a Lab bundle. The
 retained workspace contains `result.json`, `original-root/ca.pem`,
 `batch/release/`, and `batch/sealed/ica-backup.gpg`. Use the printed report
-paths. **If it fails** — Inspect the committed workspace. After issuance,
-retry the printed finalize command with the same batch and serial.
-Do not reissue to retry. Check reference [physical run and recovery](./pki-offline.md#run-physical-qualification)
+paths. **If it fails** — Use the displayed credential and correct storage or
+permission failures, then retry in the same prompt. A failed unlock
+never advances to mount. Type `stop` at a storage prompt or decline the
+next step to stop. After a normal stop, rerun the same command with
+`--resume --workspace /tmp/RETAINED_RUN`. Completed CA commands are
+skipped. A command interrupted after it may have committed requires
+audit/state reconciliation before continuing. Do not reissue to retry.
+Check reference [physical run and recovery](./pki-offline.md#run-physical-qualification)
 for optional SSH and external backup checks.
 
 ## 5. Inspect and verify

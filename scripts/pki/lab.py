@@ -74,7 +74,7 @@ class Lab:
             if argv[0] in {"verify-state", "verify-backup", "certificate", "csr", "crl"}:
                 self.evidence[title] = result
             if self.guided:
-                print(state.encode(result).decode().rstrip())
+                print("\n".join(pki_inspect.human_lines(result)))
             return result
 
         return self.step(title, [sys.executable, str(SCRIPTS / "pki_inspect.py"), *argv],
@@ -320,6 +320,7 @@ def main():
     parser.add_argument("workflow", choices=("automated", "guided", "production-simulated", "production-usb"))
     parser.add_argument("--workspace", type=Path, help="new directory outside the repository")
     parser.add_argument("--operator", default=getpass.getuser())
+    parser.add_argument("--resume", action="store_true", help="resume an existing physical qualification workspace")
     parser.add_argument("--device", type=Path, help="whole dedicated USB disk selected by /dev/disk/by-id")
     parser.add_argument("--inspect-only", action="store_true", help="identify physical test media without opening it")
     parser.add_argument("--root-storage", type=Path, help="approved test Root registry")
@@ -344,11 +345,18 @@ def main():
             raise ValueError("Physical qualification requires an explicit --device")
         if interactive and not sys.stdin.isatty():
             raise ValueError("Guided and physical qualification require an interactive terminal")
+        if args.resume and (args.workflow != "production-usb" or not args.workspace or args.inspect_only):
+            raise ValueError("--resume requires production-usb and an existing --workspace")
         if args.workspace:
             directory = state.private_workspace(args.workspace)
             if any((parent / "current").exists() for parent in directory.parents):
                 raise ValueError("Lab workspace cannot be nested inside existing CA state")
-            directory.mkdir(mode=0o700)
+            if args.resume:
+                state.require_private_directory(directory)
+                if not (directory / "qualification-state.json").is_file():
+                    raise ValueError("This workspace has no physical qualification journal")
+            else:
+                directory.mkdir(mode=0o700)
         else:
             directory = Path(tempfile.mkdtemp(prefix="dbmap-pki-lab-", dir="/tmp"))
         lab = Lab(directory, interactive, args.operator)
@@ -359,7 +367,13 @@ def main():
             for check in lab.results:
                 print(f"{check['result']}  {check['step']}")
         elif args.workflow == "production-usb":
-            qualification.USB(lab, args).run()
+            with state.locked(directory, True):
+                usb = qualification.USB(lab, args)
+                try:
+                    usb.run()
+                except BaseException:
+                    usb.cleanup()
+                    raise
         else:
             lab.run()
     except (ValueError, OSError, KeyError, EOFError, KeyboardInterrupt) as error:
@@ -388,7 +402,10 @@ def main():
         }
         summary["ca_workspaces"].update(lab.qualification_workspaces)
         result_path = lab.directory / "result.json"
-        state.write_new(result_path, state.encode(summary))
+        if args.resume:
+            state.replace_json(result_path, summary)
+        else:
+            state.write_new(result_path, state.encode(summary))
         print(f"{summary['result']}  {sum(step['result'] == 'PASS' for step in lab.results)} passed steps. "
               f"Retained workspace and artifacts in {lab.directory}. Summary  {result_path}")
         for path in summary["retained"]:

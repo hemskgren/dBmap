@@ -20,11 +20,20 @@ def validate_target(snapshot, args):
     return settings
 
 
+
+class OperationDeclined(ValueError):
+    """The operator stopped before the controlled operation began."""
+
+
 def confirm(args, ca_name):
     if args.mode == "production" or getattr(args, "qualify_storage", False) or args.command == "lab-destroy":
         challenge = f"{args.mode}/{args.environment}/{ca_name}/{args.command}"
-        if not sys.stdin.isatty() or input(f"{args.workspace}\nType {challenge} to proceed: ") != challenge:
-            raise ValueError("Explicit operator confirmation required")
+        try:
+            accepted = sys.stdin.isatty() and input(f"{args.workspace}\nType {challenge} to proceed: ") == challenge
+        except (EOFError, KeyboardInterrupt) as error:
+            raise OperationDeclined("Explicit operator confirmation required") from error
+        if not accepted:
+            raise OperationDeclined("Explicit operator confirmation required")
 
 
 def stage_public(stage, args, output):

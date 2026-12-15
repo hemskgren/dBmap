@@ -51,6 +51,9 @@ def parse(argv=None):
     parser.add_argument("--device", type=Path, required=True, help="whole disk /dev/disk/by-id/usb-*")
     parser.add_argument("--environment", required=True, help="new lab-ops-* environment")
     parser.add_argument("--operator", required=True, help="local non-root account that will run qualification")
+    for role in ("root", "ica"):
+        parser.add_argument(f"--{role}-credential-ref",
+                            help="optional non-secret vault: or custody: locator; never pass a password or hint")
     parser.add_argument("--protect-registry", action="append", type=Path, default=[],
                         help="additional production registry outside /etc/sp-pki")
     action = parser.add_mutually_exclusive_group()
@@ -245,6 +248,15 @@ def plan(args):
     untested = any(item["status"] == "NOT TESTED" for item in host.values())
     status = ("preflight rejected" if blockers else "ready for confirmation" if apply_requested else
               "plan passed; apply prerequisites not fully tested" if untested else "plan passed")
+    for volume in volumes:
+        reference = getattr(args, f"{volume['role']}_credential_ref", None)
+        if reference is not None:
+            try:
+                volume["credential_ref"] = storage.credential_reference(reference)
+            except ValueError as error:
+                check(f"{volume['role'].upper()} credential reference", False, str(error))
+    if blockers:
+        status = "preflight rejected"
     return {
         **inventory, "environment": args.environment, "operator": args.operator,
         "capacity_minimum_bytes": MINIMUM_BYTES, "partition_plan": "GPT, 256 MiB Root, remainder ICA",
@@ -391,6 +403,8 @@ def provision_volume(args, operation, volume, number, partition_id, passphrase, 
             "partition_uuid": matches[0]["partuuid"], "luks_uuid": luks, "filesystem_uuid": filesystem,
             "label": volume["label"], "records": operation["records"],
         }
+        if "credential_ref" in volume:
+            entry["credential_ref"] = volume["credential_ref"]
         run("mount", "-t", "ext4", "-o", "rw,nodev,nosuid,noexec", str(path), str(mount))
         mounted = True
         storage.prepare_empty_lab_mount(entry, operator.pw_uid, operator.pw_gid)
@@ -409,8 +423,13 @@ def apply(args, operation, *, on_mutation=None):
     if operation["blockers"]:
         raise ValueError("Preparation refused before confirmation. " + " | ".join(operation["blockers"]))
     confirm_device(operation)
-    root = credential("Root")
-    ica = credential("ICA", distinct_from=root)
+    def prompt(role, *, distinct_from=None):
+        reference = getattr(args, f"{role.lower()}_credential_ref", None)
+        print(storage.credential_guidance(role.lower(), args.environment, reference), file=sys.stderr)
+        return credential(role, distinct_from=distinct_from)
+
+    root = prompt("Root")
+    ica = prompt("ICA", distinct_from=root)
     operator = pwd.getpwnam(args.operator)
     partition_ids = [str(uuid.uuid4()) for _ in range(2)]
     layout = (f'label: gpt\nsize=256MiB, uuid={partition_ids[0]}, name="dBmap Lab Root"\n'
@@ -477,6 +496,8 @@ def render_plan(operation, verbose=False):
     for volume in operation["volumes"]:
         lines += [f"  {volume['role']}  {volume['label']}  {volume['mount']}",
                   f"    Registry  {volume['registry']}"]
+        if "credential_ref" in volume:
+            lines.append(f"    Credential reference  {volume['credential_ref']}")
     lines += ["Planned changes", "  Confirmed apply erases the selected disk, creates both Lab volumes and locks them.",
               f"  Independent records  {operation['records']}", "Blockers and remediation"]
     lines.extend(f"  FAIL  {blocker}" for blocker in operation["blockers"])

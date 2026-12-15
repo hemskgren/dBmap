@@ -569,8 +569,10 @@ authorized writable mount with an owner-only root and hard-link support.
 Omit it to exercise the pending transfer status. Add `--json` for the
 final machine-readable report on stdout. Guidance remains on stderr.
 
-Follow the printed unlock and mount commands. The example uses UDisks
-unlock and an explicitly authorized mount at the registered path. Record
+Follow the guided storage prompt. It names the environment, volume role,
+and optional non-secret registry `credential_ref` before invoking UDisks
+unlock. It validates the cleartext mapping before invoking the authorized
+mount and rechecks the verified mount before any CA operation. Record
 the mapper name actually created by the workstation and qualify normal
 unmount and lock with the local policy. Unlock ICA to prepare
 its CSR, then close it. Bring every non-loopback interface down before
@@ -589,9 +591,15 @@ that were not exercised.
 A lock or transfer failure leaves the reports and the batch in place. Use
 the exact printed `offline.py` finalize command with the same batch and
 serial, or the transfer command with the same destination. Do not reissue
-or revoke to retry a batch. For a stop earlier in the ceremony, inspect the
-guarded workspace and use the printed individual commands to continue
-from committed state. A fresh qualification run refuses existing CA state.
+or revoke to retry a batch. For a guided stop, retry the same qualification or recovery command with
+`--resume --workspace RETAINED_RUN` and the same device, registries and inputs.
+The private journal skips recorded CA operations. If a non-repeatable
+command was interrupted mid-operation, the runner refuses automatic replay.
+Inspect the audit and committed state and continue with reviewed individual
+commands. If termination left an open mount, close the registered volume
+before resuming. A fresh qualification run refuses existing CA state.
+The registry reference is only a lookup label. It does not change the LUKS
+credential, encryption keys, identity pins, or Root offline requirement.
 
 ### Witnessed second-machine ICA recovery
 

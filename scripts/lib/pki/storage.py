@@ -10,6 +10,19 @@ from pathlib import Path
 from . import state
 
 
+def credential_reference(value):
+    """A public locator, never an unlock credential or password hint."""
+    if not isinstance(value, str) or not re.fullmatch(r"(?:vault|custody):[A-Za-z0-9][A-Za-z0-9 ._/-]{0,79}", value):
+        raise ValueError("Use a non-secret reference such as vault:Lab Root or custody:LAB-042")
+    return value
+
+
+def credential_guidance(role, environment, reference=None):
+    purpose = "offline Root CA ceremony" if role == "root" else "ICA qualification or recovery sessions"
+    reference = credential_reference(reference) if reference is not None else "use your independent custody record"
+    return f"{environment} | {role.upper()} volume | {purpose}\nCredential reference: {reference}"
+
+
 def registry(path, *, qualification=False):
     if path is None:
         raise ValueError("Production requires --storage with an approved storage registry")
@@ -39,6 +52,8 @@ def registry(path, *, qualification=False):
     for field in ("fingerprint", "audit_key_sha256"):
         if field in entry and not re.fullmatch(r"[0-9a-f]{64}", entry[field]):
             raise ValueError(f"Invalid storage registry {field}")
+    if "credential_ref" in entry:
+        credential_reference(entry["credential_ref"])
     return entry
 
 
@@ -68,13 +83,18 @@ def check_mapping(mapper, partition, luks_uuid):
     return mapped
 
 
-def devices(entry):
-    mapper = Path("/dev/mapper") / entry["mapper"]
+def approved_partition(entry):
     partition = Path("/dev/disk/by-partuuid") / entry["partition_uuid"]
-    if not mapper.exists():
-        raise ValueError("Expected encrypted mapper is locked or missing")
     if device_number(Path("/dev/disk/by-id") / entry["device_id"]) != device_number(partition):
         raise ValueError("Incorrect physical device identity")
+    return partition
+
+
+def devices(entry):
+    mapper = Path("/dev/mapper") / entry["mapper"]
+    if not mapper.exists():
+        raise ValueError("Expected encrypted mapper is locked or missing")
+    partition = approved_partition(entry)
     mapped = check_mapping(mapper, partition, entry["luks_uuid"])
     filesystem = Path("/dev/disk/by-uuid") / entry["filesystem_uuid"]
     if device_number(filesystem) != mapped:

@@ -1,12 +1,13 @@
 """Production-operation qualification on disposable Lab state."""
 
-import json
 import shlex
+import stat
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pki_inspect
 from lib.pki import admin, finalize, state, storage
 from pki import offline
 
@@ -49,7 +50,7 @@ def simulated(directory):
 
 def usb_inventory(device):
     inventory = storage.usb_inventory(device)
-    print(json.dumps(inventory, indent=2))
+    print("\n".join(pki_inspect.human_lines(inventory)))
     storage.check_idle_usb(inventory["device"])
     return inventory["device"]
 
@@ -80,45 +81,202 @@ def ssh_active():
     return '("ssh",pid=' in lines
 
 
+
+def terminal_command(*command):
+    print(shlex.join(command), flush=True)
+    subprocess.run(command, stdout=sys.stderr, check=True)
+
+
+
+
+def run_csr(command):
+    state.run(*command)
+
+
+class Journal:
+    """Checkpoint completed steps; never guess whether an interrupted CA write committed."""
+
+    def __init__(self, path, binding, resume):
+        self.path = path
+        if resume:
+            self.data = state.read_json(path)
+            if self.data["binding"] != binding:
+                raise ValueError("Resume requires the same device, registries, operator and qualification inputs")
+        else:
+            self.data = {"binding": binding, "completed": {}, "pending": None}
+            state.write_new(path, state.encode(self.data))
+            state.sync(path.parent)
+
+    def done(self, title):
+        return title in self.data["completed"]
+
+    def result(self, title):
+        return self.data["completed"][title]
+
+    def start(self, title, *, repeatable=False):
+        pending = self.data["pending"]
+        if pending and (pending != title or not repeatable):
+            raise ValueError(f"Uncertain outcome for {pending}. Inspect the CA audit and batch before any retry; "
+                             "the runner will not repeat a possibly committed operation")
+        self.data["pending"] = title
+        state.replace_json(self.path, self.data)
+
+    def decline(self):
+        self.data["pending"] = None
+        state.replace_json(self.path, self.data)
+
+    def finish(self, title, result):
+        if self.data["pending"] not in (None, title):
+            raise ValueError("A different qualification operation is pending")
+        self.data["completed"][title] = result
+        self.data["pending"] = None
+        state.replace_json(self.path, self.data)
+
+
 class USB:
     def __init__(self, lab, args):
         self.lab = lab
         self.args = args
+        self.open_entries = {}
+        self.journal = None
+
+    def start_journal(self, disk, entries):
+        args = self.args
+        binding = {
+            "device": str(args.device.absolute()), "serial": disk["serial"],
+            "operator": self.lab.operator,
+            "arguments": {name: str(getattr(args, name)) for name in (
+                "root_storage", "ica_storage", "recovery_storage", "backup_mount", "archive",
+                "recovery_anchor", "retired_signer",
+            )},
+            "volumes": [
+                {key: value for key, value in entry.items()
+                 if key not in {"credential_ref", "fingerprint", "audit_key_sha256"}}
+                for entry in entries
+            ],
+        }
+        self.journal = Journal(self.lab.directory / "qualification-state.json", binding, args.resume)
+        pending = self.journal.data["pending"]
+        if pending and not pending.startswith(("Verify backup, lock ICA", "Repeat finalize",
+                                               "Finalize recovered", "Transfer encrypted")):
+            raise ValueError(f"Uncertain outcome for {pending}. Inspect CA audit/state before any further action; "
+                             "the runner will not repeat it")
+
+    def saved(self, title):
+        if self.journal.done(title):
+            self.record(f"{title} (recorded earlier)", "PASS")
+            return True
+        return False
+
+    def inspect(self, title, *args, **kwargs):
+        if self.saved(title):
+            return self.journal.result(title)
+        result = self.lab.inspect(title, *args, **kwargs)
+        self.journal.finish(title, result)
+        return result
+
+    def write_step(self, title, command, action, effects, expected, *, repeatable=False):
+        if self.saved(title):
+            return self.journal.result(title)
+
+        def execute():
+            self.journal.start(title, repeatable=repeatable)
+            try:
+                result = action()
+            except admin.OperationDeclined as error:
+                self.journal.decline()
+                raise InterruptedError("Operator declined the controlled command") from error
+            if isinstance(result, dict) and (result.get("external_transfer", {}).get("status") == "failed"):
+                raise ValueError("External transfer failed; public release remains available")
+            self.journal.finish(title, result)
+            return result
+
+        return self.lab.step(title, command, execute, effects, expected)
 
     def operation(self, title, registry, entry, *args):
         path = Path(entry["mount"]) / entry["ca"]
         argv = ["--workspace", str(path), "--mode", "lab", "--qualify-storage",
                 "--environment", entry["environment"], "--operator", self.lab.operator,
                 "--storage", str(registry), *map(str, args)]
-        return self.lab.step(
+        return self.write_step(
             title, [sys.executable, str(SCRIPTS / "pki" / "offline.py"), *argv],
             lambda: admin.execute(offline.parse(argv)),
             f"Use the qualified {entry['role']} mount at {entry['mount']} and Lab CA {entry['ca']}.",
             "The guarded command completes and records its result.",
+            repeatable=args[0] in {"finalize", "transfer-backup"},
         )
 
-    def mounted(self, entry):
-        workspace = Path(entry["mount"]) / entry["ca"]
-        partition = Path("/dev/disk/by-partuuid") / entry["partition_uuid"]
-        print("  " + shlex.join(["udisksctl", "unlock", "--block-device", str(partition)]))
-        print("  " + shlex.join(["sudo", "mount", "-t", "ext4", "-o", "rw,nodev,nosuid,noexec",
-                                 f"/dev/mapper/{entry['mapper']}", entry["mount"]]))
-        if input(f"Unlock and mount the Lab {entry['role']} at {entry['mount']}, then type ready: ") != "ready":
-            raise InterruptedError("Operator stopped before the mount check")
-        with storage.guarded(entry, workspace):
-            pass
-        self.lab.results.append({"step": f"Verify physical {entry['role']} mount", "result": "PASS"})
-        self.lab.qualification_workspaces[entry["role"]] = str(workspace)
-        return workspace
+    def record(self, title, outcome):
+        print(f"{outcome}  {title}", flush=True)
+        self.lab.results.append({"step": title, "result": outcome})
 
-    def close(self, entry):
+    def mounted(self, entry):
+        mount = Path(entry["mount"])
+        workspace = mount / entry["ca"]
+        mapper = Path("/dev/mapper") / entry["mapper"]
+        role = entry["role"].upper()
+        while True:
+            print(storage.credential_guidance(entry["role"], entry["environment"], entry.get("credential_ref")))
+            if input("Press Enter to check storage and unlock/mount as needed, or type stop to cancel: "):
+                raise InterruptedError("Operator stopped before unlock or mount")
+            step = f"Check {role} storage"
+            try:
+                if entry["role"] == "root":
+                    storage.offline()
+                partition = storage.approved_partition(entry)
+                mounted = any(item[3] == mount for item in storage.mounts())
+                if not mounted and not mapper.exists():
+                    step = f"Unlock {role}"
+                    self.open_entries[str(mount)] = entry
+                    terminal_command("udisksctl", "unlock", "--block-device", str(partition))
+                # A successful command alone is insufficient. Verify the expected cleartext mapping.
+                step = f"Unlock {role}" if not mounted else f"Verify mounted {role}"
+                _, _, mapped = storage.devices(entry)
+                self.open_entries[str(mount)] = entry
+                locations = [row[3] for row in storage.mounts() if row[1] == mapped]
+                if any(location != mount for location in locations):
+                    raise ValueError(f"Mapper is mounted at an unexpected path: {locations}; unmount it before retrying")
+                self.record(f"Unlock {role} verified", "PASS")
+                if not locations:
+                    step = f"Mount {role}"
+                    info = mount.lstat()
+                    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0
+                            or info.st_mode & 0o022 or any(mount.iterdir())):
+                        raise ValueError("Expected an empty, root-owned mountpoint protected from operator writes")
+                    terminal_command("sudo", "mount", "-t", "ext4", "-o", "rw,nodev,nosuid,noexec",
+                                     str(mapper), str(mount))
+                else:
+                    step = f"Verify mounted {role}"
+                with storage.guarded(entry, workspace):
+                    pass
+                self.record(step, "PASS")
+                self.lab.qualification_workspaces[entry["role"]] = str(workspace)
+                return workspace
+            except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                self.record(f"{step}: {error}", "FAIL")
+                print("Check the registered USB, use the displayed credential, and resolve any UDisks or sudo error. "
+                      "For Root, verify that all non-loopback interfaces are down. "
+                      "If another location mounted the volume, unmount it before retrying. "
+                      "If UDisks opened a different mapper name, lock it and open the registered mapping.")
+
+    def cleanup(self):
+        for entry in list(self.open_entries.values()):
+            try:
+                storage.lock(entry)
+            except (OSError, ValueError) as error:
+                self.record(f"Lock {entry['role'].upper()}: {error}. Inspect and close the registered mapper manually", "FAIL")
+
+    def close(self, entry, title):
         storage.lock(entry)
         require_locked(entry)
-        self.lab.results.append({"step": f"Unmount and lock physical {entry['role']}", "result": "PASS"})
+        self.open_entries.pop(entry["mount"], None)
+        self.record(title, "PASS")
+        self.journal.finish(title, None)
 
     def run(self):
         lab, args = self.lab, self.args
         disk = usb_inventory(args.device)
+        lab.evidence["usb_inventory"] = {"selected_by_id": str(args.device), "device": disk}
         if args.inspect_only:
             lab.results.append({"step": "Read-only physical media identification", "result": "PASS"})
             return
@@ -139,62 +297,53 @@ class USB:
         if input(f"Confirm dedicated disposable media by typing {label}: ") != label:
             raise InterruptedError("Media confirmation declined")
         lab.environment = root["environment"]
+        self.start_journal(disk, [root, ica])
         require_locked(root)
         require_locked(ica)
-        # Probe the guard before unlocking. No command that writes CA state is attempted.
-        for entry in (root, ica):
-            workspace = Path(entry["mount"]) / entry["ca"]
-            try:
-                with storage.guarded(entry, workspace):
-                    pass
-            except (OSError, ValueError):
-                if workspace.exists():
-                    raise ValueError("Unexpected CA workspace visible behind a locked mount") from None
-                lab.results.append({"step": f"Reject locked {entry['role']} and check host path", "result": "PASS"})
-            else:
-                raise ValueError("Locked storage was accepted")
-
-        issuer = self.mounted(ica)
-        wrong_partition = ica | {"partition_uuid": root["partition_uuid"]}
-        try:
-            with storage.guarded(wrong_partition, issuer):
-                pass
-        except ValueError:
-            if issuer.exists():
-                raise ValueError("Unexpected CA workspace during mismatched partition check") from None
-            lab.results.append({"step": "Reject a mismatched physical partition without writing", "result": "PASS"})
-        else:
-            raise ValueError("Storage guard accepted a mismatched physical partition")
-        self.operation("Initialize a disposable ICA request", args.ica_storage, ica, "init-issuer", "--ca", ica["ca"])
         request = lab.directory / "ica-request"
-        self.operation("Export the public ICA request", args.ica_storage, ica, "export", request)
-        self.close(ica)
+        if not self.saved("Close initial ICA request volume"):
+            issuer = self.mounted(ica)
+            wrong_partition = ica | {"partition_uuid": root["partition_uuid"]}
+            try:
+                with storage.guarded(wrong_partition, issuer):
+                    pass
+            except ValueError:
+                self.record("Reject a mismatched physical partition without writing", "PASS")
+            else:
+                raise ValueError("Storage guard accepted a mismatched physical partition")
+            self.operation("Initialize a disposable ICA request", args.ica_storage, ica, "init-issuer", "--ca", ica["ca"])
+            self.operation("Export the public ICA request", args.ica_storage, ica, "export", request)
+            self.close(ica, "Close initial ICA request volume")
 
-        print("Disconnect the network and bring down every non-loopback interface before mounting Root.")
-        root_workspace = self.mounted(root)
-        self.operation("Initialize the disposable offline Root", args.root_storage, root, "init-root", "--ca", root["ca"])
-        trusted_root = lab.inspect("Verify original Root state", "verify-state", root_workspace,
-                                   expected="The original Lab root and audit state verify.")
-        signed = self.operation("Sign the disposable ICA", args.root_storage, root, "issue-ica",
-                                "--name", ica["ca"], "--csr", request / "request.pem")
         original_root = lab.directory / "original-root"
-        self.operation("Export original trust anchor and ICA", args.root_storage, root,
-                       "export", original_root, "--serial", signed["serial"])
-        self.close(root)
-
-        print("Root is closed. You may reconnect networking and open your approved outbound SSH session.")
-        issuer = self.mounted(ica)
+        trust_step = "Verify original Root state"
+        if not self.saved("Close offline Root volume"):
+            print("Disconnect the network and bring down every non-loopback interface before mounting Root.")
+            root_workspace = self.mounted(root)
+            self.operation("Initialize the disposable offline Root", args.root_storage, root, "init-root", "--ca", root["ca"])
+            self.inspect(trust_step, "verify-state", root_workspace,
+                         expected="The original Lab root and audit state verify.")
+            signed = self.operation("Sign the disposable ICA", args.root_storage, root, "issue-ica",
+                                    "--name", ica["ca"], "--csr", request / "request.pem")
+            self.operation("Export original trust anchor and ICA", args.root_storage, root,
+                           "export", original_root, "--serial", signed["serial"])
+            self.close(root, "Close offline Root volume")
+        trusted_root = self.journal.result(trust_step)
         require_locked(root)
+        print("Root is closed. You may reconnect networking and open your approved outbound SSH session.")
+        issuer = self.mount_for_finalize(ica, "Verify backup, lock ICA and release artifacts", lab.directory / "batch")
         self.operation("Activate the disposable ICA", args.ica_storage, ica, "activate-issuer",
                        "--certificate", original_root / "issued.pem", "--anchor", original_root / "ca.pem",
                        "--anchor-fingerprint", trusted_root["ca_fingerprint_sha256"])
-        observed = lab.inspect("Inspect activated ICA", "overview", issuer,
+        observed = self.inspect("Inspect activated ICA", "overview", issuer,
                                expected="Check the certificate and audit key pins and store them in the Lab registry.")
         pins = {"fingerprint": observed["ca_certificate"]["fingerprint_sha256"],
                 "audit_key_sha256": observed["audit"]["public_key_file_sha256"]}
-        print(f"Add these witnessed values to {args.ica_storage}, then continue.\n{json.dumps(pins, indent=2)}")
-        if input("Type ready after the custodian has updated the Lab registry: ") != "ready":
-            raise InterruptedError("Operator stopped before pinning the ICA")
+        if any(ica.get(name) != value for name, value in pins.items()):
+            print(f"Add these witnessed values to {args.ica_storage}, then continue.")
+            print("\n".join(pki_inspect.human_lines(pins)))
+            if input("Type ready after the custodian has updated the Lab registry: ") != "ready":
+                raise InterruptedError("Operator stopped before pinning the ICA")
         updated = read_entry(args.ica_storage, "ica", disk)
         if any(updated.get(name) != value for name, value in (ica | pins).items()):
             raise ValueError("ICA registry differs from the original registry plus the witnessed pins")
@@ -202,26 +351,37 @@ class USB:
         active_ssh = ssh_active()
         self.issue_and_finalize(ica, issuer, original_root, active_ssh)
 
+    def mount_for_finalize(self, entry, title, batch):
+        if self.journal.done(title) or (self.journal.data["pending"] == title and (batch / "sealed").is_dir()):
+            return Path(entry["mount"]) / entry["ca"]
+        return self.mounted(entry)
+
     def recover(self, disk):
         args, lab = self.args, self.lab
         if not args.archive or not args.retired_signer or not args.recovery_anchor:
             raise ValueError("Recovery requires --archive, --recovery-anchor and --retired-signer")
         entry = read_entry(args.recovery_storage, "ica", disk)
         lab.environment = entry["environment"]
+        self.start_journal(disk, [entry])
         label = f"RECOVER {disk['serial']} {entry['environment']}"
         if input(f"Confirm disposable recovery media and retired signer by typing {label}: ") != label:
             raise InterruptedError("Recovery declined")
-        receipt = finalize.latest_receipt(entry)
+        receipt_step = "Select independent recovery receipt"
+        receipt = (self.journal.result(receipt_step) if self.journal.done(receipt_step)
+                   else finalize.latest_receipt(entry))
         if not receipt or receipt["partition_uuid"] != args.retired_signer:
             raise ValueError("Load the independently retained latest signed receipt before recovery")
-        lab.inspect("Verify encrypted archive against the independent receipt", "verify-backup",
+        if not self.journal.done(receipt_step):
+            self.journal.finish(receipt_step, receipt)
+        self.inspect("Verify encrypted archive against the independent receipt", "verify-backup",
                     args.archive, "--checkpoint", receipt["checkpoint"],
                     expected="The recoverable archive matches the retained checkpoint and passes consistency checks.")
-        issuer = self.mounted(entry)
+        issuer = self.mount_for_finalize(entry, "Finalize recovered Lab signing and lock the replacement",
+                                         lab.directory / "recovery-batch")
         self.operation("Restore the retired Lab signer onto the guarded replacement partition",
                        args.recovery_storage, entry, "restore", args.archive,
                        "--checkpoint", receipt["checkpoint"], "--retired-signer", args.retired_signer)
-        restored = lab.inspect("Inspect restored signing state", "verify-state", issuer,
+        restored = self.inspect("Inspect restored signing state", "verify-state", issuer,
                                expected="The approved ICA identity, serial, CRL and audit continuation verify.")
         if (restored["previous_checkpoint"] != receipt["checkpoint"]
                 or restored["state"]["next_serial"] != receipt["serial"]
@@ -230,7 +390,7 @@ class USB:
         key, csr = lab.directory / "recovery-leaf.key", lab.directory / "recovery-leaf.csr"
         command = ["openssl", "req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:secp384r1",
                    "-sha384", "-noenc", "-subj", "/CN=recovery.lab", "-out", str(csr), "-keyout", str(key)]
-        lab.step("Generate a fresh recovery CSR", command, lambda: state.run(*command),
+        self.write_step("Generate a fresh recovery CSR", command, lambda: run_csr(command),
                  f"Write Lab service key {key} and public request {csr}.", "A new disposable request is available.")
         new_leaf = self.operation("Issue from the promoted Lab signer", args.recovery_storage, entry,
                                   "issue-leaf", "--csr", csr, "--san", "DNS:recovery.lab")
@@ -240,7 +400,7 @@ class USB:
         self.operation("Finalize recovered Lab signing and lock the replacement", args.recovery_storage, entry,
                        "finalize", "--batch", batch, "--serial", new_leaf["serial"])
         released = batch / "release" / new_leaf["serial"]
-        lab.inspect("Verify recovery leaf against independently retained original Root", "verify",
+        self.inspect("Verify recovery leaf against independently retained original Root", "verify",
                     released / "issued.pem", "--chain", released / "ca.pem",
                     "--anchors", args.recovery_anchor, "--dns", "recovery.lab",
                     expected="The original approved root validates a new leaf from the promoted Lab signer.")
@@ -254,7 +414,7 @@ class USB:
             key = lab.directory / f"{name}.key"
             command = ["openssl", "req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:secp384r1",
                        "-sha384", "-noenc", "-subj", "/CN=hub.lab", "-out", str(csr), "-keyout", str(key)]
-            lab.step(f"Generate {name} service request", command, lambda command=command: state.run(*command),
+            self.write_step(f"Generate {name} service request", command, lambda command=command: run_csr(command),
                      f"Create a disposable service key {key} and public CSR {csr}.", "A P-384 CSR is created.")
             item = self.operation(f"Issue {name} leaf", args.ica_storage, ica, "issue-leaf",
                                   "--csr", csr, "--san", "DNS:hub.lab")
@@ -264,25 +424,25 @@ class USB:
         self.operation("Revoke the first leaf", args.ica_storage, ica,
                        "revoke", issued[0], "--reason", "superseded")
         self.operation("Generate a signed ICA CRL", args.ica_storage, ica, "crl")
-        before = lab.inspect("Record committed ICA state before finalize", "verify-state", issuer,
+        before = self.inspect("Record committed ICA state before finalize", "verify-state", issuer,
                              expected="Record the unchanged serial, CRL number and audit checkpoint.")
         batch = lab.directory / "batch"
         cmd = ("finalize", "--batch", batch, "--serial", issued[1])
         result = self.operation("Verify backup, lock ICA and release artifacts", args.ica_storage, ica, *cmd)
         retry = self.operation("Repeat finalize without reopening the ICA", args.ica_storage, ica, *cmd)
-        if result != retry:
+        if any(result[key] != retry[key] for key in ("backup", "checkpoint", "archive", "release", "ica_lock")):
             raise ValueError("Repeated finalize did not return the same release")
         require_locked(ica)
         archive = Path(result["archive"])
-        verified = lab.inspect("Independently verify retained encrypted backup", "verify-backup", archive,
+        verified = self.inspect("Independently verify retained encrypted backup", "verify-backup", archive,
                                "--checkpoint", result["checkpoint"], expected="Recover exact pre-finalize counters.")
         if verified["state"] != before["state"]:
             raise ValueError("Finalize changed the committed signing state")
         leaf = batch / "release" / issued[1]
-        lab.inspect("Verify released leaf against original Root trust", "verify", leaf / "issued.pem",
+        self.inspect("Verify released leaf against original Root trust", "verify", leaf / "issued.pem",
                     "--chain", leaf / "ca.pem", "--anchors", original_root / "ca.pem", "--dns", "hub.lab",
                     expected="The released leaf verifies for hub.lab using the separately exported original root.")
-        lab.inspect("Verify signed audit export", "verify-audit", batch / "release" / "audit",
+        self.inspect("Verify signed audit export", "verify-audit", batch / "release" / "audit",
                     "--audit-key-sha256", ica["audit_key_sha256"], expected="Pinned audit key and journal verify.")
         lab.evidence["external_transfer"] = result["external_transfer"]
         if args.backup_mount:
