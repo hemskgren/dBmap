@@ -530,26 +530,14 @@ independent passphrases, a live SSH session or a second machine.
 
 ### Prepare and identify dedicated test media
 
-Use a disposable USB drive with a stable serial, a local interactive
-terminal, Linux and UDisks/Polkit rights for normal unmount and lock. Have
-a custodian prepare **two different LUKS2 partitions** and ext4 filesystems,
-with independent unlock credentials. The read-only inspection below
-displays the resolved whole device, model, serial, capacity and existing
-partition layout and rejects mounted or held devices.
+Follow the [operator quick start](./pki-quick-start.md#2-plan-without-writing)
+for dependencies, read-only preflight and the confirmation-gated
+`prepare_usb.py` command. The preparation tool creates and verifies
+empty storage only. It refuses previously encrypted or protected media
+and does not open or create CA state. Root CA operations still require
+all non-loopback interfaces down.
 
-```bash
-usb=/dev/disk/by-id/usb-REPLACE_WITH_EXACT_WHOLE_TEST_DEVICE_ID
-python3 scripts/pki/lab.py production-usb --device "$usb" --inspect-only
-```
-
-The runner never formats, repartitions or erases a drive. Before any
-separate media preparation, match the displayed serial against the test
-media inventory, confirm it is dedicated and expendable, and compare the
-existing partition table against the production-media inventory. Stop if
-ownership or contents are unknown. Disconnect production media. Confirm
-destructive preparation explicitly in the storage tool after reviewing
-its device model, serial and capacity. Re-run the inspector after
-preparation. Keep the two volumes locked and unmounted at the start.
+For separately prepared media, use the following registry requirements.
 
 For each partition, prepare a root-owned registry using the production
 schema above with these differences:

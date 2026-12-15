@@ -48,29 +48,10 @@ def simulated(directory):
 
 
 def usb_inventory(device):
-    path = device.absolute()
-    if path.parent != Path("/dev/disk/by-id") or not path.name.startswith("usb-"):
-        raise ValueError("Select the whole USB disk by its /dev/disk/by-id/usb-* name")
-    resolved = path.resolve(strict=True)
-    data = json.loads(state.run(
-        "lsblk", "--json", "--tree", "--paths", "--bytes",
-        "--output", "NAME,PATH,TYPE,TRAN,MODEL,SERIAL,SIZE,MOUNTPOINTS,FSTYPE,PARTUUID", str(resolved),
-    ))
-    if len(data["blockdevices"]) != 1:
-        raise ValueError("Could not identify one whole USB device")
-    disk = data["blockdevices"][0]
-    print(json.dumps({"selected_by_id": str(path), "resolved_path": str(resolved), "device": disk}, indent=2))
-    if disk["type"] != "disk" or disk["tran"] != "usb" or not disk["serial"]:
-        raise ValueError("Expected a USB disk with a stable serial")
-    for item in (disk, *disk.get("children", [])):
-        if any(item.get("mountpoints") or []) or (item is not disk and (
-            item["type"] != "part" or item.get("children")
-        )):
-            raise ValueError("USB disk is in active use or has open device mappings; close them first")
-        holders = Path("/sys/class/block") / Path(item["path"]).name / "holders"
-        if not holders.is_dir() or any(holders.iterdir()):
-            raise ValueError("USB disk or partition has active block-device holders")
-    return disk
+    inventory = storage.usb_inventory(device)
+    print(json.dumps(inventory, indent=2))
+    storage.check_idle_usb(inventory["device"])
+    return inventory["device"]
 
 
 def read_entry(path, role, disk):

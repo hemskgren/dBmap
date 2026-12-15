@@ -1,5 +1,6 @@
 """Linux removable storage guard for production signing."""
 
+import json
 import os
 import re
 import stat
@@ -54,6 +55,19 @@ def device_number(path):
     return f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}"
 
 
+
+def check_mapping(mapper, partition, luks_uuid):
+    mapped = device_number(mapper)
+    sysdev = Path("/sys/dev/block") / mapped
+    uuid = (sysdev / "dm" / "uuid").read_text().strip()
+    if uuid != f"CRYPT-LUKS2-{luks_uuid.replace('-', '').lower()}-{mapper.name}":
+        raise ValueError("Incorrect LUKS2 mapper identity")
+    slaves = list((sysdev / "slaves").iterdir())
+    if len(slaves) != 1 or (slaves[0] / "dev").read_text().strip() != device_number(partition):
+        raise ValueError("Incorrect physical partition for the encrypted mapper")
+    return mapped
+
+
 def devices(entry):
     mapper = Path("/dev/mapper") / entry["mapper"]
     partition = Path("/dev/disk/by-partuuid") / entry["partition_uuid"]
@@ -61,14 +75,7 @@ def devices(entry):
         raise ValueError("Expected encrypted mapper is locked or missing")
     if device_number(Path("/dev/disk/by-id") / entry["device_id"]) != device_number(partition):
         raise ValueError("Incorrect physical device identity")
-    mapped = device_number(mapper)
-    sysdev = Path("/sys/dev/block") / mapped
-    uuid = (sysdev / "dm" / "uuid").read_text().strip()
-    if uuid != f"CRYPT-LUKS2-{entry['luks_uuid'].replace('-', '').lower()}-{entry['mapper']}":
-        raise ValueError("Incorrect LUKS2 mapper identity")
-    slaves = list((sysdev / "slaves").iterdir())
-    if len(slaves) != 1 or (slaves[0] / "dev").read_text().strip() != device_number(partition):
-        raise ValueError("Incorrect physical partition for the encrypted mapper")
+    mapped = check_mapping(mapper, partition, entry["luks_uuid"])
     filesystem = Path("/dev/disk/by-uuid") / entry["filesystem_uuid"]
     if device_number(filesystem) != mapped:
         raise ValueError("Incorrect encrypted filesystem identity")
@@ -108,12 +115,8 @@ def transfer_mount(mount, destination):
 
 
 @contextmanager
-def guarded(entry, workspace):
+def _verified_mount(entry):
     mount = Path(entry["mount"])
-    if workspace != mount / entry["ca"]:
-        raise ValueError("Workspace does not match the approved mount and CA")
-    if entry["role"] == "root":
-        offline()
     _, _, mapped = devices(entry)
     fd = os.open(mount, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -125,13 +128,47 @@ def guarded(entry, workspace):
         if (actual_id != mount_id or number != mapped or root != "/" or filesystem != "ext4"
                 or not {"rw", "nodev", "nosuid", "noexec"} <= flags):
             raise ValueError("Incorrect encrypted mount source, type or options")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def guarded(entry, workspace):
+    if workspace != Path(entry["mount"]) / entry["ca"]:
+        raise ValueError("Workspace does not match the approved mount and CA")
+    if entry["role"] == "root":
+        offline()
+    with _verified_mount(entry) as fd:
         if workspace.exists() and os.stat(workspace).st_dev != os.fstat(fd).st_dev:
             raise ValueError("CA workspace is on an unexpected filesystem")
         if any(path.is_relative_to(workspace) for _, _, _, path, _, _ in mounts()):
             raise ValueError("Nested mounts are not allowed in CA state")
         yield
-    finally:
-        os.close(fd)
+
+
+def prepare_empty_lab_mount(entry, uid, gid):
+    """Set ownership of a verified empty Lab filesystem without opening any CA state."""
+    if (entry["access"] != "qualification" or not entry["environment"].startswith("lab-ops-")
+            or not re.fullmatch(r"dbmap-lab-[a-z0-9]{1,6}", entry["label"]) or uid <= 0):
+        raise ValueError("Only an empty qualification filesystem for a non-root operator can be prepared")
+    mount = Path(entry["mount"])
+    with _verified_mount(entry) as fd:
+        if any(path != mount and path.is_relative_to(mount) for _, _, _, path, _, _ in mounts()):
+            raise ValueError("Nested mounts are not allowed during empty Lab preparation")
+        entries = set(os.listdir(fd))
+        if entries - {"lost+found"}:
+            raise ValueError("Lab preparation requires an empty filesystem")
+        if "lost+found" in entries:
+            recovery = os.open("lost+found", os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            try:
+                if os.listdir(recovery):
+                    raise ValueError("Lab preparation requires an empty lost+found directory")
+            finally:
+                os.close(recovery)
+        os.fchown(fd, uid, gid)
+        os.fchmod(fd, 0o700)
+        os.fsync(fd)
 
 
 def lock(entry):
@@ -150,3 +187,30 @@ def lock(entry):
         state.run("udisksctl", "lock", "--block-device", str(partition), "--no-user-interaction")
     if mapper.exists() or any(path == mount for _, _, _, path, _, _ in mounts()):
         raise ValueError("ICA storage is not locked")
+
+def usb_inventory(device):
+    path = device.absolute()
+    if path.parent != Path("/dev/disk/by-id") or not path.name.startswith("usb-"):
+        raise ValueError("Select the whole USB disk by its /dev/disk/by-id/usb-* name")
+    resolved = path.resolve(strict=True)
+    data = json.loads(state.run(
+        "lsblk", "--json", "--tree", "--paths", "--bytes",
+        "--output", "NAME,PATH,TYPE,TRAN,MODEL,SERIAL,SIZE,RO,MOUNTPOINTS,FSTYPE,LABEL,UUID,PTTYPE,PARTTYPE,PARTLABEL,PARTUUID",
+        str(resolved),
+    ))
+    if len(data["blockdevices"]) != 1:
+        raise ValueError("Could not identify one whole USB device")
+    return {"selected_by_id": str(path), "resolved_path": str(resolved), "device": data["blockdevices"][0]}
+
+
+def check_idle_usb(disk):
+    if disk["type"] != "disk" or disk["tran"] != "usb" or not disk["serial"]:
+        raise ValueError("Expected a USB disk with a stable serial")
+    for item in (disk, *disk.get("children", [])):
+        if any(item.get("mountpoints") or []) or (item is not disk and (
+            item["type"] != "part" or item.get("children")
+        )):
+            raise ValueError("USB disk is in active use or has open device mappings; close them first")
+        holders = Path("/sys/class/block") / Path(item["path"]).name / "holders"
+        if not holders.is_dir() or any(holders.iterdir()):
+            raise ValueError("USB disk or partition has active block-device holders")
