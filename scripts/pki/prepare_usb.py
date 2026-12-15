@@ -256,17 +256,65 @@ def plan(args):
     }
 
 
-def credential(role):
+def confirm_device(operation):
+    disk = operation["device"]
+    print(
+        f"Selected USB: {operation['selected_by_id']} ({operation['resolved_path']})\n"
+        f"Model: {disk['model']} | serial: {disk['serial']} | {disk['size'] / 1024**2:.1f} MiB\n"
+        "Continuing will replace this device’s partition table and filesystems. Existing data will be lost.\n"
+        "Type the complete confirmation below without the single quotes.\n"
+        f"'{operation['confirmation']}'\n"
+        "Press Enter on an empty line or press Ctrl-C to cancel before any writes.",
+        file=sys.stderr,
+    )
+    while True:
+        print("Confirmation: ", end="", file=sys.stderr, flush=True)
+        answer = input()
+        if answer == operation["confirmation"]:
+            return
+        if not answer:
+            raise ValueError("Operator cancelled at the confirmation prompt")
+        print("Confirmation did not match. Retry the exact text without quotes, or press Enter to cancel.",
+              file=sys.stderr)
+
+
+def credential(role, *, distinct_from=None):
+    use = (
+        "You will need it during the offline Root ceremony and to unlock that volume for later Root work."
+        if role == "Root"
+        else "You will need it to unlock the ICA for physical qualification and later ICA sessions."
+    )
+    print(
+        f"\n{role} LUKS2 volume. {use}\n"
+        "Use at least 12 characters, with no NUL characters, and repeat the same text. Input is hidden.\n"
+        "Root and ICA require independent passphrases. Retain them securely outside the USB.\n"
+        "Press Enter on an empty passphrase prompt or press Ctrl-C to cancel before any writes.",
+        file=sys.stderr,
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
         try:
-            first = getpass.getpass(f"New {role} LUKS passphrase: ")
-            second = getpass.getpass(f"Repeat {role} LUKS passphrase: ")
+            while True:
+                first = getpass.getpass(f"New {role} LUKS passphrase: ")
+                if not first:
+                    raise ValueError(f"Operator cancelled at the {role} passphrase prompt")
+                if len(first) < 12 or "\x00" in first:
+                    print("Passphrase must contain at least 12 characters and no NUL characters. Try again.",
+                          file=sys.stderr)
+                    continue
+                second = getpass.getpass(f"Repeat {role} LUKS passphrase: ")
+                if not second:
+                    raise ValueError(f"Operator cancelled at the {role} passphrase prompt")
+                if first != second:
+                    print("Passphrases did not match. Re-enter both entries for this volume.", file=sys.stderr)
+                    continue
+                password = first.encode()
+                if password == distinct_from:
+                    print("ICA must use a different passphrase from Root. Try again.", file=sys.stderr)
+                    continue
+                return password
         except getpass.GetPassWarning as error:
             raise ValueError("A terminal with hidden input is required") from error
-    if len(first) < 12 or first != second or "\x00" in first:
-        raise ValueError("Passphrases must match and contain at least 12 characters")
-    return first.encode()
 
 
 def run(*args, data=None):
@@ -360,12 +408,9 @@ def provision_volume(args, operation, volume, number, partition_id, passphrase, 
 def apply(args, operation, *, on_mutation=None):
     if operation["blockers"]:
         raise ValueError("Preparation refused before confirmation. " + " | ".join(operation["blockers"]))
-    print(f"Type {operation['confirmation']} to erase this USB: ", file=sys.stderr, end="", flush=True)
-    if input() != operation["confirmation"]:
-        raise ValueError("Device-specific confirmation did not match; no media changed")
-    root, ica = credential("Root"), credential("ICA")
-    if root == ica:
-        raise ValueError("Root and ICA must have different unlock credentials")
+    confirm_device(operation)
+    root = credential("Root")
+    ica = credential("ICA", distinct_from=root)
     operator = pwd.getpwnam(args.operator)
     partition_ids = [str(uuid.uuid4()) for _ in range(2)]
     layout = (f'label: gpt\nsize=256MiB, uuid={partition_ids[0]}, name="dBmap Lab Root"\n'
@@ -472,9 +517,10 @@ def main():
         return 1 if operation["blockers"] else 0
     except (ValueError, OSError, KeyError, TypeError, EOFError, KeyboardInterrupt) as error:
         status = "partial preparation" if mutation_started else "preflight rejected"
-        print(f"FAIL  {status}: {error}", file=sys.stderr)
+        detail = "Operator cancelled" if isinstance(error, (EOFError, KeyboardInterrupt)) else str(error)
+        print(f"FAIL  {status}: {detail}", file=sys.stderr)
         if args.json:
-            print(state.encode({**operation, "status": status, "error": str(error),
+            print(state.encode({**operation, "status": status, "error": detail,
                                 "mutation_attempted": mutation_started}).decode(), end="")
         if args.apply:
             if mutation_started:

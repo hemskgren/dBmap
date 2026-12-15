@@ -73,9 +73,36 @@ with networking and Docker active.
 sudo "${prepare[@]}" --apply
 ```
 
-**Expect** — Type the exact `ERASE` challenge only after identifying the
-disposable drive, and enter two different passphrases. Success prints
-`PASS  Prepared and locked` and the qualification command.
+**Expect** — Check the printed device model, serial, capacity and by-id.
+Type the challenge without the printed single quotes. For example:
+
+```text
+Type the complete confirmation below without the single quotes.
+'ERASE EXAMPLE123 usb-Vendor_Lab_EXAMPLE123-0:0 lab-ops-big32-test1'
+Confirmation: ERASE EXAMPLE123 usb-Vendor_Lab_EXAMPLE123-0:0 lab-ops-big32-test1
+```
+
+A typo or quoted response prompts again. Press Enter on a blank prompt or
+Ctrl-C to cancel before any writes. After confirmation, the prompts look
+like this:
+
+```text
+Root LUKS2 volume. You will need it during the offline Root ceremony and to unlock that volume for later Root work.
+New Root LUKS passphrase:
+Repeat Root LUKS passphrase:
+
+ICA LUKS2 volume. You will need it to unlock the ICA for physical qualification and later ICA sessions.
+New ICA LUKS passphrase:
+Repeat ICA LUKS passphrase:
+```
+
+Input stays hidden. Use different passphrases of at least 12 characters
+with no NUL characters. Store both securely outside the USB. A rejected
+entry, mismatch or reused Root passphrase prompts again for that volume.
+A blank passphrase response or Ctrl-C cancels. All input is checked before
+writes. Success prints `PASS  Prepared and locked` and the qualification
+command.
+
 **Changes** — The selected disk is erased; its new encrypted volumes finish
 unmounted and locked. Host directories and registries are created. No CA
 exists yet. **If it fails** — `preflight rejected` means no preparation

@@ -64,20 +64,23 @@ def test_unknown_encrypted_media_and_generic_serial_are_rejected(prepare):
         prepare.serial_quality("000000000000")
 
 
-@pytest.mark.parametrize("fault", ["wrong confirmation", "shared credentials", "media changed"])
-def test_apply_refuses_before_destructive_command(prepare, monkeypatch, fault):
+@pytest.mark.parametrize("stage", ["confirmation", "passphrase", "shared credentials", "media changed"])
+def test_apply_refuses_before_destructive_command(prepare, monkeypatch, stage):
     operation = inventory() | {"blockers": [], "confirmation": "ERASE exact device"}
-    monkeypatch.setattr(prepare.os, "geteuid", lambda: 0)
-    monkeypatch.setattr(prepare.sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr(prepare.sys.stderr, "isatty", lambda: True)
-    monkeypatch.setattr(prepare.storage, "offline", lambda: pytest.fail("Preparation checked network state"))
-    monkeypatch.setattr(prepare.shutil, "which", lambda *_args, **_kwargs: "/bin/mock")
-    monkeypatch.setattr("builtins.input", lambda: "no" if fault == "wrong confirmation" else operation["confirmation"])
-    monkeypatch.setattr(prepare, "credential", lambda role: b"same" if fault == "shared credentials" else role.encode())
+    confirmations = iter(["typo", ""] if stage == "confirmation" else [operation["confirmation"]])
+    root = "test-root-passphrase"
+    passphrases = iter({
+        "confirmation": [],
+        "passphrase": ["short", ""],
+        "shared credentials": [root, root, root, root, ""],
+        "media changed": [root, root, "test-ica-passphrase", "test-ica-passphrase"],
+    }[stage])
+    monkeypatch.setattr("builtins.input", lambda: next(confirmations))
+    monkeypatch.setattr(prepare.getpass, "getpass", lambda _: next(passphrases))
     monkeypatch.setattr(prepare, "plan", lambda _: operation | {"resolved_path": "/dev/swapped"})
     monkeypatch.setattr(prepare, "run", lambda *_args, **_kwargs: pytest.fail("Destructive command was reached"))
-    with pytest.raises(ValueError, match="did not match|different unlock|changed after confirmation"):
-        prepare.apply(settings(), operation)
+    with pytest.raises(ValueError, match="cancelled|changed after confirmation"):
+        prepare.apply(settings(), operation, on_mutation=lambda: pytest.fail("Mutation was marked"))
 
 
 @pytest.mark.parametrize("failure", [False, True])
@@ -137,7 +140,7 @@ def test_volume_checks_mapping_guard_and_cleanup(prepare, monkeypatch, tmp_path,
     assert commands[-1] == ("cryptsetup", "close", f"luks-{luks}")
 
 
-def test_apply_installs_two_distinct_lab_registries(prepare, monkeypatch, tmp_path):
+def test_apply_retries_interactive_input_and_installs_two_lab_registries(prepare, monkeypatch, tmp_path, capsys):
     operation = inventory() | {
         "blockers": [], "confirmation": "ERASE exact device", "records": str(tmp_path / "records"),
         "volumes": [
@@ -150,8 +153,12 @@ def test_apply_installs_two_distinct_lab_registries(prepare, monkeypatch, tmp_pa
     monkeypatch.setattr(prepare.sys.stderr, "isatty", lambda: True)
     monkeypatch.setattr(prepare.storage, "offline", lambda: pytest.fail("Preparation checked network state"))
     monkeypatch.setattr(prepare.shutil, "which", lambda *_args, **_kwargs: "/bin/mock")
-    monkeypatch.setattr("builtins.input", lambda: operation["confirmation"])
-    monkeypatch.setattr(prepare, "credential", lambda role: f"separate {role.casefold()} test credential".encode())
+    confirmation = iter(["'" + operation["confirmation"] + "'", operation["confirmation"]])
+    root = "separate root test credential"
+    ica = "separate ica test credential"
+    inputs = iter(["short", root, "mismatched entry", root, root, root, root, ica, ica])
+    monkeypatch.setattr("builtins.input", lambda: next(confirmation))
+    monkeypatch.setattr(prepare.getpass, "getpass", lambda _: next(inputs))
     monkeypatch.setattr(prepare, "plan", lambda _: operation)
     monkeypatch.setattr(prepare, "prepare_host_paths", lambda *_: None)
     commands = []
@@ -179,6 +186,14 @@ def test_apply_installs_two_distinct_lab_registries(prepare, monkeypatch, tmp_pa
     assert len({item["partition_uuid"] for item in installed}) == 2
     assert "production-usb" in result["qualification_command"]
     assert result["status"] == "prepared and locked"
+    prompts = capsys.readouterr().err
+    assert "\n'ERASE exact device'\n" in prompts
+    assert "without the single quotes" in prompts
+    assert "Confirmation did not match" in prompts
+    assert "12 characters" in prompts and "Passphrases did not match" in prompts
+    assert "ICA must use a different passphrase from Root" in prompts
+    assert "Input is hidden" in prompts and "outside the USB" in prompts
+    assert all(value not in prompts for value in (root, ica, "mismatched entry"))
 
 
 def test_network_up_allows_empty_mount_setup_and_blocks_root_operations(prepare, monkeypatch, tmp_path):
@@ -289,7 +304,7 @@ def test_plan_reports_missing_and_incompatible_utilities_together(prepare, monke
 def test_dependency_change_after_confirmation_stops_before_partitioning(prepare, monkeypatch):
     operation = inventory() | {"blockers": [], "confirmation": "ERASE exact device"}
     monkeypatch.setattr("builtins.input", lambda: operation["confirmation"])
-    monkeypatch.setattr(prepare, "credential", lambda role: role.encode())
+    monkeypatch.setattr(prepare, "credential", lambda role, **_: role.encode())
     monkeypatch.setattr(prepare, "plan", lambda _: operation | {"blockers": ["cryptsetup is missing"]})
     monkeypatch.setattr(prepare, "run", lambda *_args, **_kwargs: pytest.fail("Destructive command was reached"))
     with pytest.raises(ValueError, match="changed after confirmation.*cryptsetup"):
