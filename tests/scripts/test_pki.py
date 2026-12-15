@@ -216,7 +216,8 @@ def test_complete_lab_workflow(tmp_path, monkeypatch, capsys, guided):
     monkeypatch.syspath_prepend(str(SCRIPTS))
     runner = importlib.import_module("pki.lab")
     monkeypatch.setattr(runner.recovery, "password", lambda *args: "test-only Lab passphrase")
-    monkeypatch.setattr("builtins.input", lambda prompt: "y" if prompt.startswith("Run ") else "")
+    monkeypatch.setattr(runner.interactive, "hidden_input",
+                        lambda prompt: "yes" if prompt.startswith("Run ") else "")
     monkeypatch.setattr(runner.sys.stdin, "isatty", lambda: True)
     work = tmp_path / "exercise"
     monkeypatch.setattr(runner.sys, "argv", ["lab.py", "guided" if guided else "automated",
@@ -251,7 +252,7 @@ def test_complete_lab_workflow(tmp_path, monkeypatch, capsys, guided):
 def test_guided_decline_preserves_workspace_without_initializing(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(SCRIPTS))
     runner = importlib.import_module("pki.lab")
-    monkeypatch.setattr("builtins.input", lambda _: "n")
+    monkeypatch.setattr(runner.interactive, "hidden_input", lambda _: "n")
     monkeypatch.setattr(runner.sys.stdin, "isatty", lambda: True)
     work = tmp_path / "exercise"
     monkeypatch.setattr(runner.sys, "argv", ["lab.py", "guided", "--workspace", str(work), "--operator", "test"])

@@ -15,7 +15,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pki_inspect
-from lib.pki import admin, ca, recovery, state
+from lib.pki import admin, ca, interactive, recovery, state
 from pki import offline, qualification
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -35,8 +35,7 @@ class Lab:
     def step(self, title, command, action, effects, expected):
         if self.guided:
             print(f"\n{title}\n  Command  {shlex.join(command)}\n  Effects  {effects}\n  Expect   {expected}")
-            if input("Run this step? [y/N] ").strip().lower() not in ("y", "yes"):
-                raise InterruptedError("Operator stopped before this step")
+            interactive.proceed("Run this step? Type yes (or y) or press Enter to stop (input hidden): ")
         try:
             result = action()
         except (ValueError, OSError, KeyError):
@@ -110,8 +109,7 @@ class Lab:
             for item in layout["artifacts"]:
                 print(f"  {item['classification']:10} {item['mode']} {item['path']}")
             print(f"  Inspect inventory  {shlex.join([sys.executable, str(SCRIPTS / 'pki_inspect.py'), 'issued', str(workspace)])}")
-        if input("Press Enter after inspecting, or type stop to retain the Lab and exit: ").strip():
-            raise InterruptedError("Operator stopped after inspecting the Lab")
+        interactive.proceed("Press Enter after inspecting, or type stop to exit (input hidden): ", answer="")
 
     def run(self):
         directory = self.directory
@@ -340,10 +338,10 @@ def main():
     status = 0
     try:
         state.identifier(args.operator)
-        interactive = args.workflow == "guided" or (args.workflow == "production-usb" and not args.inspect_only)
+        guided = args.workflow == "guided" or (args.workflow == "production-usb" and not args.inspect_only)
         if args.workflow == "production-usb" and not args.device:
             raise ValueError("Physical qualification requires an explicit --device")
-        if interactive and not sys.stdin.isatty():
+        if guided and not sys.stdin.isatty():
             raise ValueError("Guided and physical qualification require an interactive terminal")
         if args.resume and (args.workflow != "production-usb" or not args.workspace or args.inspect_only):
             raise ValueError("--resume requires production-usb and an existing --workspace")
@@ -359,7 +357,7 @@ def main():
                 directory.mkdir(mode=0o700)
         else:
             directory = Path(tempfile.mkdtemp(prefix="dbmap-pki-lab-", dir="/tmp"))
-        lab = Lab(directory, interactive, args.operator)
+        lab = Lab(directory, guided, args.operator)
         print(f"Lab workspace  {directory}", flush=True)
         if args.workflow == "production-simulated":
             lab.results, passed, lab.evidence = qualification.simulated(directory)
@@ -377,9 +375,11 @@ def main():
         else:
             lab.run()
     except (ValueError, OSError, KeyError, EOFError, KeyboardInterrupt) as error:
-        print(f"Lab stopped: {error}", file=sys.stderr)
+        cancelled = isinstance(error, (InterruptedError, KeyboardInterrupt, EOFError, interactive.Cancelled))
+        detail = "Operator cancelled" if isinstance(error, (EOFError, KeyboardInterrupt)) else str(error)
+        print(f"Lab stopped: {detail}", file=sys.stderr)
         status = 1
-        if lab and args.workflow == "production-usb" and not isinstance(error, (InterruptedError, KeyboardInterrupt)):
+        if lab and args.workflow == "production-usb" and not cancelled:
             lab.results.append({"step": str(error), "result": "FAIL"})
     if lab:
         outcome = "PASS" if status == 0 else (

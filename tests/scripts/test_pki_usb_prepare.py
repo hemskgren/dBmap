@@ -75,8 +75,8 @@ def test_apply_refuses_before_destructive_command(prepare, monkeypatch, stage):
         "shared credentials": [root, root, root, root, ""],
         "media changed": [root, root, "test-ica-passphrase", "test-ica-passphrase"],
     }[stage])
-    monkeypatch.setattr("builtins.input", lambda: next(confirmations))
-    monkeypatch.setattr(prepare.getpass, "getpass", lambda _: next(passphrases))
+    monkeypatch.setattr(prepare.interactive, "hidden_input",
+                        lambda prompt: next(confirmations if prompt.startswith("Confirmation") else passphrases))
     monkeypatch.setattr(prepare, "plan", lambda _: operation | {"resolved_path": "/dev/swapped"})
     monkeypatch.setattr(prepare, "run", lambda *_args, **_kwargs: pytest.fail("Destructive command was reached"))
     with pytest.raises(ValueError, match="cancelled|changed after confirmation"):
@@ -157,8 +157,8 @@ def test_apply_retries_interactive_input_and_installs_two_lab_registries(prepare
     root = "separate root test credential"
     ica = "separate ica test credential"
     inputs = iter(["short", root, "mismatched entry", root, root, root, root, ica, ica])
-    monkeypatch.setattr("builtins.input", lambda: next(confirmation))
-    monkeypatch.setattr(prepare.getpass, "getpass", lambda _: next(inputs))
+    monkeypatch.setattr(prepare.interactive, "hidden_input",
+                        lambda prompt: next(confirmation if prompt.startswith("Confirmation") else inputs))
     monkeypatch.setattr(prepare, "plan", lambda _: operation)
     monkeypatch.setattr(prepare, "prepare_host_paths", lambda *_: None)
     commands = []
@@ -296,14 +296,15 @@ def test_plan_reports_missing_and_incompatible_utilities_together(prepare, monke
     assert "FAIL  preflight rejected" in human
     assert "Diagnostic detail" not in human
     assert "Diagnostic detail" in prepare.render_plan(plan, verbose=True)
-    monkeypatch.setattr("builtins.input", lambda: pytest.fail("A blocked apply prompted for confirmation"))
+    monkeypatch.setattr(prepare.interactive, "hidden_input",
+                        lambda _: pytest.fail("A blocked apply prompted for confirmation"))
     with pytest.raises(ValueError, match="cryptsetup is missing"):
         prepare.apply(settings(), plan)
 
 
 def test_dependency_change_after_confirmation_stops_before_partitioning(prepare, monkeypatch):
     operation = inventory() | {"blockers": [], "confirmation": "ERASE exact device"}
-    monkeypatch.setattr("builtins.input", lambda: operation["confirmation"])
+    monkeypatch.setattr(prepare.interactive, "hidden_input", lambda _: operation["confirmation"])
     monkeypatch.setattr(prepare, "credential", lambda role, **_: role.encode())
     monkeypatch.setattr(prepare, "plan", lambda _: operation | {"blockers": ["cryptsetup is missing"]})
     monkeypatch.setattr(prepare, "run", lambda *_args, **_kwargs: pytest.fail("Destructive command was reached"))

@@ -82,8 +82,8 @@ Type the complete confirmation below without the single quotes.
 Confirmation: ERASE EXAMPLE123 usb-Vendor_Lab_EXAMPLE123-0:0 lab-ops-big32-test1
 ```
 
-A typo or quoted response prompts again. Press Enter on a blank prompt or
-Ctrl-C to cancel before any writes. After confirmation, the prompts look
+Confirmation input is hidden. A typo or quoted response prompts again.
+Press Enter on a blank confirmation or Ctrl-C to cancel before any writes. After confirmation, the prompts look
 like this:
 
 ```text
@@ -144,20 +144,24 @@ python3 scripts/pki/lab.py production-usb --device "$usb" \
   --ica-storage "/etc/sp-pki/$lab_environment/ica.json"
 ```
 
-**Expect** — `PASS  Verify physical ica mount` and later PASS checks for
-release and audit verification. Before each unlock, the tool shows the
-environment, Root or ICA purpose and credential reference (or directs you
-to your custody record). Enter the LUKS passphrase at the UDisks prompt.
-A separate sudo prompt may follow for mounting.
+**Expect** — A quoted `QUALIFY …` challenge on its own line. Enter the text
+without quotes; input is hidden. After the tool shows the Root or ICA role,
+environment, purpose and credential reference, the next prompt is the
+**UDisks volume passphrase**. Enter the referenced LUKS credential there.
+There is no intermediate prompt. A later sudo prompt, if shown, takes your
+workstation credential. Look for `PASS  Unlock ICA verified` and
+`PASS  Mount ICA` (or the corresponding Root messages).
 Follow its prompt to record the ICA pins. Take all non-loopback interfaces
 down before the **Root ceremony**. Reconnect after Root is locked.
 **Changes** — Creates disposable CA state and releases a Lab bundle. The
 retained workspace contains `result.json`, `original-root/ca.pem`,
 `batch/release/`, and `batch/sealed/ica-backup.gpg`. Use the printed report
 paths. **If it fails** — Use the displayed credential and correct storage or
-permission failures, then retry in the same prompt. A failed unlock
-never advances to mount. Type `stop` at a storage prompt or decline the
-next step to stop. After a normal stop, rerun the same command with
+permission failures. A failed unlock never advances to mount. After a
+failure, type `retry` at the hidden retry prompt or press Enter to stop.
+Ctrl-C cancels at the unlock prompt. At a confirmation, enter the quoted
+challenge without quotes or press Enter to stop. Backup and recovery ask
+for the separate encrypted-backup passphrase through hidden input. After a normal stop, rerun the same command with
 `--resume --workspace /tmp/RETAINED_RUN`. Completed CA commands are
 skipped. A command interrupted after it may have committed requires
 audit/state reconciliation before continuing. Do not reissue to retry.

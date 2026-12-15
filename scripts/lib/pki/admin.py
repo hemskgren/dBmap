@@ -9,7 +9,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from . import ca, finalize, recovery, state, storage
+from . import ca, finalize, interactive, recovery, state, storage
 from .profiles import UTC, now
 
 
@@ -28,12 +28,14 @@ class OperationDeclined(ValueError):
 def confirm(args, ca_name):
     if args.mode == "production" or getattr(args, "qualify_storage", False) or args.command == "lab-destroy":
         challenge = f"{args.mode}/{args.environment}/{ca_name}/{args.command}"
+        if not sys.stdin.isatty():
+            raise OperationDeclined("Explicit operator confirmation requires an interactive terminal")
         try:
-            accepted = sys.stdin.isatty() and input(f"{args.workspace}\nType {challenge} to proceed: ") == challenge
-        except (EOFError, KeyboardInterrupt) as error:
+            interactive.confirm(
+                challenge, f"CA workspace  {args.workspace}\nControlled operation  {args.command}",
+            )
+        except interactive.Cancelled as error:
             raise OperationDeclined("Explicit operator confirmation required") from error
-        if not accepted:
-            raise OperationDeclined("Explicit operator confirmation required")
 
 
 def stage_public(stage, args, output):

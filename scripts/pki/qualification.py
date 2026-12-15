@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pki_inspect
-from lib.pki import admin, finalize, state, storage
+from lib.pki import admin, finalize, interactive, state, storage
 from pki import offline
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -216,9 +216,6 @@ class USB:
         mapper = Path("/dev/mapper") / entry["mapper"]
         role = entry["role"].upper()
         while True:
-            print(storage.credential_guidance(entry["role"], entry["environment"], entry.get("credential_ref")))
-            if input("Press Enter to check storage and unlock/mount as needed, or type stop to cancel: "):
-                raise InterruptedError("Operator stopped before unlock or mount")
             step = f"Check {role} storage"
             try:
                 if entry["role"] == "root":
@@ -227,6 +224,9 @@ class USB:
                 mounted = any(item[3] == mount for item in storage.mounts())
                 if not mounted and not mapper.exists():
                     step = f"Unlock {role}"
+                    print(storage.credential_guidance(entry["role"], entry["environment"], entry.get("credential_ref")))
+                    print(f"The next prompt requires the {role} volume passphrase. Input is hidden. "
+                          "Press Ctrl-C to cancel.", flush=True)
                     self.open_entries[str(mount)] = entry
                     terminal_command("udisksctl", "unlock", "--block-device", str(partition))
                 # A successful command alone is insufficient. Verify the expected cleartext mapping.
@@ -243,6 +243,7 @@ class USB:
                     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0
                             or info.st_mode & 0o022 or any(mount.iterdir())):
                         raise ValueError("Expected an empty, root-owned mountpoint protected from operator writes")
+                    print("If sudo prompts, use your workstation sudo credential.", flush=True)
                     terminal_command("sudo", "mount", "-t", "ext4", "-o", "rw,nodev,nosuid,noexec",
                                      str(mapper), str(mount))
                 else:
@@ -258,6 +259,7 @@ class USB:
                       "For Root, verify that all non-loopback interfaces are down. "
                       "If another location mounted the volume, unmount it before retrying. "
                       "If UDisks opened a different mapper name, lock it and open the registered mapping.")
+                interactive.proceed("Type retry to try again, or press Enter to stop (input hidden): ", answer="retry")
 
     def cleanup(self):
         for entry in list(self.open_entries.values()):
@@ -294,8 +296,7 @@ class USB:
         )):
             raise ValueError("Root and ICA must use distinct encrypted partitions")
         label = f"QUALIFY {disk['serial']} {root['environment']}"
-        if input(f"Confirm dedicated disposable media by typing {label}: ") != label:
-            raise InterruptedError("Media confirmation declined")
+        interactive.confirm(label, f"Qualify dedicated disposable USB {args.device} in {root['environment']}.")
         lab.environment = root["environment"]
         self.start_journal(disk, [root, ica])
         require_locked(root)
@@ -342,8 +343,8 @@ class USB:
         if any(ica.get(name) != value for name, value in pins.items()):
             print(f"Add these witnessed values to {args.ica_storage}, then continue.")
             print("\n".join(pki_inspect.human_lines(pins)))
-            if input("Type ready after the custodian has updated the Lab registry: ") != "ready":
-                raise InterruptedError("Operator stopped before pinning the ICA")
+            interactive.proceed("Type ready after updating the Lab registry, or press Enter to stop (input hidden): ",
+                                answer="ready")
         updated = read_entry(args.ica_storage, "ica", disk)
         if any(updated.get(name) != value for name, value in (ica | pins).items()):
             raise ValueError("ICA registry differs from the original registry plus the witnessed pins")
@@ -364,8 +365,7 @@ class USB:
         lab.environment = entry["environment"]
         self.start_journal(disk, [entry])
         label = f"RECOVER {disk['serial']} {entry['environment']}"
-        if input(f"Confirm disposable recovery media and retired signer by typing {label}: ") != label:
-            raise InterruptedError("Recovery declined")
+        interactive.confirm(label, f"Recover onto disposable USB {args.device}; retired signer {args.retired_signer}.")
         receipt_step = "Select independent recovery receipt"
         receipt = (self.journal.result(receipt_step) if self.journal.done(receipt_step)
                    else finalize.latest_receipt(entry))

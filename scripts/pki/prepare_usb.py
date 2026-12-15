@@ -2,7 +2,6 @@
 """Plan or prepare a dedicated disposable PKI Lab USB on Linux."""
 
 import argparse
-import getpass
 import json
 import os
 import pwd
@@ -13,14 +12,13 @@ import stat
 import subprocess
 import sys
 import uuid
-import warnings
 from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pki_inspect
-from lib.pki import state, storage
+from lib.pki import interactive, state, storage
 
 MINIMUM_BYTES = 640 * 1024**2
 REGISTRY_BASE = Path("/etc/sp-pki")
@@ -270,24 +268,12 @@ def plan(args):
 
 def confirm_device(operation):
     disk = operation["device"]
-    print(
+    interactive.confirm(
+        operation["confirmation"],
         f"Selected USB: {operation['selected_by_id']} ({operation['resolved_path']})\n"
         f"Model: {disk['model']} | serial: {disk['serial']} | {disk['size'] / 1024**2:.1f} MiB\n"
-        "Continuing will replace this device’s partition table and filesystems. Existing data will be lost.\n"
-        "Type the complete confirmation below without the single quotes.\n"
-        f"'{operation['confirmation']}'\n"
-        "Press Enter on an empty line or press Ctrl-C to cancel before any writes.",
-        file=sys.stderr,
+        "Continuing will replace this device’s partition table and filesystems. Existing data will be lost.",
     )
-    while True:
-        print("Confirmation: ", end="", file=sys.stderr, flush=True)
-        answer = input()
-        if answer == operation["confirmation"]:
-            return
-        if not answer:
-            raise ValueError("Operator cancelled at the confirmation prompt")
-        print("Confirmation did not match. Retry the exact text without quotes, or press Enter to cancel.",
-              file=sys.stderr)
 
 
 def credential(role, *, distinct_from=None):
@@ -303,30 +289,25 @@ def credential(role, *, distinct_from=None):
         "Press Enter on an empty passphrase prompt or press Ctrl-C to cancel before any writes.",
         file=sys.stderr,
     )
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", getpass.GetPassWarning)
-        try:
-            while True:
-                first = getpass.getpass(f"New {role} LUKS passphrase: ")
-                if not first:
-                    raise ValueError(f"Operator cancelled at the {role} passphrase prompt")
-                if len(first) < 12 or "\x00" in first:
-                    print("Passphrase must contain at least 12 characters and no NUL characters. Try again.",
-                          file=sys.stderr)
-                    continue
-                second = getpass.getpass(f"Repeat {role} LUKS passphrase: ")
-                if not second:
-                    raise ValueError(f"Operator cancelled at the {role} passphrase prompt")
-                if first != second:
-                    print("Passphrases did not match. Re-enter both entries for this volume.", file=sys.stderr)
-                    continue
-                password = first.encode()
-                if password == distinct_from:
-                    print("ICA must use a different passphrase from Root. Try again.", file=sys.stderr)
-                    continue
-                return password
-        except getpass.GetPassWarning as error:
-            raise ValueError("A terminal with hidden input is required") from error
+    while True:
+        first = interactive.hidden_input(f"New {role} LUKS passphrase: ")
+        if not first:
+            raise interactive.Cancelled(f"Operator cancelled at the {role} passphrase prompt")
+        if len(first) < 12 or "\x00" in first:
+            print("Passphrase must contain at least 12 characters and no NUL characters. Try again.",
+                  file=sys.stderr)
+            continue
+        second = interactive.hidden_input(f"Repeat {role} LUKS passphrase: ")
+        if not second:
+            raise interactive.Cancelled(f"Operator cancelled at the {role} passphrase prompt")
+        if first != second:
+            print("Passphrases did not match. Re-enter both entries for this volume.", file=sys.stderr)
+            continue
+        password = first.encode()
+        if password == distinct_from:
+            print("ICA must use a different passphrase from Root. Try again.", file=sys.stderr)
+            continue
+        return password
 
 
 def run(*args, data=None):

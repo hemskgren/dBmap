@@ -1,6 +1,7 @@
 """Credential lookup, guided unlock and restart behavior without physical media."""
 
 import importlib
+import os
 import subprocess
 from argparse import Namespace
 from contextlib import contextmanager
@@ -70,7 +71,12 @@ def test_unlock_retry_verifies_mapper_before_mounting(qualification, tmp_path, m
         assert unlocked
         yield
 
-    monkeypatch.setattr("builtins.input", lambda _: "")
+    def read_retry(_):
+        assert commands == ["udisksctl"], "No Python input prompt should precede the actual unlock"
+        return "retry"
+
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("An echoing prompt was called"))
+    monkeypatch.setattr(qualification.interactive, "hidden_input", read_retry)
     monkeypatch.setattr(Path, "exists", exists)
     monkeypatch.setattr(Path, "lstat", lstat)
     monkeypatch.setattr(qualification, "terminal_command", command)
@@ -92,8 +98,7 @@ def test_unlock_retry_verifies_mapper_before_mounting(qualification, tmp_path, m
 
 def test_root_stays_locked_when_offline_check_fails_and_operator_cancels(qualification, tmp_path, monkeypatch):
     usb = qualification.USB(Namespace(results=[], qualification_workspaces={}), Namespace())
-    answers = iter(["", "stop"])
-    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr(qualification.interactive, "hidden_input", lambda _: "")
 
     def online():
         raise ValueError("non-loopback interfaces up")
@@ -102,7 +107,7 @@ def test_root_stays_locked_when_offline_check_fails_and_operator_cancels(qualifi
     monkeypatch.setattr(qualification, "terminal_command", lambda *_: pytest.fail("Root was opened"))
     entry = {"mount": str(tmp_path), "mapper": "root", "ca": "test-root", "role": "root",
              "environment": "lab-ops-test"}
-    with pytest.raises(InterruptedError, match="stopped"):
+    with pytest.raises(qualification.interactive.Cancelled, match="cancelled"):
         usb.mounted(entry)
     assert usb.lab.results == [{"step": "Check ROOT storage: non-loopback interfaces up", "result": "FAIL"}]
 
@@ -183,9 +188,106 @@ def test_resume_skips_closed_ica_and_root_ceremonies(qualification, tmp_path, mo
     monkeypatch.setattr(qualification, "usb_inventory", lambda _: disk)
     monkeypatch.setattr(qualification, "read_entry", lambda _path, role, _disk: root if role == "root" else ica)
     monkeypatch.setattr(qualification, "require_locked", lambda _: None)
-    monkeypatch.setattr("builtins.input", lambda _: "QUALIFY test-usb lab-ops-test")
+    monkeypatch.setattr(qualification.interactive, "hidden_input", lambda _: "QUALIFY test-usb lab-ops-test")
     monkeypatch.setattr(resumed, "mounted", lambda _: pytest.fail("A completed volume was reopened"))
     reached = []
     monkeypatch.setattr(resumed, "issue_and_finalize", lambda *args: reached.append(args))
     resumed.run()
     assert reached and reached[0][1] == Path(ica["mount"]) / ica["ca"]
+
+
+def test_unexpected_confirmation_input_is_absent_from_output_and_reports(
+    qualification, tmp_path, monkeypatch, capsys,
+):
+    runner = importlib.import_module("pki.lab")
+    sentinel = "operator-test-credential-never-retain"
+    answers = iter([sentinel, ""])
+    monkeypatch.setattr(qualification.interactive, "hidden_input", lambda _: next(answers))
+    monkeypatch.setattr(runner.sys.stdin, "isatty", lambda: True)
+    work = tmp_path / "qualification"
+
+    def run(usb):
+        qualification.Journal(usb.lab.directory / "qualification-state.json", {"device": "mock"}, False)
+        qualification.interactive.confirm("QUALIFY test-usb lab-ops-test", "Confirm the test USB")
+
+    monkeypatch.setattr(qualification.USB, "run", run)
+    monkeypatch.setattr(runner.sys, "argv", ["lab.py", "production-usb", "--device", "/dev/mock",
+                                            "--workspace", str(work), "--json", "--operator", "test"])
+    mask = os.umask(0o077)
+    try:
+        assert runner.main() == 1
+    finally:
+        os.umask(mask)
+    output = capsys.readouterr()
+    assert "\n'QUALIFY test-usb lab-ops-test'\n" in output.err
+    assert sentinel not in output.out + output.err
+    assert '"result":"STOPPED"' in output.out
+    for name in ("result.json", "qualification-state.json"):
+        assert sentinel not in (work / name).read_text()
+
+
+def test_shared_hidden_input_rejects_terminal_echo_fallback(qualification, monkeypatch):
+    import warnings
+
+    def unprotected(_):
+        warnings.warn("would use echoing fallback", qualification.interactive.getpass.GetPassWarning, stacklevel=2)
+        pytest.fail("A warning must stop input before fallback")
+
+    monkeypatch.setattr(qualification.interactive.getpass, "getpass", unprotected)
+    with pytest.raises(ValueError, match="terminal with hidden input"):
+        qualification.interactive.hidden_input("Passphrase: ")
+
+
+def test_backup_confirmation_retries_without_printing_input(qualification, monkeypatch, capsys):
+    recovery = importlib.import_module("lib.pki.recovery")
+    secret = "sample-backup-secret"
+    answers = iter([secret, "wrong-repeated-value", secret, secret])
+    monkeypatch.setattr(qualification.interactive, "hidden_input", lambda _: next(answers))
+    assert recovery.password(True) == secret
+    output = capsys.readouterr().err
+    assert "encrypted CA backup passphrase" in output and "did not match" in output
+    assert secret not in output and "wrong-repeated-value" not in output
+
+
+def test_shared_confirmation_disables_real_terminal_echo():
+    import pty
+    import select
+    import signal
+    import sys
+
+    child, terminal = pty.fork()
+    if child == 0:
+        program = (
+            "from lib.pki.interactive import confirm; "
+            "confirm('QUALIFY test-usb lab-ops-test', 'Confirm test media'); "
+            "print('confirmed', flush=True)"
+        )
+        os.execv(sys.executable, [sys.executable, "-c", f"import sys; sys.path.insert(0, {str(SCRIPTS)!r}); {program}"])
+
+    def read_until(marker):
+        output = b""
+        while marker not in output:
+            assert select.select([terminal], [], [], 5)[0], output
+            data = os.read(terminal, 4096)
+            assert data
+            output += data
+        return output
+
+    try:
+        display = read_until(b"Confirmation: ")
+        sentinel = b"simulated-mistyped-credential"
+        os.write(terminal, sentinel + b"\n")
+        retry = read_until(b"Confirmation: ")
+        os.write(terminal, b"QUALIFY test-usb lab-ops-test\n")
+        completed = read_until(b"confirmed")
+        assert b"'QUALIFY test-usb lab-ops-test'" in display
+        assert b"Confirmation did not match" in retry
+        assert sentinel not in display + retry + completed
+        assert b"QUALIFY test-usb lab-ops-test" not in completed
+    finally:
+        os.close(terminal)
+        try:
+            os.kill(child, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        os.waitpid(child, 0)

@@ -1,12 +1,12 @@
 """Offline encrypted backup handling and CA-state verification."""
 
-import getpass
 import json
 import subprocess
+import sys
 import tempfile
 from datetime import datetime
 
-from . import ca, state
+from . import ca, interactive, state
 
 
 def gpg(data, passphrase, decrypt=False):
@@ -39,10 +39,20 @@ def gpg(data, passphrase, decrypt=False):
 
 
 def password(confirm_password=False):
-    value = getpass.getpass("Backup passphrase: ")
-    if not value or (confirm_password and value != getpass.getpass("Repeat backup passphrase: ")):
-        raise ValueError("Missing or mismatched backup passphrase")
-    return value
+    print("Use the encrypted CA backup passphrase. Input is hidden. "
+          "Press Enter on an empty line or Ctrl-C to cancel.", file=sys.stderr)
+    while True:
+        value = interactive.hidden_input("Backup passphrase: ")
+        if not value:
+            raise interactive.Cancelled("Operator cancelled at the backup passphrase prompt")
+        if not confirm_password:
+            return value
+        repeated = interactive.hidden_input("Repeat backup passphrase: ")
+        if not repeated:
+            raise interactive.Cancelled("Operator cancelled at the backup passphrase prompt")
+        if value == repeated:
+            return value
+        print("Backup passphrases did not match. Re-enter both entries.", file=sys.stderr)
 
 
 def validate_snapshot(snapshot):
