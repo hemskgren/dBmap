@@ -186,7 +186,7 @@ def test_concurrent_issuance_reserves_unique_serials(lab, tmp_path):
     command = [
         sys.executable, str(SCRIPTS / "pki" / "offline.py"), "--workspace", str(issuer),
         "--mode", "lab", "--environment", "lab-pki-test", "--operator", "test",
-        "issue-leaf", "--csr", str(csr), "--san", "DNS:hub.local",
+        "issue-leaf", "--csr", str(csr), "--san", "DNS:hub.local", "--json",
     ]
     with (subprocess.Popen(command, stdout=subprocess.PIPE) as first,
           subprocess.Popen(command, stdout=subprocess.PIPE) as second):

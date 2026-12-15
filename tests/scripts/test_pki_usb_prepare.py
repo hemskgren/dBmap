@@ -251,7 +251,7 @@ def test_network_up_allows_empty_mount_setup_and_blocks_root_operations(prepare,
 
 @pytest.mark.parametrize("after_mutation", [False, True])
 def test_failure_message_distinguishes_preflight_and_mutation(prepare, monkeypatch, capsys, after_mutation):
-    monkeypatch.setattr(prepare, "parse", lambda: Namespace(apply=True, json=False, verbose=False))
+    monkeypatch.setattr(prepare, "parse", lambda: Namespace(apply=True, output="brief"))
     monkeypatch.setattr(prepare, "plan", lambda _: {"blockers": []})
     monkeypatch.setattr(prepare, "render_plan", lambda *_: "test plan")
 
@@ -313,7 +313,7 @@ def test_dependency_change_after_confirmation_stops_before_partitioning(prepare,
 
 
 def test_check_apply_is_read_only_even_when_preflight_passes(prepare, monkeypatch, capsys):
-    monkeypatch.setattr(prepare, "parse", lambda: settings(apply=False, check_apply=True, json=True, verbose=False))
+    monkeypatch.setattr(prepare, "parse", lambda: settings(apply=False, check_apply=True, output="json"))
     monkeypatch.setattr(prepare, "plan", lambda _: {"blockers": [], "status": "ready for confirmation"})
     monkeypatch.setattr(prepare, "apply", lambda *_: pytest.fail("Read-only privilege check attempted preparation"))
     mask = prepare.os.umask(0o077)

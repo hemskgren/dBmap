@@ -141,7 +141,7 @@ def test_finalize_checkpoint_can_resume_same_operation(qualification, tmp_path):
 
 
 def test_declined_ca_confirmation_clears_pending_without_recording_completion(qualification, tmp_path):
-    def run_step(_title, _command, action, _effects, _expected):
+    def run_step(_title, _command, action, _effects, _expected, **_):
         return action()
 
     usb = qualification.USB(Namespace(step=run_step), Namespace())
@@ -185,7 +185,7 @@ def test_resume_skips_closed_ica_and_root_ceremonies(qualification, tmp_path, mo
 
     args.resume = True
     resumed = qualification.USB(lab, args)
-    monkeypatch.setattr(qualification, "usb_inventory", lambda _: disk)
+    monkeypatch.setattr(qualification, "usb_inventory", lambda *_args, **_kwargs: disk)
     monkeypatch.setattr(qualification, "read_entry", lambda _path, role, _disk: root if role == "root" else ica)
     monkeypatch.setattr(qualification, "require_locked", lambda _: None)
     monkeypatch.setattr(qualification.interactive, "hidden_input", lambda _: "QUALIFY test-usb lab-ops-test")
@@ -291,3 +291,132 @@ def test_shared_confirmation_disables_real_terminal_echo():
         except ProcessLookupError:
             pass
         os.waitpid(child, 0)
+
+
+@pytest.mark.parametrize("outcome", ["closed", "busy", "still mounted", "already locked"])
+def test_storage_unmount_then_lock(qualification, tmp_path, monkeypatch, outcome):
+    storage = qualification.storage
+    mount = tmp_path / "mount"
+    mapper = Path("/dev/mapper/mock-pki")
+    partition = Path("/dev/mock-ica")
+    entry = {"mount": str(mount), "mapper": mapper.name, "role": "ica",
+             "partition_uuid": "mock-pki", "device_id": "mock-pki"}
+    mounted = opened = outcome != "already locked"
+    commands = []
+    original_exists = Path.exists
+
+    def exists(path):
+        return opened if path == mapper else original_exists(path)
+
+    def mounts():
+        if mounted:
+            yield ("12", "253:7", "/", mount, {"rw", "nodev", "nosuid", "noexec"}, "ext4")
+
+    def command(*argv, remediation):
+        nonlocal mounted, opened
+        commands.append(argv)
+        if argv[0] == "sudo":
+            if outcome == "busy":
+                raise ValueError("target is busy")
+            mounted = outcome == "still mounted"
+        else:
+            assert not mounted
+            opened = False
+
+    @contextmanager
+    def verified(selected):
+        assert selected == entry and mounted
+        yield
+
+    monkeypatch.setattr(Path, "exists", exists)
+    monkeypatch.setattr(storage, "devices", lambda _: (mapper, partition, "253:7"))
+    monkeypatch.setattr(storage, "mounts", mounts)
+    monkeypatch.setattr(storage, "_verified_mount", verified)
+    monkeypatch.setattr(storage, "lifecycle_command", command)
+    unmount = ("sudo", "umount", "--", str(mount))
+    if outcome in {"busy", "still mounted"}:
+        with pytest.raises(ValueError, match="target is busy|lock was not attempted"):
+            storage.lock(entry)
+        assert commands == [unmount]
+    else:
+        storage.lock(entry)
+        storage.require_locked(entry)
+        assert commands == ([] if outcome == "already locked" else [
+            unmount, ("udisksctl", "lock", "--block-device", str(partition), "--no-user-interaction"),
+        ])
+
+
+def test_lifecycle_preserves_command_stderr(qualification, monkeypatch):
+    storage = qualification.storage
+    monkeypatch.setattr(storage.subprocess, "run",
+                        lambda *_, **__: subprocess.CompletedProcess([], 32, stderr="umount: target is busy\n"))
+    with pytest.raises(ValueError, match="exit 32.*target is busy.*then retry"):
+        storage.lifecycle_command("sudo", "umount", "--", "/mnt/test", remediation="Close users, then retry")
+
+
+def test_resume_with_exported_request_and_locked_ica(qualification, tmp_path, monkeypatch):
+    def entry(role):
+        return dict.fromkeys(("partition_uuid", "luks_uuid", "filesystem_uuid", "mapper", "label"), role) | {
+            "role": role, "mount": str(tmp_path / role), "environment": "lab-ops-test", "ca": f"test-{role}",
+            "device_id": f"mock-pki-{role}",
+        }
+
+    root, ica = entry("root"), entry("ica")
+    disk = {"serial": "test-usb"}
+    args = Namespace(device=Path("/dev/disk/by-id/usb-test"), root_storage=Path("root.json"),
+                     ica_storage=Path("ica.json"), recovery_storage=None, backup_mount=None, archive=None,
+                     recovery_anchor=None, retired_signer=None, resume=False, inspect_only=False)
+    lab = Namespace(directory=tmp_path, operator="tester", results=[], evidence={})
+    initial = qualification.USB(lab, args)
+    initial.start_journal(disk, [root, ica])
+    initial.journal.finish("Initialize a disposable ICA request", {})
+    initial.journal.finish("Export the public ICA request", {})
+    args.resume = True
+    resumed = qualification.USB(lab, args)
+    monkeypatch.setattr(qualification, "usb_inventory", lambda *_args, **_kwargs: disk)
+    monkeypatch.setattr(qualification, "read_entry", lambda _path, role, _disk: root if role == "root" else ica)
+    monkeypatch.setattr(qualification.interactive, "confirm", lambda *_: None)
+    monkeypatch.setattr(qualification.storage, "mounts", list)
+    monkeypatch.setattr(qualification.storage, "lifecycle_command", lambda *_, **__: pytest.fail("Already locked"))
+    monkeypatch.setattr(resumed, "operation", lambda *_: pytest.fail("A completed command was replayed"))
+
+    def mount_next(selected):
+        assert selected == root
+        raise InterruptedError("Reached Root ceremony")
+
+    monkeypatch.setattr(resumed, "mounted", mount_next)
+    with pytest.raises(InterruptedError, match="Reached Root ceremony"):
+        resumed.run()
+    assert resumed.journal.done("Close initial ICA request volume")
+
+
+def test_qualification_skips_generic_prompt_for_guarded_ca_commands(qualification, tmp_path, monkeypatch):
+    runner = importlib.import_module("pki.lab")
+    lab = runner.Lab(tmp_path, True, "tester")
+    usb = qualification.USB(lab, Namespace())
+    usb.journal = qualification.Journal(tmp_path / "journal.json", {}, False)
+    entry = {"mount": str(tmp_path / "mount"), "environment": "lab-ops-test", "role": "ica", "ca": "ica"}
+    prompts = []
+    monkeypatch.setattr(qualification.interactive, "proceed", lambda text: prompts.append(text))
+    monkeypatch.setattr(qualification.interactive, "confirm", lambda challenge, _context: prompts.append(challenge))
+    monkeypatch.setattr(qualification.admin.sys.stdin, "isatty", lambda: True)
+
+    def guarded(args):
+        if args.command == "init-issuer":
+            qualification.admin.confirm(args, entry["ca"])
+        return {}
+
+    monkeypatch.setattr(qualification.admin, "execute", guarded)
+    usb.operation("Initialize", tmp_path / "ica.json", entry, "init-issuer", "--ca", "ica")
+    assert prompts == ["lab/lab-ops-test/ica/init-issuer"]
+    usb.operation("Finalize", tmp_path / "ica.json", entry, "finalize", "--batch", tmp_path / "batch")
+    assert len(prompts) == 2 and prompts[-1].startswith("Run this step?")
+
+
+def test_output_levels_keep_pins_and_preserve_technical_metadata(qualification):
+    presentation = qualification.presentation
+    data = {"identity": {"fingerprint_sha256": "cert-pin", "partition_uuid": "test-uuid", "model": None}}
+    brief = "\n".join(presentation.human_lines(data))
+    details = "\n".join(presentation.human_lines(data, details=True))
+    assert "cert-pin" in brief and "test-uuid" not in brief and "Model" not in brief
+    assert "cert-pin" in details and "test-uuid" in details and "Model" in details

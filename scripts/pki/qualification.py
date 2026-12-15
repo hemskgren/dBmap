@@ -7,8 +7,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import pki_inspect
-from lib.pki import admin, finalize, interactive, state, storage
+from lib.pki import admin, finalize, interactive, presentation, state, storage
 from pki import offline
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -48,11 +47,21 @@ def simulated(directory):
     }
 
 
-def usb_inventory(device):
+def usb_inventory(device, *, details=False):
     inventory = storage.usb_inventory(device)
-    print("\n".join(pki_inspect.human_lines(inventory)))
-    storage.check_idle_usb(inventory["device"])
-    return inventory["device"]
+    disk = inventory["device"]
+    if details:
+        print("\n".join(presentation.human_lines(inventory, details=True)))
+    else:
+        identity = {key: disk.get(key) for key in ("path", "model", "serial", "size")}
+        print("Device identity")
+        print("\n".join(presentation.human_lines(identity, 1)))
+        print("Storage layout")
+        for item in (disk, *disk.get("children", [])):
+            locations = ", ".join(path for path in (item.get("mountpoints") or []) if path)
+            print(f"  - {item['path']}  {item.get('fstype') or 'no filesystem'}  {locations or 'unmounted'}")
+    storage.check_idle_usb(disk)
+    return disk
 
 
 def read_entry(path, role, disk):
@@ -66,10 +75,7 @@ def read_entry(path, role, disk):
 
 
 def require_locked(entry):
-    if (Path("/dev/mapper") / entry["mapper"]).exists() or any(
-        item[3] == Path(entry["mount"]) for item in storage.mounts()
-    ):
-        raise ValueError(f"Close the {entry['role']} mapping and mount before continuing")
+    storage.require_locked(entry)
 
 
 def ssh_active():
@@ -175,7 +181,7 @@ class USB:
         self.journal.finish(title, result)
         return result
 
-    def write_step(self, title, command, action, effects, expected, *, repeatable=False):
+    def write_step(self, title, command, action, effects, expected, *, repeatable=False, confirm_step=True):
         if self.saved(title):
             return self.journal.result(title)
 
@@ -187,11 +193,13 @@ class USB:
                 self.journal.decline()
                 raise InterruptedError("Operator declined the controlled command") from error
             if isinstance(result, dict) and (result.get("external_transfer", {}).get("status") == "failed"):
-                raise ValueError("External transfer failed; public release remains available")
+                reason = result["external_transfer"].get("reason", "See the retained transfer status")
+                raise ValueError(f"External backup transfer failed: {reason}. Public release remains available. "
+                                 "Correct the destination and resume to retry the transfer.")
             self.journal.finish(title, result)
             return result
 
-        return self.lab.step(title, command, execute, effects, expected)
+        return self.lab.step(title, command, execute, effects, expected, confirm_step=confirm_step)
 
     def operation(self, title, registry, entry, *args):
         path = Path(entry["mount"]) / entry["ca"]
@@ -204,6 +212,7 @@ class USB:
             f"Use the qualified {entry['role']} mount at {entry['mount']} and Lab CA {entry['ca']}.",
             "The guarded command completes and records its result.",
             repeatable=args[0] in {"finalize", "transfer-backup"},
+            confirm_step=args[0] in {"finalize", "transfer-backup"},
         )
 
     def record(self, title, outcome):
@@ -244,8 +253,7 @@ class USB:
                             or info.st_mode & 0o022 or any(mount.iterdir())):
                         raise ValueError("Expected an empty, root-owned mountpoint protected from operator writes")
                     print("If sudo prompts, use your workstation sudo credential.", flush=True)
-                    terminal_command("sudo", "mount", "-t", "ext4", "-o", "rw,nodev,nosuid,noexec",
-                                     str(mapper), str(mount))
+                    terminal_command(*storage.mount_command(mapper, mount))
                 else:
                     step = f"Verify mounted {role}"
                 with storage.guarded(entry, workspace):
@@ -264,20 +272,26 @@ class USB:
     def cleanup(self):
         for entry in list(self.open_entries.values()):
             try:
-                storage.lock(entry)
+                storage.lock(entry, non_interactive=True)
             except (OSError, ValueError) as error:
                 self.record(f"Lock {entry['role'].upper()}: {error}. Inspect and close the registered mapper manually", "FAIL")
 
     def close(self, entry, title):
-        storage.lock(entry)
-        require_locked(entry)
+        while True:
+            try:
+                storage.lock(entry)
+                break
+            except (OSError, ValueError) as error:
+                self.record(f"{title}: {error}", "FAIL")
+                interactive.proceed("Type retry after resolving storage or press Enter to stop (input hidden): ",
+                                    answer="retry")
         self.open_entries.pop(entry["mount"], None)
         self.record(title, "PASS")
         self.journal.finish(title, None)
 
     def run(self):
         lab, args = self.lab, self.args
-        disk = usb_inventory(args.device)
+        disk = usb_inventory(args.device, details=getattr(lab, "details", False))
         lab.evidence["usb_inventory"] = {"selected_by_id": str(args.device), "device": disk}
         if args.inspect_only:
             lab.results.append({"step": "Read-only physical media identification", "result": "PASS"})
@@ -303,31 +317,33 @@ class USB:
         require_locked(ica)
         request = lab.directory / "ica-request"
         if not self.saved("Close initial ICA request volume"):
-            issuer = self.mounted(ica)
-            wrong_partition = ica | {"partition_uuid": root["partition_uuid"]}
-            try:
-                with storage.guarded(wrong_partition, issuer):
-                    pass
-            except ValueError:
-                self.record("Reject a mismatched physical partition without writing", "PASS")
-            else:
-                raise ValueError("Storage guard accepted a mismatched physical partition")
-            self.operation("Initialize a disposable ICA request", args.ica_storage, ica, "init-issuer", "--ca", ica["ca"])
-            self.operation("Export the public ICA request", args.ica_storage, ica, "export", request)
+            if not self.saved("Export the public ICA request"):
+                issuer = self.mounted(ica)
+                wrong_partition = ica | {"partition_uuid": root["partition_uuid"]}
+                try:
+                    with storage.guarded(wrong_partition, issuer):
+                        pass
+                except ValueError:
+                    self.record("Reject a mismatched physical partition without writing", "PASS")
+                else:
+                    raise ValueError("Storage guard accepted a mismatched physical partition")
+                self.operation("Initialize a disposable ICA request", args.ica_storage, ica, "init-issuer", "--ca", ica["ca"])
+                self.operation("Export the public ICA request", args.ica_storage, ica, "export", request)
             self.close(ica, "Close initial ICA request volume")
 
         original_root = lab.directory / "original-root"
         trust_step = "Verify original Root state"
         if not self.saved("Close offline Root volume"):
-            print("Disconnect the network and bring down every non-loopback interface before mounting Root.")
-            root_workspace = self.mounted(root)
-            self.operation("Initialize the disposable offline Root", args.root_storage, root, "init-root", "--ca", root["ca"])
-            self.inspect(trust_step, "verify-state", root_workspace,
-                         expected="The original Lab root and audit state verify.")
-            signed = self.operation("Sign the disposable ICA", args.root_storage, root, "issue-ica",
-                                    "--name", ica["ca"], "--csr", request / "request.pem")
-            self.operation("Export original trust anchor and ICA", args.root_storage, root,
-                           "export", original_root, "--serial", signed["serial"])
+            if not self.saved("Export original trust anchor and ICA"):
+                print("Disconnect the network and bring down every non-loopback interface before mounting Root.")
+                root_workspace = self.mounted(root)
+                self.operation("Initialize the disposable offline Root", args.root_storage, root, "init-root", "--ca", root["ca"])
+                self.inspect(trust_step, "verify-state", root_workspace,
+                             expected="The original Lab root and audit state verify.")
+                signed = self.operation("Sign the disposable ICA", args.root_storage, root, "issue-ica",
+                                        "--name", ica["ca"], "--csr", request / "request.pem")
+                self.operation("Export original trust anchor and ICA", args.root_storage, root,
+                               "export", original_root, "--serial", signed["serial"])
             self.close(root, "Close offline Root volume")
         trusted_root = self.journal.result(trust_step)
         require_locked(root)
@@ -342,7 +358,7 @@ class USB:
                 "audit_key_sha256": observed["audit"]["public_key_file_sha256"]}
         if any(ica.get(name) != value for name, value in pins.items()):
             print(f"Add these witnessed values to {args.ica_storage}, then continue.")
-            print("\n".join(pki_inspect.human_lines(pins)))
+            print("\n".join(presentation.human_lines(pins)))
             interactive.proceed("Type ready after updating the Lab registry, or press Enter to stop (input hidden): ",
                                 answer="ready")
         updated = read_entry(args.ica_storage, "ica", disk)

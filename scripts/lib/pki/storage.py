@@ -3,7 +3,10 @@
 import json
 import os
 import re
+import shlex
 import stat
+import subprocess
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -191,22 +194,64 @@ def prepare_empty_lab_mount(entry, uid, gid):
         os.fsync(fd)
 
 
-def lock(entry):
-    """Unmount only the verified mapper and confirm it is closed."""
+def mount_command(mapper, mount):
+    return ["sudo", "mount", "-t", "ext4", "-o", "rw,nodev,nosuid,noexec", str(mapper), str(mount)]
+
+
+def lifecycle_command(*command, remediation):
+    # Keep terminal authentication available to sudo and retain diagnostic stderr.
+    result = subprocess.run(command, stdout=sys.stderr, stderr=subprocess.PIPE, text=True, check=False)
+    if result.returncode:
+        diagnostic = result.stderr.strip()
+        detail = f" ({diagnostic})" if diagnostic else ""
+        raise ValueError(f"{shlex.join(command)} failed (exit {result.returncode}){detail}. {remediation}")
+    if result.stderr:
+        print(result.stderr, file=sys.stderr, end="")
+
+
+def require_locked(entry):
+    mount = Path(entry["mount"])
+    mapper = Path("/dev/mapper") / entry["mapper"]
+    if mapper.exists() or any(path == mount or path.is_relative_to(mount) for _, _, _, path, _, _ in mounts()):
+        raise ValueError(f"{entry['role'].upper()} storage is still mounted or unlocked at {mount}")
+    partition = Path("/dev/disk/by-partuuid") / entry["partition_uuid"]
+    alias = Path("/dev/disk/by-id") / entry["device_id"]
+    if partition.exists() or alias.exists():
+        number = device_number(approved_partition(entry))
+        if any((Path("/sys/dev/block") / number / "holders").iterdir()):
+            raise ValueError("The registered partition is still held by another block mapping")
+
+
+def lock(entry, *, non_interactive=False):
+    """Use normal privileged unmount for a privileged mount, then lock via UDisks."""
     mount = Path(entry["mount"])
     mapper = Path("/dev/mapper") / entry["mapper"]
     if mapper.exists():
         mapper, partition, mapped = devices(entry)
         locations = [path for _, number, _, path, _, _ in mounts() if number == mapped]
         if locations:
-            if locations != [mount]:
-                raise ValueError("Encrypted mapper has unexpected mounts")
-            state.run("udisksctl", "unmount", "--block-device", str(mapper), "--no-user-interaction")
-        if any(number == mapped or path == mount for _, number, _, path, _, _ in mounts()):
-            raise ValueError("ICA mount is still present")
-        state.run("udisksctl", "lock", "--block-device", str(partition), "--no-user-interaction")
-    if mapper.exists() or any(path == mount for _, _, _, path, _, _ in mounts()):
-        raise ValueError("ICA storage is not locked")
+            if locations != [mount] or any(
+                path != mount and path.is_relative_to(mount) for _, _, _, path, _, _ in mounts()
+            ):
+                raise ValueError("Encrypted mapper has unexpected or nested mounts; inspect findmnt before retrying")
+            with _verified_mount(entry):
+                pass
+            sudo = ["sudo", "-n"] if non_interactive else ["sudo"]
+            if not non_interactive:
+                print(f"Unmount {mount}. If sudo prompts, use your workstation sudo credential.",
+                      file=sys.stderr, flush=True)
+            lifecycle_command(
+                *sudo, "umount", "--", str(mount),
+                remediation=f"Check sudo authorization and close users of {mount}, then retry normal unmount",
+            )
+        if any(number == mapped or path.is_relative_to(mount) for _, number, _, path, _, _ in mounts()):
+            raise ValueError("The volume is still mounted; lock was not attempted. Inspect findmnt before retrying")
+        lifecycle_command(
+            "udisksctl", "lock", "--block-device", str(partition), "--no-user-interaction",
+            remediation="Check UDisks authorization and the partition's active mappings, then retry lock",
+        )
+    require_locked(entry)
+
 
 def usb_inventory(device):
     path = device.absolute()

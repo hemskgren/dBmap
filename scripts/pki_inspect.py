@@ -11,12 +11,12 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from lib.pki import ca, recovery, state
+from lib.pki import ca, presentation, recovery, state
 
 
 def parse(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--json", action="store_true", help="emit the result as machine-readable JSON")
+    presentation.options(parser)
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("overview", "status", "layout", "issued", "revoked", "verify-state"):
         commands.add_parser(name, help={
@@ -47,8 +47,7 @@ def parse(argv=None):
     command.add_argument("directory", type=Path, help="output directory of export-audit")
     command.add_argument("--audit-key-sha256", nargs="?", help="SHA-256 of audit-public.pem from the independently trusted signer or ceremony record")
     for subcommand in commands.choices.values():
-        subcommand.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
-                                help="emit the result as machine-readable JSON")
+        presentation.options(subcommand, inherited=True)
     return parser.parse_args(argv)
 
 
@@ -299,52 +298,17 @@ def execute(args, *, backup_passphrase=None):
 
 
 
-def human_lines(value, depth=0):
-    indent = "  " * depth
-    if isinstance(value, dict):
-        for key, entry in value.items():
-            label = human_value(key.replace("_", " "))
-            label = label[0].upper() + label[1:] if label else label
-            if isinstance(entry, (dict, list)) and entry:
-                yield f"{indent}{label}"
-                yield from human_lines(entry, depth + 1)
-            else:
-                yield f"{indent}{label}  {human_value(entry)}"
-    elif isinstance(value, list):
-        if not value:
-            yield f"{indent}None"
-        for index, entry in enumerate(value, start=1):
-            if isinstance(entry, (dict, list)):
-                yield f"{indent}[{index}]"
-                yield from human_lines(entry, depth + 1)
-            else:
-                yield f"{indent}- {human_value(entry)}"
-    else:
-        yield f"{indent}{human_value(value)}"
-
-
-def human_value(value):
-    if value is None:
-        return "Unavailable"
-    if isinstance(value, bool):
-        return "Yes" if value else "No"
-    if isinstance(value, (list, dict)) or value == "":
-        return "None"
-    # Certificate subjects and imported metadata can contain terminal control characters.
-    return "".join(character if character.isprintable() else repr(character)[1:-1] for character in str(value))
-
-
 def main():
     os.umask(0o077)
     try:
         args = parse()
         result = execute(args)
-        if args.json:
+        if args.output == "json":
             print(state.encode(result).decode(), end="")
         else:
-            print("\n".join(human_lines(result)))
+            print("\n".join(presentation.human_lines(result, details=args.output == "details")))
     except (ValueError, OSError, KeyError) as error:
-        print(f"PKI verification failed: {error}", file=sys.stderr)
+        print(f"FAIL  PKI inspection: {error}", file=sys.stderr)
         return 1
     return 0
 

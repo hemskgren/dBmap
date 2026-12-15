@@ -17,8 +17,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import pki_inspect
-from lib.pki import interactive, state, storage
+from lib.pki import interactive, presentation, state, storage
 
 MINIMUM_BYTES = 640 * 1024**2
 REGISTRY_BASE = Path("/etc/sp-pki")
@@ -57,8 +56,7 @@ def parse(argv=None):
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true", help="prepare media after a typed destructive confirmation")
     action.add_argument("--check-apply", action="store_true", help="read-only check of all apply prerequisites")
-    parser.add_argument("--json", action="store_true", help="write the final result as JSON")
-    parser.add_argument("--verbose", action="store_true", help="include raw inventory and probe details")
+    presentation.options(parser, verbose_alias=True)
     return parser.parse_args(argv)
 
 
@@ -454,10 +452,14 @@ def render_plan(operation, verbose=False):
     disk = operation["device"]
     lines = ["Device identity"]
     if disk:
-        lines.extend([
-            f"  {operation['resolved_path']} | {disk['model']} | serial {disk['serial']} | {disk['size'] / 1024**2:.1f} MiB",
-            f"  {operation['selected_by_id']}",
-        ])
+        identity = [operation["resolved_path"]]
+        if disk.get("model"):
+            identity.append(disk["model"])
+        if disk.get("serial"):
+            identity.append(f"serial {disk['serial']}")
+        if disk.get("size"):
+            identity.append(f"{disk['size'] / 1024**2:.1f} MiB")
+        lines.extend([f"  {' | '.join(identity)}", f"  {operation['selected_by_id']}"])
         for item in (disk, *disk.get("children", [])):
             lines.append(f"  {item['path']}  {item.get('fstype') or 'no filesystem'}  "
                          f"{', '.join(path for path in (item.get('mountpoints') or []) if path) or 'unmounted'}")
@@ -489,7 +491,7 @@ def render_plan(operation, verbose=False):
                  "WARNING" if "not fully tested" in operation["status"] else "PASS")
     lines.extend(["Final readiness status", f"  {readiness}  {operation['status']}"])
     if verbose:
-        lines += ["Diagnostic detail", *pki_inspect.human_lines(operation)]
+        lines += ["Diagnostic detail", *presentation.human_lines(operation, details=True)]
     return "\n".join(lines)
 
 
@@ -507,21 +509,23 @@ def main():
         operation = plan(args)
         result = operation
         if args.apply:
-            print(render_plan(operation, args.verbose), file=sys.stderr, flush=True)
+            print(render_plan(operation, args.output == "details"), file=sys.stderr, flush=True)
             result = apply(args, operation, on_mutation=mark_mutation)
-        if args.json:
+        if args.output == "json":
             print(state.encode(result).decode(), end="")
         elif args.apply:
             print("PASS  Prepared and locked")
             print(result["qualification_command"])
+            if args.output == "details":
+                print("\n".join(presentation.human_lines(result, details=True)))
         else:
-            print(render_plan(result, args.verbose))
+            print(render_plan(result, args.output == "details"))
         return 1 if operation["blockers"] else 0
     except (ValueError, OSError, KeyError, TypeError, EOFError, KeyboardInterrupt) as error:
         status = "partial preparation" if mutation_started else "preflight rejected"
         detail = "Operator cancelled" if isinstance(error, (EOFError, KeyboardInterrupt)) else str(error)
         print(f"FAIL  {status}: {detail}", file=sys.stderr)
-        if args.json:
+        if args.output == "json":
             print(state.encode({**operation, "status": status, "error": detail,
                                 "mutation_attempted": mutation_started}).decode(), end="")
         if args.apply:

@@ -10,7 +10,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from lib.pki import state, storage
+from lib.pki import presentation, state, storage
 
 
 def update(path, reference):
@@ -32,14 +32,20 @@ def main():
     value = parser.add_mutually_exclusive_group(required=True)
     value.add_argument("--reference", help="non-secret vault: or custody: locator only")
     value.add_argument("--clear", action="store_true")
+    presentation.options(parser)
     args = parser.parse_args()
     try:
         entry = update(args.registry, args.reference)
     except (ValueError, OSError, KeyError) as error:
         print(f"FAIL  Registry update: {error}", file=sys.stderr)
         return 1
-    print(storage.credential_guidance(entry["role"], entry["environment"], entry.get("credential_ref")))
-    print("PASS  Registry metadata updated")
+    if args.output == "json":
+        print(state.encode({"status": "PASS", "registry": entry}).decode(), end="")
+    else:
+        print(storage.credential_guidance(entry["role"], entry["environment"], entry.get("credential_ref")))
+        print("PASS  Registry metadata updated")
+        if args.output == "details":
+            print("\n".join(presentation.human_lines(entry, 1, details=True)))
     return 0
 
 

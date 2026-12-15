@@ -140,7 +140,8 @@ python3 scripts/pki_inspect.py overview "$lab_pki/root"
 python3 scripts/pki_inspect.py verify-state "$lab_pki/root"
 ```
 
-The inspector prints human-readable output by default. Pass `--json` for
+The inspector defaults to concise human-readable output (`--brief`). Use
+`--details` for technical metadata. Pass `--json` for
 automation. It is accepted before or after the subcommand and returns the
 same result fields as the earlier JSON output. Verification failures still
 return a nonzero exit code and report the reason on standard error.
@@ -431,8 +432,11 @@ or ICA is activated, then install the approved pins before routine ICA work.
 The unmounted path must be a root-owned empty mountpoint that the operator
 cannot write to. The mounted filesystem must be ext4 with
 `rw,nodev,nosuid,noexec` and the CA workspace must be an owner-only direct
-child named after the CA. Configure exact local account and UDisks
-authorization for normal unmount and lock without interactive elevation.
+child named after the CA. Authorize the designated operator to mount and unmount the approved target
+through sudo, and to unlock and lock the partition through UDisks. The
+runner verifies that the registered mapper has no mounts after normal
+`sudo umount` before it requests UDisks lock. Errors include the command
+diagnostic and retry guidance.
 Qualify both operations on the actual laptop and device before production
 use. Do not use forced/lazy unmount or run the CA tools as root while a
 session is active.
@@ -597,7 +601,9 @@ The private journal skips recorded CA operations. If a non-repeatable
 command was interrupted mid-operation, the runner refuses automatic replay.
 Inspect the audit and committed state and continue with reviewed individual
 commands. If termination left an open mount, close the registered volume
-before resuming. A fresh qualification run refuses existing CA state.
+before resuming. If the ICA request export was journaled and its volume is
+already locked, resume verifies the locked state and records the close
+without reopening the ICA. A fresh qualification run refuses existing CA state.
 The registry reference is only a lookup label. It does not change the LUKS
 credential, encryption keys, identity pins, or Root offline requirement.
 

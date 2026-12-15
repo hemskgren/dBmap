@@ -15,7 +15,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pki_inspect
-from lib.pki import admin, ca, interactive, recovery, state
+from lib.pki import admin, ca, interactive, presentation, recovery, state
 from pki import offline, qualification
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -31,11 +31,13 @@ class Lab:
         self.evidence = {}
         self.qualification_workspaces = {}
         self.passphrase = None
+        self.details = False
 
-    def step(self, title, command, action, effects, expected):
+    def step(self, title, command, action, effects, expected, *, confirm_step=True):
         if self.guided:
             print(f"\n{title}\n  Command  {shlex.join(command)}\n  Effects  {effects}\n  Expect   {expected}")
-            interactive.proceed("Run this step? Type yes (or y) or press Enter to stop (input hidden): ")
+            if confirm_step:
+                interactive.proceed("Run this step? Type yes (or y) or press Enter to stop (input hidden): ")
         try:
             result = action()
         except (ValueError, OSError, KeyError):
@@ -73,7 +75,7 @@ class Lab:
             if argv[0] in {"verify-state", "verify-backup", "certificate", "csr", "crl"}:
                 self.evidence[title] = result
             if self.guided:
-                print("\n".join(pki_inspect.human_lines(result)))
+                print("\n".join(presentation.human_lines(result, details=self.details)))
             return result
 
         return self.step(title, [sys.executable, str(SCRIPTS / "pki_inspect.py"), *argv],
@@ -328,11 +330,11 @@ def main():
     parser.add_argument("--archive", type=Path, help="independently delivered encrypted Lab recovery archive")
     parser.add_argument("--recovery-anchor", type=Path, help="independently retained original Lab root PEM")
     parser.add_argument("--retired-signer", help="retired Lab partition UUID from the independent receipt")
-    parser.add_argument("--json", action="store_true", help="write the final result JSON to stdout")
+    presentation.options(parser)
     args = parser.parse_args()
     os.umask(0o077)
     result_stream = sys.stdout
-    if args.json:
+    if args.output == "json":
         sys.stdout = sys.stderr
     lab = None
     status = 0
@@ -358,6 +360,7 @@ def main():
         else:
             directory = Path(tempfile.mkdtemp(prefix="dbmap-pki-lab-", dir="/tmp"))
         lab = Lab(directory, guided, args.operator)
+        lab.details = args.output == "details"
         print(f"Lab workspace  {directory}", flush=True)
         if args.workflow == "production-simulated":
             lab.results, passed, lab.evidence = qualification.simulated(directory)
@@ -420,7 +423,7 @@ def main():
                 print(f"  {label.replace('_', ' ')}  {path}")
         for command in lab.evidence.get("lab_root_inspection", []):
             print(f"  {command}")
-        if args.json:
+        if args.output == "json":
             print(state.encode(summary).decode(), end="", file=result_stream)
     sys.stdout = result_stream
     return status

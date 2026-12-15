@@ -11,7 +11,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from lib.pki import admin, state
+from lib.pki import admin, presentation, state
 
 
 def options(parser):
@@ -21,7 +21,7 @@ def options(parser):
     parser.add_argument("--operator", required=True)
     parser.add_argument("--storage", type=Path, help="root-owned storage registry")
     parser.add_argument("--qualify-storage", action="store_true", help="use production guards with disposable Lab profiles")
-    parser.add_argument("--json", action="store_true", help="machine-readable operational status")
+    presentation.options(parser)
 
 
 def parse(argv=None):
@@ -77,6 +77,8 @@ def parse(argv=None):
     command.add_argument("--batch", required=True, type=Path)
     command.add_argument("--destination", required=True, type=Path)
     command.add_argument("--destination-mount", required=True, type=Path)
+    for subcommand in commands.choices.values():
+        presentation.options(subcommand, inherited=True)
     return parser.parse_args(argv)
 
 
@@ -85,15 +87,16 @@ def main():
     args = parse()
     try:
         result = admin.execute(args)
-        if args.command in {"finalize", "transfer-backup"} and not args.json:
-            for field, value in result.items():
-                print(f"{field.replace('_', ' ').capitalize()}  {value}")
-        else:
+        if args.output == "json":
             print(state.encode(result).decode(), end="")
+        else:
+            status = "FAIL" if result.get("external_transfer", {}).get("status") == "failed" else "PASS"
+            print(f"{status}  {args.command}")
+            print("\n".join(presentation.human_lines(result, 1, details=args.output == "details")))
         if args.command == "transfer-backup" and result["external_transfer"]["status"] != "completed":
             return 1
     except (ValueError, OSError, KeyError) as error:
-        print(f"PKI operation rejected: {error}", file=sys.stderr)
+        print(f"FAIL  PKI operation rejected: {error}", file=sys.stderr)
         if args.command == "finalize":
             print("Finalize incomplete. Keep the batch path and retry finalize after resolving the error.",
                   file=sys.stderr)

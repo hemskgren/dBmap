@@ -10,8 +10,9 @@ For ceremony and storage details, see the [offline PKI reference](./pki-offline.
 **Where** — Ubuntu 24.04 LTS or a newer Linux workstation with udev, LUKS2,
 ext4 and Python 3.11+. Run from a local terminal. The custodian needs
 `sudo` with host mount privileges for preparation. The qualification
-operator must be a non-root local account with UDisks/Polkit rights to
-unlock, unmount and lock the Lab device.
+operator must be a non-root local account allowed to unlock and lock
+through UDisks and run `sudo mount` and `sudo umount` for the registered
+Lab mountpoints.
 
 ```bash
 sudo apt update
@@ -60,7 +61,9 @@ The unprivileged plan may show `NOT TESTED` for apply permissions.
 **If it fails** — Resolve every listed blocker and rerun. Follow the
 printed APT commands for missing packages. Unmount busy Lab media yourself
 or choose a different device. Stop if ownership or contents are unknown.
-Use `--verbose` for probe detail or `--json` for automated inspection.
+PKI tools default to `--brief`. Use `--details` for paths, UUIDs,
+permissions and other technical metadata, or `--json` for machine output.
+Media preparation still accepts `--verbose` as an alias for `--details`.
 Add `--protect-registry /path/to/registry.json` to the array for any
 production registry outside `/etc/sp-pki`.
 
@@ -151,7 +154,8 @@ environment, purpose and credential reference, the next prompt is the
 There is no intermediate prompt. A later sudo prompt, if shown, takes your
 workstation credential. Look for `PASS  Unlock ICA verified` and
 `PASS  Mount ICA` (or the corresponding Root messages).
-Follow its prompt to record the ICA pins. Take all non-loopback interfaces
+The controlled CA command displays its own confirmation challenge.
+Follow the prompt to record the ICA pins. Take all non-loopback interfaces
 down before the **Root ceremony**. Reconnect after Root is locked.
 **Changes** — Creates disposable CA state and releases a Lab bundle. The
 retained workspace contains `result.json`, `original-root/ca.pem`,
@@ -163,7 +167,25 @@ Ctrl-C cancels at the unlock prompt. At a confirmation, enter the quoted
 challenge without quotes or press Enter to stop. Backup and recovery ask
 for the separate encrypted-backup passphrase through hidden input. After a normal stop, rerun the same command with
 `--resume --workspace /tmp/RETAINED_RUN`. Completed CA commands are
-skipped. A command interrupted after it may have committed requires
+skipped. If the ICA request was already exported and both volumes are
+locked, resume verifies the close and proceeds to the Root ceremony without
+unlocking ICA or recreating the request.
+
+The runner uses `sudo umount` for its `sudo mount`, then locks with UDisks.
+If close fails, inspect the reported error. For a manually mounted
+qualification volume, confirm the registered mount and mapper with
+`findmnt` and `lsblk`. Close it normally before resuming if the previous
+session left it open:
+
+```bash
+sudo umount -- "$registered_mount"
+udisksctl lock --block-device "/dev/disk/by-partuuid/$registered_partuuid"
+```
+
+Set both variables from the approved registry. Skip the first command if
+already unmounted. Skip both if already locked. Never force or lazy-unmount,
+and lock only after verifying that the mapper has no mounts. A command
+interrupted after it may have committed requires
 audit/state reconciliation before continuing. Do not reissue to retry.
 Check reference [physical run and recovery](./pki-offline.md#run-physical-qualification)
 for optional SSH and external backup checks.
