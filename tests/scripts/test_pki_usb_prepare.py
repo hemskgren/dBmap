@@ -290,7 +290,10 @@ def test_plan_reports_missing_and_incompatible_utilities_together(prepare, monke
     assert "cryptsetup is missing" in plan["blockers"]
     assert "sfdisk is missing" in plan["blockers"]
     assert "mkfs.ext4 1.45.0 is below the supported minimum 1.46" in plan["blockers"]
-    assert plan["remediation"] == ["sudo apt update", "sudo apt install cryptsetup-bin e2fsprogs fdisk"]
+    assert plan["remediation"] == [
+        "Install the packages providing cryptsetup, sfdisk with this distribution's package manager, then rerun the preflight.",
+        "Upgrade the packages providing mkfs.ext4 to the supported minimum versions, then rerun the preflight.",
+    ]
     human = prepare.render_plan(plan)
     assert "Required utilities" in human
     assert "FAIL  preflight rejected" in human

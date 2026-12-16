@@ -25,15 +25,14 @@ MOUNT_BASE = Path("/mnt/sp-pki-lab")
 RECORDS_BASE = Path("/var/lib/sp-pki-lab")
 SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 TOOLS = {
-    # Package, version argument, minimum supported version.
-    "lsblk": ("util-linux", "--version", (2, 39)),
-    "sfdisk": ("fdisk", "--version", (2, 39)),
-    "cryptsetup": ("cryptsetup-bin", "--version", (2, 6)),
-    "mkfs.ext4": ("e2fsprogs", "-V", (1, 46)),
-    "mount": ("mount", "--version", (2, 39)),
-    "umount": ("mount", "--version", (2, 39)),
-    "blkid": ("util-linux", "--version", (2, 39)),
-    "udevadm": ("udev", "--version", (249,)),
+    "lsblk": ("--version", (2, 39)),
+    "sfdisk": ("--version", (2, 39)),
+    "cryptsetup": ("--version", (2, 6)),
+    "mkfs.ext4": ("-V", (1, 46)),
+    "mount": ("--version", (2, 39)),
+    "umount": ("--version", (2, 39)),
+    "blkid": ("--version", (2, 39)),
+    "udevadm": ("--version", (249,)),
 }
 SYSTEM_PARTTYPES = {
     "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",  # EFI system
@@ -107,9 +106,9 @@ def locations(environment):
 
 def utilities():
     checks = {}
-    for tool, (package, flag, minimum) in TOOLS.items():
+    for tool, (flag, minimum) in TOOLS.items():
         path = shutil.which(tool, path=SYSTEM_PATH)
-        item = {"package": package, "path": path, "minimum": ".".join(map(str, minimum))}
+        item = {"path": path, "minimum": ".".join(map(str, minimum))}
         try:
             if not path:
                 raise ValueError(f"{tool} is missing")
@@ -145,10 +144,21 @@ def plan(args):
     tool_checks = utilities()
     host = {}
     blockers = [item["detail"] for item in tool_checks.values() if item["status"] == "FAIL"]
-    missing_packages = sorted({item["package"] for item in tool_checks.values() if item["status"] == "FAIL"})
     remediation = []
-    if missing_packages:
-        remediation += ["sudo apt update", "sudo apt install " + " ".join(missing_packages)]
+    missing_tools = sorted(tool for tool, item in tool_checks.items()
+                           if item["status"] == "FAIL" and not item["path"])
+    if missing_tools:
+        remediation.append(
+            "Install the packages providing " + ", ".join(missing_tools)
+            + " with this distribution's package manager, then rerun the preflight."
+        )
+    incompatible_tools = sorted(tool for tool, item in tool_checks.items()
+                                if item["status"] == "FAIL" and item["path"])
+    if incompatible_tools:
+        remediation.append(
+            "Upgrade the packages providing " + ", ".join(incompatible_tools)
+            + " to the supported minimum versions, then rerun the preflight."
+        )
 
     def check(name, condition, detail, failure=None, *, status="FAIL"):
         outcome = "PASS" if condition else status

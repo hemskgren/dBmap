@@ -7,12 +7,17 @@ For ceremony and storage details, see the [offline PKI reference](./pki-offline.
 
 ## 1. Install dependencies
 
-**Where** — Ubuntu 24.04 LTS or a newer Linux workstation with udev, LUKS2,
-ext4 and Python 3.11+. Run from a local terminal. The custodian needs
+**Where** — A Linux workstation with Python 3.11+, udev, LUKS2, ext4,
+UDisks, Polkit and a system message bus. Debian 13 is one tested Lab
+environment, not a platform requirement. Install required utilities using
+the distribution's package manager. Run from a local terminal. The custodian needs
 `sudo` with host mount privileges for preparation. The qualification
 operator must be a non-root local account allowed to unlock and lock
 through UDisks and run `sudo mount` and `sudo umount` for the registered
 Lab mountpoints.
+
+For Debian or Ubuntu, this is an installation example, not a requirement for
+other Linux distributions:
 
 ```bash
 sudo apt update
@@ -21,8 +26,52 @@ sudo apt install git python3 python3-venv openssl gnupg fdisk cryptsetup-bin \
 ```
 
 **Expect** — APT exits successfully. **Changes** — Packages are installed on
-the workstation. **If it fails** — Resolve the APT error before preparing
-media. The PKI tools do not install packages.
+the workstation. **If it fails** — Resolve the package-manager error before
+preparing media. PKI tools do not install packages, start services, or change
+host configuration.
+
+### Read-only Linux readiness
+
+Before qualification, check the selected media and local Linux environment:
+
+```bash
+python3 scripts/pki/preflight.py --device "$usb" \
+  --root-storage "/etc/sp-pki/$lab_environment/root.json" \
+  --ica-storage "/etc/sp-pki/$lab_environment/ica.json"
+```
+
+The check verifies required utilities and supported versions, Linux
+interfaces, the system bus, UDisks and Polkit availability, registered USB
+identities, locked/unmounted media, and protected mount placeholders. It does
+not install packages, start or restart services, prompt for credentials,
+unlock media, or write to storage. Interactive UDisks and `sudo`
+authorization, and filesystem identity/options hidden inside locked volumes,
+are explicitly reported as **NOT TESTED**; the normal qualification flow and
+storage guard check them when needed. Use `--details` or `--json` for full
+diagnostic output.
+
+If a service or utility is missing, use the distribution's service manager or
+package manager and rerun the check. Preflight never performs those changes.
+
+#### Debian 13 troubleshooting example
+
+On one minimal Debian 13 Lab VM, installing `polkitd` and `pkexec`, then
+restarting `polkit.service` and `udisks2.service`, resolved the observed
+UDisks unlock problem. This is a troubleshooting example, not a Debian
+dependency or automatic PKI action. Check service state and local
+authorization policy before deciding whether installation or restart is
+appropriate:
+
+```bash
+sudo apt install polkitd pkexec
+sudo systemctl status polkit.service udisks2.service
+```
+
+Only if an operator has decided a restart is appropriate:
+
+```bash
+sudo systemctl restart polkit.service udisks2.service
+```
 
 Optional simulated qualification, from the repository root:
 
@@ -32,7 +81,8 @@ python3 -m venv .venv-pki
 .venv-pki/bin/python scripts/pki/lab.py production-simulated --json
 ```
 
-This retains a report and disposable test state under `/tmp`. A successful
+This retains a report and disposable test state in the persistent,
+owner-only qualification workspace. A successful
 run prints PASS and marks hardware checks NOT TESTED. If it fails, inspect
 the printed workspace's `pytest.log`. Simulated backups need a working
 local GnuPG agent.
@@ -58,8 +108,8 @@ sudo "${prepare[@]}" --check-apply
 **Expect** — `PASS  ready for confirmation` on the privileged check.
 The unprivileged plan may show `NOT TESTED` for apply permissions.
 **Changes** — Neither command writes or asks for destructive confirmation.
-**If it fails** — Resolve every listed blocker and rerun. Follow the
-printed APT commands for missing packages. Unmount busy Lab media yourself
+**If it fails** — Resolve every listed blocker using the distribution's
+package manager or service manager, then rerun. Unmount busy Lab media yourself
 or choose a different device. Stop if ownership or contents are unknown.
 PKI tools default to `--brief`. Use `--details` for paths, UUIDs,
 permissions and other technical metadata, or `--json` for machine output.
@@ -147,15 +197,25 @@ python3 scripts/pki/lab.py production-usb --device "$usb" \
   --ica-storage "/etc/sp-pki/$lab_environment/ica.json"
 ```
 
+The guided runner performs the read-only readiness checks before asking to
+qualify the device. It does not unlock or alter storage during preflight.
+Concise output is the default; add `--details` for commands and technical
+metadata, or `--json` for a machine-readable report.
+
 **Expect** — A quoted `QUALIFY …` challenge on its own line. Enter the text
 without quotes; input is hidden. After the tool shows the Root or ICA role,
 environment, purpose and credential reference, the next prompt is the
-**UDisks volume passphrase**. Enter the referenced LUKS credential there.
-There is no intermediate prompt. A later sudo prompt, if shown, takes your
-workstation credential. Look for `PASS  Unlock ICA verified` and
+**Root or ICA LUKS2 passphrase**. It is not the workstation sudo password
+or the encrypted-backup passphrase. A later sudo prompt takes the
+**workstation credential**. The separately labelled encrypted-backup
+passphrase is requested only for backup encryption or recovery. Look for
+`PASS  Unlock ICA verified` and
 `PASS  Mount ICA` (or the corresponding Root messages).
-The controlled CA command displays its own confirmation challenge.
-Follow the prompt to record the ICA pins. Take all non-loopback interfaces
+When a CA or audit identity pin is missing, the runner displays both
+witnessed hashes and asks for explicit enrollment approval in this same
+terminal. Compare them with independent ceremony records. Existing matching
+pins continue without rewrite or another prompt; a conflicting pin stops
+the run and cannot be replaced by this operation. Take all non-loopback interfaces
 down before the **Root ceremony**. Reconnect after Root is locked.
 **Changes** — Creates disposable CA state and releases a Lab bundle. The
 retained workspace contains `result.json`, `original-root/ca.pem`,
@@ -165,8 +225,12 @@ permission failures. A failed unlock never advances to mount. After a
 failure, type `retry` at the hidden retry prompt or press Enter to stop.
 Ctrl-C cancels at the unlock prompt. At a confirmation, enter the quoted
 challenge without quotes or press Enter to stop. Backup and recovery ask
-for the separate encrypted-backup passphrase through hidden input. After a normal stop, rerun the same command with
-`--resume --workspace /tmp/RETAINED_RUN`. Completed CA commands are
+for the separate encrypted-backup passphrase through hidden input. The default
+workspace is retained under
+`${XDG_STATE_HOME:-$HOME/.local/state}/dbmap/pki-qualification/`. Its
+directory is owner-only; no automatic cleanup occurs. Record the printed
+workspace path. After a normal stop, rerun the same command with
+`--resume --workspace /exact/retained/workspace`. Completed CA commands are
 skipped. If the ICA request was already exported and both volumes are
 locked, resume verifies the close and proceeds to the Root ceremony without
 unlocking ICA or recreating the request.
@@ -192,11 +256,11 @@ for optional SSH and external backup checks.
 
 ## 5. Inspect and verify
 
-**Where** — From the repository root. Set `run` to the retained
+**Where** — From the repository root. Set `run` to the exact retained
 qualification workspace printed by the tool.
 
 ```bash
-run=/tmp/REPLACE_WITH_RETAINED_WORKSPACE
+run=/exact/retained/qualification/workspace
 python3 scripts/pki_inspect.py overview "/mnt/sp-pki-lab/$lab_environment/ica/dBmap-ica-1-1"
 python3 -m json.tool "$run/result.json"
 ```
@@ -208,6 +272,11 @@ the retained report first, or mount the correct Lab volume for workspace
 inspection. Use the report's original Root and independently recorded
 audit key hash and backup checkpoint when verifying artifacts. See
 [verification inputs](./pki-offline.md#start-inspection-from-a-workspace).
+Before removing the USB or shutting down a guest that holds the only copy,
+verify copied artifacts with an independently generated checksum manifest.
+Keep the original and copied workspace protected until that comparison
+passes. After retention requirements are met, remove only the exact selected
+run directory; qualification workspaces are never deleted automatically.
 
 ## 6. Recover or clean up
 

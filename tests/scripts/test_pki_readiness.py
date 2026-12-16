@@ -1,0 +1,116 @@
+import importlib
+import stat
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+
+@pytest.fixture
+def readiness(monkeypatch):
+    scripts = Path(__file__).resolve().parents[2] / "scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    return importlib.import_module("lib.pki.readiness")
+
+
+def configure_host(readiness, monkeypatch, processes):
+    def which(tool, **_):
+        return None if tool in {"busctl", "findmnt", "ss"} else f"/usr/bin/{tool}"
+
+    def run(argv, **_):
+        name = Path(argv[0]).name
+        output = {
+            "openssl": b"OpenSSL 3.5.10 11 Feb 2025",
+            "cryptsetup": b"cryptsetup 2.6.1",
+        }.get(name, b"")
+        return SimpleNamespace(stdout=output, stderr=b"", returncode=0)
+
+    monkeypatch.setattr(readiness.shutil, "which", which)
+    monkeypatch.setattr(readiness.subprocess, "run", run)
+    monkeypatch.setattr(readiness, "_process_names", lambda: set(processes))
+    monkeypatch.setattr(readiness.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(
+        Path, "is_socket", lambda self: str(self) == "/run/dbus/system_bus_socket"
+    )
+
+
+def test_read_only_host_readiness_checks_services_tools_and_authorization_limits(
+    readiness,
+    monkeypatch,
+):
+    configure_host(readiness, monkeypatch, {"udisksd", "polkitd"})
+    checks = readiness.host_checks()
+    by_name = {item["name"]: item for item in checks}
+    assert readiness.passed(checks)
+    assert by_name["UDisks service"]["status"] == "PASS"
+    assert by_name["Polkit authorization service"]["status"] == "PASS"
+    assert by_name["OpenSSL version"]["detail"] == "3.5.10"
+    assert by_name["UDisks authorization"]["status"] == "NOT TESTED"
+    assert by_name["Workstation mount authorization"]["status"] == "NOT TESTED"
+    assert by_name["Optional evidence tool: ss"]["status"] == "NOT TESTED"
+
+
+def test_missing_polkit_is_actionable_without_service_mutations(readiness, monkeypatch):
+    configure_host(readiness, monkeypatch, {"udisksd"})
+    checks = readiness.host_checks()
+    polkit = next(
+        item for item in checks if item["name"] == "Polkit authorization service"
+    )
+    assert polkit["status"] == "FAIL"
+    assert "does not install or restart services" in polkit["remediation"]
+
+
+def test_storage_preflight_checks_only_registered_luks_partitions_and_mount_placeholders(
+    readiness,
+    monkeypatch,
+    tmp_path,
+):
+    root_mount, ica_mount = tmp_path / "root", tmp_path / "ica"
+    root_mount.mkdir()
+    ica_mount.mkdir()
+    root = {
+        "role": "root",
+        "partition_uuid": "root-part",
+        "luks_uuid": "root-luks",
+        "filesystem_uuid": "root-fs",
+        "mapper": "root-map",
+        "label": "dbmap-lab-root",
+        "mount": str(root_mount),
+    }
+    ica = {
+        "role": "ica",
+        "partition_uuid": "ica-part",
+        "luks_uuid": "ica-luks",
+        "filesystem_uuid": "ica-fs",
+        "mapper": "ica-map",
+        "label": "dbmap-lab-ica",
+        "mount": str(ica_mount),
+    }
+    monkeypatch.setattr(readiness.storage, "device_number", lambda _path: "8:1")
+    monkeypatch.setattr(readiness.os, "access", lambda *_args, **_kwargs: False)
+    original_lstat = Path.lstat
+
+    def lstat(path):
+        if path in {root_mount, ica_mount}:
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0)
+        return original_lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", lstat)
+    disk = {
+        "children": [
+            {"partuuid": "root-part", "path": "/dev/sda1", "fstype": "crypto_LUKS"},
+            {"partuuid": "ica-part", "path": "/dev/sda2", "fstype": "crypto_LUKS"},
+        ]
+    }
+    checks = readiness.registry_checks(
+        {"root": root, "ica": ica}, disk, operator_uid=1000
+    )
+    by_name = {item["name"]: item for item in checks}
+    assert by_name["ROOT registered USB partition"]["status"] == "PASS"
+    assert by_name["ICA registered USB partition"]["status"] == "PASS"
+    assert by_name["Separate Root and ICA storage"]["status"] == "PASS"
+    assert by_name["Mounted filesystem identity and options"]["status"] == "NOT TESTED"
+    assert (
+        "never unlocks"
+        in by_name["Mounted filesystem identity and options"]["remediation"]
+    )

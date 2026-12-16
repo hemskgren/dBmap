@@ -249,6 +249,21 @@ def test_complete_lab_workflow(tmp_path, monkeypatch, capsys, guided):
     assert "Reject the revoked ICA with CRL enforcement" in capsys.readouterr().out
 
 
+def test_default_qualification_workspace_is_persistent_and_private(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    runner = importlib.import_module("pki.lab")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    mask = os.umask(0o077)
+    try:
+        workspace = runner.persistent_workspace()
+    finally:
+        os.umask(mask)
+    assert workspace.parent == tmp_path / "state" / "dbmap" / "pki-qualification"
+    assert workspace.stat().st_mode & 0o777 == 0o700
+    assert workspace.stat().st_uid == os.getuid()
+    assert not workspace.is_relative_to(SCRIPTS.parent)
+
+
 def test_guided_decline_preserves_workspace_without_initializing(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(SCRIPTS))
     runner = importlib.import_module("pki.lab")

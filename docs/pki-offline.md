@@ -72,10 +72,13 @@ terminal and asks before each command or verification. It displays the
 resolved arguments, filesystem effects and expected results, then pauses
 at the end of each major stage for inspection. You can stop at any prompt.
 Both workflows print the workspace up front and retain it on completion,
-failure or operator stop. Use `--workspace /absolute/new/path` to choose a
-new directory outside the repository. The default is a unique directory
-under `/tmp`. The chosen directory must not already exist. These workflows
-cannot operate on an existing Lab or a production CA.
+failure or operator stop. By default, a unique owner-only directory is
+created under `${XDG_STATE_HOME:-$HOME/.local/state}/dbmap/pki-qualification/`.
+Use `--workspace /absolute/new/path` to choose another new directory outside
+the repository. The chosen directory must not already exist. `--resume`
+continues to require the exact existing workspace path. Workspaces are not
+deleted automatically; verify any retained copies before cleanup. These
+workflows cannot operate on an existing Lab or a production CA.
 
 The exercise checks same-root Intermediate CA replacement, rejection of a
 wrong hostname and an expired leaf, and CRL enforcement against the original
@@ -114,13 +117,13 @@ ending in `/pki`, then append `/root` once. The root inventory records ICA
 revocations. Use `/issuer` for revocations of leaves issued by the original ICA.
 
 ```bash
-lab_pki=/tmp/dbmap-pki-lab-EXAMPLE/pki
+lab_pki=/exact/retained/qualification/workspace/pki
 python3 scripts/pki_inspect.py layout "$lab_pki/root"
 python3 scripts/pki_inspect.py revoked "$lab_pki/root"
 python3 scripts/pki_inspect.py revoked "$lab_pki/issuer"
 ```
 
-Replace `EXAMPLE` with the directory suffix printed by your Lab. The
+Set `lab_pki` to the printed persistent workspace's `pki` directory. The
 `revoked` command only lists existing revocations.
 
 After inspection, you can use the manual, confirmation-gated `lab-destroy`
@@ -427,8 +430,30 @@ Record the exact partition names under `/dev/disk/by-id` and
 `/dev/disk/by-partuuid`, the LUKS2 UUID, and the ext4 UUID independently of
 the device. Only the active signer gets an active registry. Use a separate
 registry for offline Root work. The certificate and audit key pins are
-recorded at the ceremony. For an empty workspace omit the pins until the CA
-or ICA is activated, then install the approved pins before routine ICA work.
+recorded at the ceremony. For an empty workspace omit the pins until the CA or ICA is activated. Enroll
+missing pins with the controlled helper only after comparing the displayed
+certificate and audit-key hashes with independent ceremony records:
+
+```bash
+registry=/etc/sp-pki/primary-ica.json
+operator=$(id -un)
+expected=$(sha256sum "$registry" | cut -d' ' -f1)
+fingerprint=REPLACE_WITH_CA_SHA256_FROM_INDEPENDENT_RECORD
+audit_key_sha256=REPLACE_WITH_AUDIT_KEY_SHA256_FROM_INDEPENDENT_RECORD
+sudo python3 scripts/pki/registry_pins.py "$registry" \
+  --expected-sha256 "$expected" \
+  --fingerprint "$fingerprint" \
+  --audit-key-sha256 "$audit_key_sha256" \
+  --operator "$operator"
+```
+
+For ICA enrollment, first verify its certificate against the independently
+pinned Root and obtain the audit-key hash from its separate trusted ceremony
+record. Root enrollment records the Root certificate and audit signer
+identities witnessed at the offline Root ceremony. The helper requires
+interactive approval, changes only missing pins, and records the enrollment
+in the registry. Matching pins are left untouched; any conflicting existing
+pin is rejected. This helper is not a CA identity replacement operation.
 The unmounted path must be a root-owned empty mountpoint that the operator
 cannot write to. The mounted filesystem must be ext4 with
 `rw,nodev,nosuid,noexec` and the CA workspace must be an owner-only direct
@@ -556,9 +581,10 @@ schema above with these differences:
 - Use root-owned, operator-unwritable mount placeholders and a dedicated
   owner-only Lab records directory outside the USB. During preparation,
   after verifying the live mount, make the mounted ext4 root writable only
-  by the designated CA account. Keep the unmounted placeholder root-owned. Omit the certificate
-  and audit pins for fresh state. The guided run tells the custodian which
-  two pins to insert after activation. Keep Root and ICA mappings separate.
+  by the designated CA account. Keep the unmounted placeholder root-owned.
+  Omit the certificate and audit pins for fresh state. The guided run
+  displays the witnessed Root and ICA identities and offers explicit
+  enrollment only for missing pins. Keep Root and ICA mappings separate.
 
 ### Run physical qualification
 
@@ -585,7 +611,7 @@ ICA and closing Root, you may reconnect and open an approved outbound SSH
 session in another local terminal with agent and port forwarding disabled.
 The Lab checks for a locally visible established SSH client around ICA
 issuance. Unobservable or absent SSH is reported as NOT TESTED. Complete
-the ICA pin update, issue a pair of disposable leaves, revoke one, generate
+the Root and ICA pin enrollment decisions, issue a pair of disposable leaves, revoke one, generate
 the CRL and finalize the other. The runner repeats finalize after locking,
 compares the encrypted backup against the pre-finalize counters, and uses
 the original Root export and pinned audit key for independent verification.
