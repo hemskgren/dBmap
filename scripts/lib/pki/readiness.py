@@ -255,16 +255,16 @@ def registry_checks(entries, disk, *, operator_uid=None):
     partitions = {row.get("partuuid"): row for row in disk.get("children", [])}
     for role, entry in entries.items():
         partition = partitions.get(entry["partition_uuid"])
+        device_id = entry.get("device_id")
         alias = (
-            Path("/dev/disk/by-id") / entry["device_id"]
-            if entry.get("device_id")
+            Path("/dev/disk/by-id") / device_id
+            if isinstance(device_id, str) and device_id
             else None
         )
         try:
             alias_partition = (
-                True
-                if alias is None
-                else storage.device_number(alias)
+                alias is not None
+                and storage.device_number(alias)
                 == storage.device_number(
                     Path("/dev/disk/by-partuuid") / entry["partition_uuid"]
                 )

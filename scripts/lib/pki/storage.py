@@ -303,6 +303,11 @@ def lifecycle_command(*command, remediation):
 
 
 def require_locked(entry):
+    device_id = entry.get("device_id")
+    if not isinstance(device_id, str) or not re.fullmatch(
+        r"[a-zA-Z0-9._:+-]+", device_id
+    ):
+        raise ValueError("A valid registered physical device by-id is required")
     mount = Path(entry["mount"])
     mapper = Path("/dev/mapper") / entry["mapper"]
     if mapper.exists() or any(
@@ -312,13 +317,9 @@ def require_locked(entry):
             f"{entry['role'].upper()} storage is still mounted or unlocked at {mount}"
         )
     partition = Path("/dev/disk/by-partuuid") / entry["partition_uuid"]
-    alias = (
-        Path("/dev/disk/by-id") / entry["device_id"] if entry.get("device_id") else None
-    )
-    if partition.exists() or (alias is not None and alias.exists()):
-        number = device_number(
-            approved_partition(entry) if entry.get("device_id") else partition
-        )
+    alias = Path("/dev/disk/by-id") / device_id
+    if partition.exists() or alias.exists():
+        number = device_number(approved_partition(entry))
         if any((Path("/sys/dev/block") / number / "holders").iterdir()):
             raise ValueError(
                 "The registered partition is still held by another block mapping"

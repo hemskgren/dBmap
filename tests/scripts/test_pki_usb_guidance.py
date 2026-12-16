@@ -228,7 +228,8 @@ def test_registry_pin_history_does_not_change_resume_binding(qualification, tmp_
             "role": role, "environment": "lab-ops-test", "ca": f"test-{role}",
             "partition_uuid": f"{role}-partition", "luks_uuid": f"{role}-luks",
             "filesystem_uuid": f"{role}-filesystem", "mapper": f"{role}-mapper",
-            "label": f"dbmap-lab-{role}", "mount": str(tmp_path / role),
+            "label": f"dbmap-lab-{role}", "device_id": f"usb-test-{role}-part1",
+            "mount": str(tmp_path / role),
         }
 
     root, ica = entry("root"), entry("ica")
@@ -377,6 +378,7 @@ def test_resume_skips_closed_ica_and_root_ceremonies(qualification, tmp_path, mo
         return {"role": role, "mount": str(tmp_path / role), "environment": "lab-ops-test",
                 "ca": f"test-{role}", "partition_uuid": role, "luks_uuid": role,
                 "filesystem_uuid": role, "mapper": role, "label": role,
+                "device_id": f"usb-test-{role}-part1",
                 "fingerprint": fingerprint, "audit_key_sha256": audit_key}
 
     root, ica = entry("root"), entry("ica")
@@ -565,6 +567,18 @@ def test_storage_unmount_then_lock(qualification, tmp_path, monkeypatch, outcome
         assert commands == ([] if outcome == "already locked" else [
             unmount, ("udisksctl", "lock", "--block-device", str(partition), "--no-user-interaction"),
         ])
+
+
+def test_locked_state_requires_registered_device_identity(qualification, tmp_path):
+    with pytest.raises(ValueError, match="physical device by-id"):
+        qualification.storage.require_locked(
+            {
+                "mount": str(tmp_path / "mount"),
+                "mapper": "test-mapper",
+                "role": "ica",
+                "partition_uuid": "test-partition",
+            }
+        )
 
 
 def test_lifecycle_preserves_command_stderr(qualification, monkeypatch):

@@ -75,6 +75,7 @@ def test_storage_preflight_checks_only_registered_luks_partitions_and_mount_plac
         "filesystem_uuid": "root-fs",
         "mapper": "root-map",
         "label": "dbmap-lab-root",
+        "device_id": "usb-root-part1",
         "mount": str(root_mount),
     }
     ica = {
@@ -84,6 +85,7 @@ def test_storage_preflight_checks_only_registered_luks_partitions_and_mount_plac
         "filesystem_uuid": "ica-fs",
         "mapper": "ica-map",
         "label": "dbmap-lab-ica",
+        "device_id": "usb-ica-part2",
         "mount": str(ica_mount),
     }
     monkeypatch.setattr(readiness.storage, "device_number", lambda _path: "8:1")
@@ -114,3 +116,35 @@ def test_storage_preflight_checks_only_registered_luks_partitions_and_mount_plac
         "never unlocks"
         in by_name["Mounted filesystem identity and options"]["remediation"]
     )
+
+
+def test_missing_device_id_fails_registered_partition_readiness(
+    readiness, monkeypatch, tmp_path
+):
+    mount = tmp_path / "root"
+    mount.mkdir()
+    entry = {
+        "role": "root",
+        "partition_uuid": "root-part",
+        "luks_uuid": "root-luks",
+        "filesystem_uuid": "root-fs",
+        "mapper": "root-map",
+        "label": "dbmap-lab-root",
+        "mount": str(mount),
+    }
+    monkeypatch.setattr(readiness.os, "access", lambda *_args, **_kwargs: False)
+    original_lstat = Path.lstat
+
+    def lstat(path):
+        if path == mount:
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0)
+        return original_lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", lstat)
+    checks = readiness.registry_checks(
+        {"root": entry},
+        {"children": [{"partuuid": "root-part", "fstype": "crypto_LUKS"}]},
+        operator_uid=1000,
+    )
+    identity = next(item for item in checks if item["name"] == "ROOT registered USB partition")
+    assert identity["status"] == "FAIL"
