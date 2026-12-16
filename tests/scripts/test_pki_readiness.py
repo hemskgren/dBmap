@@ -60,6 +60,82 @@ def test_missing_polkit_is_actionable_without_service_mutations(readiness, monke
     assert "does not install or restart services" in polkit["remediation"]
 
 
+def test_cryptsetup_lookup_uses_operator_path_and_parses_flagged_version(
+    readiness, monkeypatch
+):
+    configure_host(readiness, monkeypatch, {"udisksd", "polkitd"})
+    operator_path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    monkeypatch.setenv("PATH", operator_path)
+    lookups = []
+
+    def which(tool, path=None):
+        lookups.append((tool, path))
+        search_path = path if path is not None else readiness.os.environ["PATH"]
+        if tool in {"busctl", "findmnt", "ss"}:
+            return None
+        if tool == "cryptsetup":
+            return "/usr/sbin/cryptsetup" if "/usr/sbin" in search_path.split(":") else None
+        return f"/usr/bin/{tool}"
+
+    def run(argv, **kwargs):
+        assert kwargs["env"]["PATH"] == operator_path
+        return SimpleNamespace(
+            stdout=b"cryptsetup 2.7.5 flags: UDEV BLKID KEYRING KERNEL_CAPI HW_OPAL",
+            stderr=b"",
+            returncode=0,
+        )
+
+    monkeypatch.setattr(readiness.shutil, "which", which)
+    monkeypatch.setattr(readiness.subprocess, "run", run)
+    checks = readiness.host_checks()
+    by_name = {item["name"]: item for item in checks}
+    assert by_name["Required tool: cryptsetup"]["status"] == "PASS"
+    assert by_name["cryptsetup execution"]["status"] == "PASS"
+    assert by_name["cryptsetup version"]["detail"] == "2.7.5"
+    assert ("cryptsetup", None) in lookups
+
+
+@pytest.mark.parametrize("failure", ["missing", "launch", "exit", "unrecognized-version"])
+def test_cryptsetup_readiness_distinguishes_lookup_execution_and_version_failures(
+    readiness, monkeypatch, failure
+):
+    configure_host(readiness, monkeypatch, {"udisksd", "polkitd"})
+    original_which = readiness.shutil.which
+
+    def which(tool, **kwargs):
+        if failure == "missing" and tool == "cryptsetup":
+            return None
+        return original_which(tool, **kwargs)
+
+    def run(argv, **_kwargs):
+        if failure == "launch":
+            raise PermissionError("not executable")
+        if failure == "exit":
+            return SimpleNamespace(stdout=b"", stderr=b"loader error", returncode=126)
+        if failure == "unrecognized-version":
+            return SimpleNamespace(stdout=b"unexpected output", stderr=b"", returncode=0)
+        return SimpleNamespace(stdout=b"cryptsetup 2.7.5 flags: UDEV", stderr=b"", returncode=0)
+
+    monkeypatch.setattr(readiness.shutil, "which", which)
+    monkeypatch.setattr(readiness.subprocess, "run", run)
+    checks = readiness.host_checks()
+    by_name = {item["name"]: item for item in checks}
+
+    if failure == "missing":
+        assert by_name["Required tool: cryptsetup"]["status"] == "FAIL"
+        assert "cryptsetup execution" not in by_name
+        assert "cryptsetup version" not in by_name
+    elif failure in {"launch", "exit"}:
+        assert by_name["Required tool: cryptsetup"]["status"] == "PASS"
+        assert by_name["cryptsetup execution"]["status"] == "FAIL"
+        assert "cryptsetup version" not in by_name
+    else:
+        assert by_name["Required tool: cryptsetup"]["status"] == "PASS"
+        assert by_name["cryptsetup execution"]["status"] == "PASS"
+        assert by_name["cryptsetup version"]["status"] == "FAIL"
+        assert "Version detection failed" in by_name["cryptsetup version"]["detail"]
+
+
 def test_storage_preflight_checks_only_registered_luks_partitions_and_mount_placeholders(
     readiness,
     monkeypatch,

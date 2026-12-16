@@ -57,7 +57,7 @@ def _process_names():
 
 
 def _bus_services():
-    busctl = shutil.which("busctl", path=os.defpath)
+    busctl = shutil.which("busctl")
     if not busctl:
         return None
     try:
@@ -67,7 +67,7 @@ def _bus_services():
             capture_output=True,
             check=False,
             timeout=5,
-            env={"PATH": os.defpath, "LC_ALL": "C"},
+            env={**os.environ, "LC_ALL": "C"},
         )
     except (OSError, subprocess.TimeoutExpired):
         return set()
@@ -116,7 +116,7 @@ def host_checks(*, require_terminal=False):
         )
     )
     for tool in REQUIRED_TOOLS:
-        path = shutil.which(tool, path=os.defpath)
+        path = shutil.which(tool)
         checks.append(
             check(
                 f"Required tool: {tool}",
@@ -127,6 +127,7 @@ def host_checks(*, require_terminal=False):
         )
         if path and tool in VERSION_PROBES:
             flag, family, minimum = VERSION_PROBES[tool]
+            display_name = "OpenSSL" if tool == "openssl" else "cryptsetup"
             try:
                 probe = subprocess.run(
                     [path, flag],
@@ -134,33 +135,58 @@ def host_checks(*, require_terminal=False):
                     capture_output=True,
                     check=False,
                     timeout=5,
-                    env={"PATH": os.defpath, "LC_ALL": "C"},
-                )
-                output = (probe.stdout + probe.stderr).decode(errors="replace")
-                match = re.search(rf"{re.escape(family)}\s+(\d+(?:\.\d+)+)", output)
-                version = tuple(map(int, match[1].split("."))) if match else ()
-                meets_minimum = probe.returncode == 0 and version >= minimum
-                display_name = "OpenSSL" if tool == "openssl" else "cryptsetup"
-                checks.append(
-                    check(
-                        f"{display_name} version",
-                        meets_minimum,
-                        match[1] if match else "version could not be determined",
-                        f"Install a supported {tool} version ({'.'.join(map(str, minimum))} or newer) using the distribution's package manager.",
-                    )
+                    env={**os.environ, "LC_ALL": "C"},
                 )
             except (OSError, subprocess.TimeoutExpired) as error:
-                display_name = "OpenSSL" if tool == "openssl" else "cryptsetup"
                 checks.append(
                     check(
-                        f"{display_name} version",
+                        f"{tool} execution",
                         False,
-                        str(error),
-                        f"Install a supported {tool} version ({'.'.join(map(str, minimum))} or newer).",
+                        f"Could not run {path}: {error}",
+                        f"Check that {path} is executable and its runtime dependencies are available.",
                     )
                 )
+                continue
+            if probe.returncode != 0:
+                error_output = (probe.stderr or probe.stdout).decode(
+                    errors="replace"
+                ).strip()
+                checks.append(
+                    check(
+                        f"{tool} execution",
+                        False,
+                        f"{path} exited with status {probe.returncode}"
+                        + (f": {error_output}" if error_output else ""),
+                        f"Check the {tool} executable and runtime dependencies; rerun its version command directly.",
+                    )
+                )
+                continue
+            checks.append(
+                check(
+                    f"{tool} execution",
+                    True,
+                    f"{path} executed successfully",
+                    f"Check that {path} is executable and its runtime dependencies are available.",
+                )
+            )
+            output = (probe.stdout + probe.stderr).decode(errors="replace")
+            match = re.search(rf"{re.escape(family)}\s+(\d+(?:\.\d+)+)", output)
+            version = tuple(map(int, match[1].split("."))) if match else ()
+            detected = match is not None
+            meets_minimum = detected and version >= minimum
+            checks.append(
+                check(
+                    f"{display_name} version",
+                    meets_minimum,
+                    match[1]
+                    if detected
+                    else f"Version detection failed; {path} ran successfully but returned unrecognized output",
+                    f"Confirm {path} reports a supported {tool} version "
+                    f"({'.'.join(map(str, minimum))} or newer).",
+                )
+            )
     for tool in OPTIONAL_TOOLS:
-        path = shutil.which(tool, path=os.defpath)
+        path = shutil.which(tool)
         checks.append(
             check(
                 f"Optional evidence tool: {tool}",
