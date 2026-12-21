@@ -70,6 +70,72 @@ Start here, then go deeper only as needed:
 Do not invent endpoints, auth, or DB paths. Discover them from the docs and code.
 Do not weaken existing security, authorization, or secret-handling requirements.
 
+## Requirement validation and ambiguity handling
+
+- Validate requested changes against the existing implementation before modifying
+  functionality. Identify and report contradictions between the requirements and
+  actual behavior.
+- When instructions use terms such as "keep", "stay", "retain", or "preserve",
+  verify that the stated behavior matches what is implemented today.
+- Preserve existing functionality, feature availability, authorization, and
+  architectural boundaries unless a change is explicitly requested. Distinguish
+  UI restructuring from functional or architectural changes.
+- Shared SP components can support different feature availability across Hub
+  profiles. For example, an instruction to keep a feature Regional-only when the
+  existing implementation is Local-only requires clarification before changing
+  its placement.
+- When requirements conflict, request clarification and wait for an explicit
+  decision. Do not silently resolve contradictory architectural requirements
+  through assumptions or implement speculative changes while awaiting clarification.
+
+## SP API compliance and consumer responsibility
+
+- All `sp_*` APIs must follow the established canonical SP API contracts,
+  including pagination, filtering, sorting, response envelopes, authorization,
+  and error handling. These are architectural requirements.
+- Consumers must adapt to the canonical contract. Do not introduce or retain
+  non-compliant legacy response formats without explicit architectural approval.
+- When changing an SP API contract, identify and update affected repository
+  consumers in the same implementation scope, including Web UIs, CLI tools,
+  scripts, seed tools, simulators, tests, and other integrations.
+- Resource selection controls must handle paginated collections correctly.
+  Follow the pagination and completeness rules below.
+
+## Shared SP Web components
+
+- Reuse established shared SP Web components across Hub profiles. Avoid
+  duplicating shared functionality in individual Hub applications.
+- Use `sp-status-web` for contextual operation feedback in new and updated SP
+  Web functionality (see `packages/sp-status-web/README.md`).
+- Keep resource summaries, operation feedback, and background refresh state
+  independent. Background refresh must never overwrite unrelated operation
+  errors.
+
+## Risk-based testing and resource efficiency
+
+**Test the change, not the entire system.**
+
+- Keep verification proportional to the actual scope, complexity, and risk of
+  the change. Prefer targeted regression tests and reuse existing fixtures or
+  mocks when they provide sufficient verification.
+- Reuse existing verification evidence for unchanged functionality. Repeat
+  successful tests only when subsequent changes invalidate their results.
+- UI restructuring does not require requalification of unchanged backend or
+  firmware functionality. API contract changes require verification of affected
+  endpoints and consumers; unrelated subsystems need no additional testing.
+- Avoid unnecessary firmware compilations, container rebuilds, full test suites,
+  and repeated end-to-end workflows.
+- Broader verification is appropriate when justified by actual architectural
+  changes, security risks, cross-component dependencies, or identified
+  regressions. Request explicit approval before starting expensive or
+  long-running verification beyond the agreed scope.
+- Treat development time, compute resources, and agent usage budgets as limited
+  resources. Stop when the agreed acceptance criteria are satisfied, including
+  the applicable quality requirements below. Report remaining verification gaps
+  instead of automatically expanding the testing scope.
+
+Effective testing depends on the risks addressed and the evidence produced.
+
 ## Local checks before pushing
 
 - All code changes must pass local linting before they are committed or pushed.

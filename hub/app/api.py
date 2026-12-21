@@ -582,17 +582,28 @@ def _device_detail(node: NodeView) -> DeviceDetailView:
     )
 
 
+@router.get("/api/v1/firmware/build-authorization", status_code=204)
+def authorize_firmware_builder(
+    principal: Principal = Depends(require_policy("firmware.build.manage", "firmware_builder")),
+):
+    return Response(status_code=204)
+
+
 @router.get("/api/v1/firmware/catalog")
 def list_firmware_catalog(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    order: ListOrder = Query(default="newest"),
+    snapshot_id: int | None = Query(default=None, ge=1),
+    status: Literal["candidate", "registered"] | None = Query(default=None),
     principal: Principal = Depends(
         require_policy("firmware.catalog.read", "firmware_catalog")
     ),
     db: Session = Depends(get_db),
-) -> list[dict]:
-    return firmware_catalog.list_entries(
-        db,
-        FIRMWARE_CATALOG_DIR,
-        include_candidates=True,
+) -> dict:
+    return firmware_catalog.list_entries_page(
+        db, FIRMWARE_CATALOG_DIR, page=page, page_size=page_size, order=order,
+        snapshot_id=snapshot_id, status=status,
     )
 
 
@@ -821,10 +832,14 @@ def delete_firmware_entry(
 @router.get("/api/v1/nodes/{node_id}/compatible-firmware")
 def list_compatible_firmware(
     node_id: str,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    order: ListOrder = Query(default="newest"),
+    snapshot_id: int | None = Query(default=None, ge=1),
     include_candidates: bool = Query(default=False),
     _: Principal = Depends(require_policy("firmware.deploy.select", "nodes")),
     db: Session = Depends(get_db),
-) -> list[dict]:
+) -> dict:
     node = db.get(Node, node_id)
     if node is None:
         raise HTTPException(status_code=404, detail="unknown device") from None
@@ -837,7 +852,8 @@ def list_compatible_firmware(
         FIRMWARE_CATALOG_DIR,
         node.node_type,
         node.hardware_revision,
-        include_candidates=include_candidates,
+        include_candidates=include_candidates, page=page, page_size=page_size,
+        order=order, snapshot_id=snapshot_id,
     )
 
 
@@ -972,14 +988,16 @@ def start_deployment_attempt(
 @router.get("/api/v1/nodes/{node_id}/deployment-attempts")
 def list_deployment_attempts(
     node_id: str,
-    limit: int = Query(default=50, ge=1, le=200),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    order: ListOrder = Query(default="newest"),
+    snapshot_id: int | None = Query(default=None, ge=1),
     _: Principal = Depends(require_policy("firmware.deploy.attempt.read", "nodes")),
     db: Session = Depends(get_db),
-) -> list[dict]:
+) -> dict:
     if db.get(Node, node_id) is None:
         raise HTTPException(status_code=404, detail="unknown device") from None
-    attempts = deployment_service.list_attempts(db, node_id, limit)
-    return [deployment_service.public_attempt(db, attempt) for attempt in attempts]
+    return deployment_service.list_attempts(db, node_id, page, page_size, order, snapshot_id)
 
 
 @router.get("/api/v1/nodes/{node_id}/deployment-attempts/{attempt_id}")
@@ -1601,7 +1619,6 @@ def get_device_ota_image(
     if desired is None or not desired.firmware_id:
         raise HTTPException(status_code=404, detail="desired firmware not set")
 
-    app_bin = firmware_catalog.app_bin_name_for_node_type(node.node_type)
     try:
         entry = firmware_catalog.get_entry(
             db,
@@ -1612,6 +1629,10 @@ def get_device_ota_image(
         firmware_catalog.require_device_compatibility(
             json.loads(entry.metadata_json), node.node_type, node.hardware_revision
         )
+        try:
+            app_bin = firmware_catalog.app_bin_name_for_node_type(node.node_type)
+        except KeyError:
+            raise firmware_catalog.FirmwareNotCompatible("Firmware product is not supported.") from None
         catalog_version = service.catalog_entry_firmware_version(entry)
         if (
             desired.firmware_version

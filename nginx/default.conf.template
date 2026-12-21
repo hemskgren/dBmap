@@ -104,7 +104,7 @@ server {
 
     # Root-level web assets (needed when public base path is empty; otherwise the
     # only_base rule would 404 single-segment paths like /usb-chip-inspect.js).
-    location ~ ^(?<chip_request_base>/[^/]+(?:/[^/]+)*)?(?<chip_uri>/(?:usb-chip-inspect\.js|display-config\.js|display-time\.js|sp-device-counter-stats\.js|sp-observation-admission\.js|device-observation-statistics\.js|observation-lifecycle\.js|sp-event\.js|view-location\.js|sp-security\.js|sp-map\.js|favicon\.ico|favicon-16x16\.png|favicon-32x32\.png|site\.webmanifest|esptool-js(?:/.*)?))$ {
+    location ~ ^(?<chip_request_base>/[^/]+(?:/[^/]+)*)?(?<chip_uri>/(?:usb-chip-inspect\.js|display-config\.js|display-time\.js|sp-device-counter-stats\.js|sp-observation-admission\.js|device-observation-statistics\.js|observation-lifecycle\.js|sp-event\.js|view-location\.js|sp-security\.js|sp-firmware\.js|sp-firmware-builder\.js|sp-firmware\.css|sp-status\.js|sp-status\.css|sp-map\.js|favicon\.ico|favicon-16x16\.png|favicon-32x32\.png|site\.webmanifest|esptool-js(?:/.*)?))$ {
         if ($chip_request_base != $dbmap_public_base_path) { return 404; }
         proxy_pass https://$web_upstream$chip_uri;
         proxy_ssl_server_name on;
@@ -289,6 +289,24 @@ server {
         default_type application/json;
         add_header Cache-Control "no-store" always;
         return 503 '{"detail":"Optional Operations service is not running. Enable COMPOSE_PROFILES=operations and run docker compose up -d operations nginx."}';
+    }
+
+    location ~ ^(?<firmware_upload_base>/[^/]+(?:/[^/]+)*)?(?<firmware_upload_uri>/api/v1/firmware/catalog)$ {
+        if ($firmware_upload_base != $dbmap_public_base_path) { return 404; }
+        if ($firmware_upload_uri !~ ^/api/v1/) { return 404; }
+        client_max_body_size 129m;
+        # Hub reboot / upstream down: JSON for CLIs and devices, not the HTML break page.
+        error_page 500 502 503 504 = @hub_api_unavailable;
+        proxy_pass https://$hub_upstream$firmware_upload_uri$is_args$args;
+        proxy_ssl_server_name on;
+        proxy_ssl_name hub;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /certs/ca.crt;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port $server_port;
     }
 
     location ~ ^(?<request_base>/[^/]+(?:/[^/]+)*)?(?<api_uri>/api/.*)$ {

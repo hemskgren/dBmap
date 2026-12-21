@@ -70,6 +70,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "python-multipart" },
     { name = "sp-device-management" },
+    { name = "sp-firmware" },
     { name = "sp-device-monitor" },
     { name = "sp-observation" },
     { name = "sp-security", extra = ["mqtt"] },
@@ -96,6 +97,7 @@ requires-dist = [
     { name = "python-multipart", specifier = "==0.0.32" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.16.10" },
     { name = "sp-device-management", editable = "../packages/sp-device-management" },
+    { name = "sp-firmware", editable = "../packages/sp-firmware" },
     { name = "sp-device-monitor", editable = "../packages/sp-device-monitor" },
     { name = "sp-observation", editable = "../packages/sp-observation" },
     { name = "sp-security", extras = ["mqtt"], editable = "../packages/sp-security" },
@@ -998,3 +1000,8 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/aa/a1/459ab96c5cda8a2164f594be6dc9f868de7971e6abafa696ea07534139a6/websockets-17.2-pp311-pypy311_pp73-win_amd64.whl", hash = "sha256:063508ce9e0db745f30ab52fc652f4e59efc79c2b74934b3837d5cdb974da620", size = 218612, upload-time = "2026-10-03T14:56:50.287Z" },
     { url = "https://files.pythonhosted.org/packages/8a/58/835cd51934d6780fa586f275b5d9901eead6d81569b4343b3767cdbaae4c/websockets-17.2-py3-none-any.whl", hash = "sha256:6aa59f0ef92e796b2db6f5f26550c4713c0e4036899fadf02f55e2ed4db0b7ae", size = 211883, upload-time = "2026-10-03T14:56:51.898Z" },
 ]
+
+[[package]]
+name = "sp-firmware"
+version = "0.1.0"
+source = { editable = "../packages/sp-firmware" }

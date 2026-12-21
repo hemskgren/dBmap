@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "dBmap local hub: identity, provisioning, desired/reported state"
 requires-python = ">=3.11"
 dependencies = [
+    "sp-firmware>=0.1,<0.2",
     "sp-observation>=0.1,<0.2",
     "sp-security[mqtt]>=0.1,<0.2",
     "sp-device-monitor>=0.1,<0.2",
@@ -37,3 +38,4 @@ sp-security = { path = "../packages/sp-security", editable = true }
 sp-device-monitor = { path = "../packages/sp-device-monitor", editable = true }
 sp-device-management = { path = "../packages/sp-device-management", editable = true }
 sp-observation = { path = "../packages/sp-observation", editable = true }
+sp-firmware = { path = "../packages/sp-firmware", editable = true }

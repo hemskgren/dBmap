@@ -19,3 +19,14 @@ def test_observation_statistics_scripts_are_exposed_as_root_assets() -> None:
 
     assert "if ($chip_request_base != $dbmap_public_base_path) { return 404; }" in route
     assert "proxy_pass https://$web_upstream$chip_uri;" in route
+
+
+def test_firmware_and_status_assets_are_exposed_as_root_assets() -> None:
+    start = TEMPLATE.index("(?<chip_uri>")
+    route = TEMPLATE[start:TEMPLATE.index("\n    }", start)]
+    for asset in (
+        r"sp-firmware\.js", r"sp-firmware-builder\.js", r"sp-firmware\.css",
+        r"sp-status\.js", r"sp-status\.css",
+    ):
+        assert asset in route
+    assert "if ($chip_request_base != $dbmap_public_base_path) { return 404; }" in route

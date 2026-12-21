@@ -68,20 +68,17 @@ def test_firmware_tab_labels_upload_and_catalog_list() -> None:
     html = INDEX.read_text(encoding="utf-8")
     assert "<h3>Upload firmware candidate</h3>" in html
     assert 'id="firmware-catalog-list-title">Firmware images in catalog</h3>' in html
-    assert 'id="upload-firmware" class="admin-only"' in html
+    assert 'id="upload-firmware" class="sp-firmware-upload"' in html
+    assert 'aria-controls="firmware-upload-panel" data-admin hidden' in html
     assert 'class="toolbar"' in html
     assert 'id="refresh-firmware-catalog"' in html
     assert 'id="firmware-catalog-list" aria-live="polite"' in html
-    assert "renderFirmwareCatalog();" in html
-    assert "entry.firmware_id" in html
-    assert "entry.firmware_version" in html
-    assert "Inspect build metadata and digest" in html
-    assert "Download ZIP" in html
-    assert "Promote to registered" in html
-    assert "Return to candidate" in html
-    assert "Delete" in html
+    assert "SPFirmware.renderCatalog(" in html
+    assert "SPFirmware.bindUpload(" in html
     assert "Build reusable firmware (administrator)" not in html
     assert "Browser flashing (administrator)" not in html
+    assert 'data-firmware-tab="flash"' not in html
+    assert 'id="device-provisioning" class="admin-only" hidden' in html
     assert "f.metadata.firmware_version" not in html
 
 

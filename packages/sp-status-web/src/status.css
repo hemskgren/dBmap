@@ -1,0 +1,8 @@
+.sp-operation-status { display: flex; align-items: flex-start; gap: .75rem; margin: .75rem 0; padding: .75rem; border: 1px solid; border-radius: .4rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+.sp-operation-status[hidden] { display: none; }
+.sp-operation-status .sp-status-message { flex: 1; min-width: 0; }
+.sp-status-message div { margin-top: .2rem; }
+.sp-status-error { color: #8b1720; background: #fff1f2; border-color: #df9da4; }
+.sp-status-success { color: #185b36; background: #edf9f1; border-color: #9dcaae; }
+.sp-status-warning { color: #775000; background: #fff7df; border-color: #d7bc73; }
+.sp-status-progress, .sp-status-info { color: #183153; background: #edf4ff; border-color: #a9bfdf; }

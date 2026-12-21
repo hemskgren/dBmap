@@ -145,13 +145,18 @@ OPERATIONS = {
         "description": "Viewer-readable paginated device list. Reuse pagination.snapshot_id from page one when paging.",
         "errors": ["401", "403", "422", "503"],
     },
+    ("GET", "/api/v1/firmware/build-authorization"): {
+        "operationId": "authorizeFirmwareBuilder",
+        "summary": "Authorize firmware builder access",
+        "description": "Authenticates the caller and evaluates firmware.build.manage via OPA.",
+        "errors": ["401", "403", "503"],
+    },
     ("GET", "/api/v1/firmware/catalog"): {
         "operationId": "listFirmwareCatalog",
         "summary": "List firmware catalog entries",
         "description": "Includes candidate and registered bundles.",
-        "response": "FirmwareCatalogEntry",
-        "array": True,
-        "errors": ["401", "403", "503"],
+        "response": "FirmwareCatalogPage",
+        "errors": ["401", "403", "422", "503"],
     },
     ("POST", "/api/v1/firmware/catalog"): {
         "operationId": "uploadFirmwareCandidate",
@@ -281,9 +286,8 @@ OPERATIONS = {
     ("GET", "/api/v1/nodes/{node_id}/compatible-firmware"): {
         "operationId": "listCompatibleFirmware",
         "summary": "List firmware compatible with a node",
-        "response": "CompatibleFirmwareEntry",
-        "array": True,
-        "errors": ["401", "403", "404", "409", "503"],
+        "response": "CompatibleFirmwarePage",
+        "errors": ["401", "403", "404", "409", "422", "503"],
     },
     ("POST", "/api/v1/nodes/{node_id}/firmware-selection"): {
         "operationId": "validateFirmwareSelection",
@@ -294,9 +298,8 @@ OPERATIONS = {
     ("GET", "/api/v1/nodes/{node_id}/deployment-attempts"): {
         "operationId": "listDeploymentAttempts",
         "summary": "List deployment attempts",
-        "response": "DeploymentAttempt",
-        "array": True,
-        "errors": ["401", "403", "404", "503"],
+        "response": "DeploymentAttemptPage",
+        "errors": ["401", "403", "404", "422", "503"],
     },
     ("POST", "/api/v1/nodes/{node_id}/deployment-attempts"): {
         "operationId": "startDeploymentAttempt",
@@ -428,7 +431,26 @@ ERROR_RESPONSES = {
     "503": "OPA, MQTT, or a required Hub dependency is unavailable.",
 }
 
+def _collection_schema(item: str, counts: bool = False) -> dict:
+    properties = {
+        "items": {"type": "array", "items": {"$ref": f"#/components/schemas/{item}"}},
+        "pagination": {"$ref": "#/components/schemas/PaginationMeta"},
+    }
+    if counts:
+        properties["counts"] = {
+            "type": "object", "required": ["registered", "candidate"],
+            "properties": {
+                "registered": {"type": "integer", "minimum": 0},
+                "candidate": {"type": "integer", "minimum": 0},
+            },
+        }
+    return {"type": "object", "required": list(properties), "properties": properties}
+
+
 EXTRA_SCHEMAS = {
+    "FirmwareCatalogPage": _collection_schema("FirmwareCatalogEntry", counts=True),
+    "CompatibleFirmwarePage": _collection_schema("CompatibleFirmwareEntry", counts=True),
+    "DeploymentAttemptPage": _collection_schema("DeploymentAttempt"),
     "PaginationMeta": {
         "type": "object",
         "required": [
@@ -1092,6 +1114,10 @@ def build() -> dict:
                         "description": description,
                     }
             for code in meta.get("errors", []):
+                if code == "422" and meta.get("response") in {
+                    "FirmwareCatalogPage", "CompatibleFirmwarePage", "DeploymentAttemptPage"
+                } and code in responses:
+                    continue
                 responses[code] = error_response(code)
             if "422" in responses and "422" not in meta.get("errors", []):
                 responses.pop("422")

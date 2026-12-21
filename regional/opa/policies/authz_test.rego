@@ -190,7 +190,7 @@ test_group_viewer_can_read_but_cannot_manage_device if {
 	}
 }
 
-test_members_can_read_but_not_upload_or_flash_candidate_firmware if {
+test_members_can_read_but_not_upload_or_flash_firmware if {
 	authz.allow with input as {
 		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
 		"action": "firmware.catalog.read",
@@ -206,6 +206,18 @@ test_members_can_read_but_not_upload_or_flash_candidate_firmware if {
 	not authz.allow with input as {
 		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
 		"action": "firmware.deploy.flash.candidate.read",
+		"resource": {"type": "firmware_catalog"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "firmware.deploy.flash.read",
+		"resource": {"type": "firmware_catalog"},
+		"context": {},
+	}
+	not authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "firmware.build.manage",
 		"resource": {"type": "firmware_catalog"},
 		"context": {},
 	}

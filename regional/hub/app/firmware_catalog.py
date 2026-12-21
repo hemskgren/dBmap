@@ -2,86 +2,43 @@ import hashlib
 import io
 import json
 import os
-import re
 import uuid
 import zipfile
-from datetime import UTC, datetime
 from pathlib import Path
 
+from sensor_platform.firmware.validation import (
+    ESP_APP_OTA_SLOT_BYTES,
+    ESP_OUTPUT_OTA_SLOT_BYTES,
+    ESP_WEB_TOOLS_CHIP_FAMILIES,
+    FIRMWARE_ID_PATTERN,
+    MAX_BUNDLE_BYTES,
+    MAX_METADATA_BYTES,
+    InvalidFirmwareBundle,
+    app_bin_name_for_node_type,
+    validate_upload,
+)
 from sqlalchemy.orm import Session
 
 from app.models import DeploymentAttempt, FirmwareCatalogEntry, utcnow
+from app.pagination import (
+    SQLITE_ROWID,
+    compute_total_pages,
+    max_sqlite_rowid,
+    page_offset,
+    resolve_snapshot_id,
+)
 
-MAX_BUNDLE_BYTES = 128 * 1024 * 1024
-MAX_METADATA_BYTES = 64 * 1024
-# Dual-slot app partition size (ota_0 / ota_1) shared by Output and Ear partition tables.
-ESP_APP_OTA_SLOT_BYTES = 0x1C0000
-ESP_OUTPUT_OTA_SLOT_BYTES = ESP_APP_OTA_SLOT_BYTES  # backward-compatible alias
-FIRMWARE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-TARGET_FLASH_LAYOUTS = {
-    "output-esp32": {
-        "bootloader.bin": "0x1000",
-        "partition-table.bin": "0x8000",
-        "ota_data_initial.bin": "0x10000",
-        "esp-output.bin": "0x20000",
-    },
-    # Historical target id. Same ESP-Output OTA layout; older factory-offset ZIPs are rejected.
-    "esp-output-esp32": {
-        "bootloader.bin": "0x1000",
-        "partition-table.bin": "0x8000",
-        "ota_data_initial.bin": "0x10000",
-        "esp-output.bin": "0x20000",
-    },
-    "ear-esp32-s3": {
-        "bootloader.bin": "0x0",
-        "partition-table.bin": "0x8000",
-        "ota_data_initial.bin": "0x10000",
-        "esp-ear.bin": "0x20000",
-    },
-}
-
-
-def app_bin_name_for_node_type(node_type: str) -> str:
-    if node_type == "ear":
-        return "esp-ear.bin"
-    return "esp-output.bin"
-
-
-ESP_WEB_TOOLS_CHIP_FAMILIES = {
-    "esp32": "ESP32",
-    "esp32c2": "ESP32-C2",
-    "esp32c3": "ESP32-C3",
-    "esp32c5": "ESP32-C5",
-    "esp32c6": "ESP32-C6",
-    "esp32c61": "ESP32-C61",
-    "esp32h2": "ESP32-H2",
-    "esp32p4": "ESP32-P4",
-    "esp32s2": "ESP32-S2",
-    "esp32s3": "ESP32-S3",
-}
-MAX_COMPONENT_BYTES = 32 * 1024 * 1024
-METADATA_FIELDS = {
-    "firmware_id",
-    "build_date_utc",
-    "target",
-    "node_type",
-    "platform",
-    "hardware_revision",
-    "firmware_version",
-    "esp_idf_version",
-    "configuration_version",
-    "artifact_sha256",
-}
-# Optional nested CONFIG_DBMAP_* snapshot from the builder.
-# Prefer "config" (config.sp / config.product.dbmap); keep "dbmap_config" for older sidecars.
-OPTIONAL_METADATA_FIELDS = {
-    "config",
-    "dbmap_config",
-}
-
-
-class InvalidFirmwareBundle(ValueError):
-    pass
+__all__ = [
+    "ESP_APP_OTA_SLOT_BYTES",
+    "ESP_OUTPUT_OTA_SLOT_BYTES",
+    "ESP_WEB_TOOLS_CHIP_FAMILIES",
+    "FIRMWARE_ID_PATTERN",
+    "MAX_BUNDLE_BYTES",
+    "MAX_METADATA_BYTES",
+    "InvalidFirmwareBundle",
+    "app_bin_name_for_node_type",
+    "validate_upload",
+]
 
 
 class FirmwareAlreadyExists(Exception):
@@ -114,203 +71,6 @@ class FirmwarePlatformUnverified(Exception):
 
 class FirmwareDeploymentInProgress(Exception):
     pass
-
-
-def validate_upload(
-    firmware_id: str,
-    bundle: bytes,
-    metadata_bytes: bytes,
-) -> tuple[dict, str]:
-    if not FIRMWARE_ID_PATTERN.fullmatch(firmware_id):
-        raise InvalidFirmwareBundle(
-            "firmware_id must be 1-64 safe filename characters."
-        )
-    if not bundle or len(bundle) > MAX_BUNDLE_BYTES:
-        raise InvalidFirmwareBundle("Firmware ZIP must be between 1 byte and 128 MiB.")
-    if not metadata_bytes or len(metadata_bytes) > MAX_METADATA_BYTES:
-        raise InvalidFirmwareBundle("Metadata JSON must be between 1 byte and 64 KiB.")
-    try:
-        metadata = json.loads(metadata_bytes)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise InvalidFirmwareBundle(
-            "Metadata sidecar must contain valid UTF-8 JSON."
-        ) from exc
-    if not isinstance(metadata, dict):
-        raise InvalidFirmwareBundle(
-            "Metadata must contain exactly firmware_id, build_date_utc, target, platform, "
-            "node_type, hardware_revision, firmware_version, esp_idf_version, configuration_version, "
-            "and artifact_sha256."
-        )
-    metadata_keys = set(metadata)
-    if not METADATA_FIELDS.issubset(metadata_keys):
-        raise InvalidFirmwareBundle(
-            "Metadata must contain exactly firmware_id, build_date_utc, target, platform, "
-            "node_type, hardware_revision, firmware_version, esp_idf_version, configuration_version, "
-            "and artifact_sha256."
-        )
-    unexpected = metadata_keys - METADATA_FIELDS - OPTIONAL_METADATA_FIELDS
-    if unexpected:
-        raise InvalidFirmwareBundle(
-            "Metadata contains unsupported fields: "
-            + ", ".join(sorted(unexpected))
-            + "."
-        )
-    if "config" in metadata and not isinstance(metadata["config"], dict):
-        raise InvalidFirmwareBundle("config must be a JSON object when present.")
-    if "dbmap_config" in metadata and not isinstance(metadata["dbmap_config"], dict):
-        raise InvalidFirmwareBundle(
-            "dbmap_config must be a JSON object when present."
-        )
-    if metadata["firmware_id"] != firmware_id:
-        raise InvalidFirmwareBundle("Filename ID must match metadata firmware_id.")
-    for field in (
-        "target",
-        "node_type",
-        "platform",
-        "hardware_revision",
-        "firmware_version",
-        "esp_idf_version",
-    ):
-        if (
-            not isinstance(metadata[field], str)
-            or not metadata[field].strip()
-            or len(metadata[field]) > 128
-        ):
-            raise InvalidFirmwareBundle(
-                f"Metadata field {field} must be a non-empty string of at most 128 characters."
-            )
-    if (
-        not isinstance(metadata["configuration_version"], int)
-        or isinstance(metadata["configuration_version"], bool)
-        or metadata["configuration_version"] < 0
-    ):
-        raise InvalidFirmwareBundle(
-            "configuration_version must be a non-negative integer."
-        )
-    try:
-        build_date = datetime.fromisoformat(
-            metadata["build_date_utc"]
-        )
-    except (AttributeError, TypeError, ValueError) as exc:
-        raise InvalidFirmwareBundle(
-            "build_date_utc must be an ISO-8601 timestamp with a timezone."
-        ) from exc
-    if build_date.tzinfo is None:
-        raise InvalidFirmwareBundle("build_date_utc must include a timezone.")
-    actual_digest = hashlib.sha256(bundle).hexdigest()
-    if metadata["artifact_sha256"] != actual_digest:
-        raise InvalidFirmwareBundle(
-            "artifact_sha256 does not match the uploaded firmware ZIP."
-        )
-    try:
-        with zipfile.ZipFile(io.BytesIO(bundle)) as archive:
-            names = archive.namelist()
-            if "manifest.json" not in names or len(names) != len(set(names)):
-                raise InvalidFirmwareBundle(
-                    "Firmware ZIP must contain one manifest and unique component files."
-                )
-            if archive.getinfo("manifest.json").file_size > MAX_METADATA_BYTES:
-                raise InvalidFirmwareBundle(
-                    "Firmware manifest exceeds the 64 KiB limit."
-                )
-            if archive.testzip() is not None:
-                raise InvalidFirmwareBundle(
-                    "Firmware ZIP failed its CRC integrity check."
-                )
-            manifest = json.loads(archive.read("manifest.json"))
-            if not isinstance(manifest, dict):
-                raise InvalidFirmwareBundle(
-                    "Firmware ZIP manifest must be a JSON object."
-                )
-            target_components = TARGET_FLASH_LAYOUTS.get(manifest.get("target"))
-            if target_components is None:
-                raise InvalidFirmwareBundle(
-                    "Firmware target is not supported by the Hub catalog."
-                )
-            expected_names = set(target_components) | {"manifest.json"}
-            if len(names) != len(expected_names) or set(names) != expected_names:
-                raise InvalidFirmwareBundle(
-                    "Firmware ZIP has files that do not match its supported target."
-                )
-            if any(
-                archive.getinfo(name).file_size > MAX_COMPONENT_BYTES
-                for name in target_components
-            ):
-                raise InvalidFirmwareBundle(
-                    "Firmware component exceeds the 32 MiB limit."
-                )
-            _validate_manifest(metadata, manifest, archive)
-    except (OSError, zipfile.BadZipFile, KeyError, json.JSONDecodeError) as exc:
-        raise InvalidFirmwareBundle(
-            "Firmware upload is not a valid firmware ZIP bundle."
-        ) from exc
-    metadata["build_date_utc"] = (
-        build_date.astimezone(UTC).isoformat().replace("+00:00", "Z")
-    )
-    return metadata, actual_digest
-
-
-def _validate_manifest(
-    metadata: dict, manifest: dict, archive: zipfile.ZipFile
-) -> None:
-    manifest_fields = {
-        "target": "target",
-        "node_type": "node_type",
-        "platform": "chip",
-        "hardware_revision": "hardware_revision",
-        "firmware_version": "firmware_version",
-        "esp_idf_version": "esp_idf_version",
-        "configuration_version": "configuration_version",
-    }
-    for metadata_field, manifest_field in manifest_fields.items():
-        if manifest.get(manifest_field) != metadata[metadata_field]:
-            raise InvalidFirmwareBundle(
-                f"Metadata field {metadata_field} does not match firmware manifest."
-            )
-    if manifest.get("nvs_preserved") is not True:
-        raise InvalidFirmwareBundle(
-            "Firmware manifest must confirm that NVS is preserved."
-        )
-    components = manifest.get("flash_components")
-    target_components = TARGET_FLASH_LAYOUTS.get(metadata["target"])
-    if target_components is None:
-        raise InvalidFirmwareBundle(
-            "Firmware target is not supported by the Hub catalog."
-        )
-    if not isinstance(components, list) or len(components) != len(target_components):
-        raise InvalidFirmwareBundle(
-            "Firmware manifest has an invalid flash component list."
-        )
-    observed = set()
-    for component in components:
-        if not isinstance(component, dict):
-            raise InvalidFirmwareBundle(
-                "Firmware manifest contains an invalid flash component."
-            )
-        name = component.get("name")
-        if name not in target_components or name in observed:
-            raise InvalidFirmwareBundle(
-                "Firmware manifest contains an unsupported or duplicate component."
-            )
-        observed.add(name)
-        if component.get("offset") != target_components[name]:
-            raise InvalidFirmwareBundle(f"Unexpected flash offset for {name}.")
-        if archive.getinfo(name).file_size > MAX_COMPONENT_BYTES:
-            raise InvalidFirmwareBundle(
-                f"Firmware component {name} exceeds the 32 MiB limit."
-            )
-        content = archive.read(name)
-        if (
-            component.get("size_bytes") != len(content)
-            or component.get("sha256") != hashlib.sha256(content).hexdigest()
-        ):
-            raise InvalidFirmwareBundle(
-                f"Firmware component integrity check failed for {name}."
-            )
-    if observed != set(target_components):
-        raise InvalidFirmwareBundle(
-            "Firmware manifest is missing a supported target component."
-        )
 
 
 def create_candidate(
@@ -365,58 +125,51 @@ def create_candidate(
         raise
 
 
-def list_entries(
-    db: Session, catalog_dir: Path, include_candidates: bool
-) -> list[dict]:
-    query = db.query(FirmwareCatalogEntry)
-    if not include_candidates:
-        query = query.filter(FirmwareCatalogEntry.status == "registered")
-    entries = query.order_by(FirmwareCatalogEntry.created_at.desc()).all()
-    return [public_entry(entry, catalog_dir) for entry in entries]
-
-
-def list_compatible_entries(
+def list_entries_page(
     db: Session,
     catalog_dir: Path,
-    node_type: str,
-    hardware_revision: str,
-    include_candidates: bool = False,
-) -> list[dict]:
-    if not node_type or node_type == "unknown":
-        return []
-    registered = list_entries(db, catalog_dir, include_candidates=include_candidates)
-    matches = [
-        entry
-        for entry in registered
-        if entry["node_type"] == node_type
-        and (
-            entry["hardware_revision"] == "generic"
-            or (
-                hardware_revision
-                and hardware_revision != "unknown"
-                and entry["hardware_revision"] == hardware_revision
-            )
-        )
+    *,
+    page: int,
+    page_size: int,
+    order: str,
+    snapshot_id: int | None,
+    status: str | None,
+) -> dict:
+    query = db.query(FirmwareCatalogEntry)
+    snapshot = resolve_snapshot_id(
+        snapshot_id, max_sqlite_rowid(db, FirmwareCatalogEntry)
+    )
+    if snapshot is not None:
+        query = query.filter(SQLITE_ROWID <= snapshot)
+    counts = {
+        value: query.filter(FirmwareCatalogEntry.status == value).count()
+        for value in ("registered", "candidate")
+    }
+    if status:
+        query = query.filter(FirmwareCatalogEntry.status == status)
+    total = query.count()
+    columns = (FirmwareCatalogEntry.created_at, FirmwareCatalogEntry.firmware_id)
+    ordering = [
+        column.desc() if order == "newest" else column.asc() for column in columns
     ]
-    return [
-        {
-            **entry,
-            "compatibility": {
-                "node_type": "matched",
-                "hardware_revision": (
-                    "generic" if entry["hardware_revision"] == "generic" else "matched"
-                ),
-                "hardware_reference": (
-                    "firmware_declared_generic"
-                    if entry["hardware_revision"] == "generic"
-                    else "registered_device_record"
-                ),
-                "platform": "unknown",
-            },
-            "requires_platform_review": True,
-        }
-        for entry in matches
-    ]
+    rows = (
+        query.order_by(*ordering)
+        .offset(page_offset(page, page_size))
+        .limit(page_size)
+        .all()
+    )
+    return {
+        "items": [public_entry(row, catalog_dir) for row in rows],
+        "counts": counts,
+        "pagination": {
+            "page": page,
+            "page_size": page_size,
+            "order": order,
+            "snapshot_id": snapshot,
+            "total_count": total,
+            "total_pages": compute_total_pages(total, page_size),
+        },
+    }
 
 
 def validate_selection(

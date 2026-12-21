@@ -89,13 +89,30 @@ def test_list_reads_catalog_and_validates_response(tmp_path):
     ca_path.write_text("test CA", encoding="utf-8")
     entries = [{"firmware_id": "firmware-1", "status": "candidate"}]
 
-    with patch.object(hub_firmware, "_request", return_value=(200, entries)) as request:
+    with patch.object(hub_firmware, "_request", return_value=(200, {"items": entries, "pagination": {"page": 1, "page_size": 200, "order": "newest", "snapshot_id": 1, "total_count": 1, "total_pages": 1}})) as request:
         result = hub_firmware.list_firmware(
             str(ca_path), "x" * 32, "https://hub.local:8443"
         )
 
     assert result == entries
-    assert request.call_args.args[3:5] == ("GET", "/api/v1/firmware/catalog")
+    assert request.call_args.args[3:5] == ("GET", "/api/v1/firmware/catalog?page=1&page_size=200&order=newest")
+
+
+def test_catalog_cli_walks_pages_with_snapshot(tmp_path):
+    ca_path = tmp_path / "ca.crt"
+    ca_path.touch()
+    entries = [{"firmware_id": f"release-{index}"} for index in range(201)]
+
+    def page(number, items):
+        return 200, {
+            "items": items,
+            "pagination": {"page": number, "page_size": 200, "order": "newest",
+                           "snapshot_id": 321, "total_count": 201, "total_pages": 2},
+        }
+
+    with patch.object(hub_firmware, "_request", side_effect=[page(1, entries[:200]), page(2, entries[200:])]) as request:
+        assert hub_firmware.list_firmware(str(ca_path), "x" * 32, "https://hub.local:8443") == entries
+    assert request.call_args_list[1].args[4].endswith("page=2&page_size=200&order=newest&snapshot_id=321")
 
 
 def test_no_arguments_prints_help(capsys, monkeypatch):
