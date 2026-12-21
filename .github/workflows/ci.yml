@@ -3,6 +3,7 @@ name: ci
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -182,6 +183,8 @@ jobs:
 
       - name: Exercise the same installed wheel in the two Hub applications
         run: |
+          cp docs/firmware-map/targets.json "$RUNNER_TEMP/firmware-map.json"
+          export DBMAP_FIRMWARE_MAP="$RUNNER_TEMP/firmware-map.json"
           for profile in hub regional/hub; do
             profile_env=$(mktemp -d "$RUNNER_TEMP/sp-hub.XXXXXX")
             uv venv --python 3.14 "$profile_env/venv"
@@ -189,6 +192,7 @@ jobs:
               "$RUNNER_TEMP"/sp-artifacts/*.whl \
               "$RUNNER_TEMP"/sp-monitor-artifacts/*.whl \
               "$RUNNER_TEMP"/sp-management-artifacts/*.whl \
+              "$RUNNER_TEMP"/sp-firmware-artifacts/*.whl \
               "$RUNNER_TEMP"/sp-observation-artifacts/*.whl \
               "./$profile" httpx==0.27.2 pytest==9.1.1 uvloop==0.23.0
             (
