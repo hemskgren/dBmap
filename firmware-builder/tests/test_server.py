@@ -113,6 +113,8 @@ def test_builder_requires_admin_token(builder):
         builder, "GET", "/api/v1/firmware/targets", token="test-admin-token"
     )
     assert status == 200
+    assert targets["pagination"]["page_size"] == 200
+    targets = targets["items"]
     assert [target["id"] for target in targets] == [
         "ear-esp32-s3-idf6",
         "ear-esp32-s3",
@@ -223,9 +225,9 @@ def test_build_submission_and_status_polling_preserve_queued_state(
         builder, "GET", "/api/v1/firmware/builds", token="test-admin-token"
     )
     assert status == 200
-    assert listed[0]["status"] == "queued"
+    assert listed["items"][0]["status"] == "queued"
     assert server.active_build == queued["id"]
-    assert "idempotency_key" not in listed[0]
+    assert "idempotency_key" not in listed["items"][0]
     status, retried = request(
         builder,
         "POST",
@@ -351,7 +353,8 @@ def test_build_list_keeps_older_artifacts_visible(builder):
     )
 
     assert status == 200
-    assert len(result) == 101
+    assert len(result["items"]) == 101
+    assert result["pagination"]["page_size"] == 200
 
 
 def test_artifact_flash_manifest_contains_only_nvs_preserving_offsets(tmp_path):
@@ -651,3 +654,55 @@ def test_profile_build_checks_generated_settings_and_keeps_catalog_shape(
         assert manifest["config"]["product"]["dbmap"]["observation"][
             "EAR_AE_SIG_CAPTURE"
         ] is (profile is None)
+
+def test_build_history_server_pages_and_filter(builder):
+    _, _, jobs = builder
+    for index, status in enumerate(("succeeded", "deleted", "running", "failed")):
+        job_id = f"00000000-0000-0000-0000-{index:012d}"
+        (jobs / f"{job_id}.json").write_text(json.dumps({
+            "id": job_id, "status": status, "created_at": index + 1,
+        }))
+    path = "/api/v1/firmware/builds?page_size=1&status=not_deleted&order=oldest"
+    code, first = request(builder, "GET", path, token="test-admin-token")
+    assert code == 200
+    assert first["pagination"]["total_count"] == 3
+    assert first["active_count"] == 1 and first["deleted_count"] == 1
+    assert first["items"][0]["status"] == "succeeded"
+    snapshot = first["pagination"]["snapshot_id"]
+    code, second = request(builder, "GET", f"{path}&page=2&snapshot_id={snapshot}", token="test-admin-token")
+    assert code == 200
+    assert second["items"][0]["status"] == "running"
+    code, _ = request(builder, "GET", "/api/v1/firmware/builds?page_size=501", token="test-admin-token")
+    assert code == 422
+
+
+def test_builder_delegates_hub_session_and_fails_closed(builder, monkeypatch):
+    from urllib.error import HTTPError, URLError
+
+    monkeypatch.setattr(server, "AUTHORIZATION_URL", "https://hub:8443/api/v1/firmware/build-authorization")
+    monkeypatch.setattr(server.ssl, "create_default_context", lambda **_: object())
+
+    class Authorized:
+        status = 204
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    def authorize(req, **_):
+        assert req.full_url == server.AUTHORIZATION_URL
+        token = req.get_header("Authorization")
+        if token == "Bearer session-admin":
+            return Authorized()
+        if token == "Bearer session-member":
+            raise HTTPError(req.full_url, 403, "Denied", {}, None)
+        raise URLError("unavailable")
+
+    monkeypatch.setattr(server.urllib.request, "urlopen", authorize)
+    path = "/api/v1/firmware/targets"
+    assert request(builder, "GET", path, token="session-admin")[0] == 200
+    assert request(builder, "GET", path, token="session-member")[0] == 403
+    assert request(builder, "GET", path, token="test-admin-token")[0] == 503
+    assert request(builder, "GET", path)[0] == 401

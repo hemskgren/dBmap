@@ -786,3 +786,44 @@ accounting saturate at 2³² − 1. `ear_p8_saturated` indicates an increment co
 not be represented. Existing copied module totals retain their original reset
 and unsigned wrap behavior. Treat decreases as discontinuities in delta
 calculations. Gauges describe sampled occupancy.
+
+
+## Firmware collections and package validation
+
+Local and Regional expose the same `/api/v1/firmware/catalog` API. Every request, including requests without query parameters, returns the
+standard `items` and `pagination` envelope and catalog `counts`. Page
+numbers start at 1, page size defaults to 200 and is bounded at 500, and
+order is `newest` or `oldest`. Creation time and firmware ID determine
+ordering. Reuse the integer snapshot ID when navigating pages. Filter by
+`status=registered` or `status=candidate`. The counts cover both statuses
+within the snapshot irrespective of the selected filter. Status transitions
+or deletion can change a snapshot's membership; clients can start a fresh
+snapshot to see the current catalog. The optional parameters are `page`, `page_size`, `order`, `snapshot_id` and `status`.
+
+The optional Local builder uses `/api/v1/firmware/targets` and
+`/api/v1/firmware/builds`. Both collections always return `items` and `pagination` with the same defaults and limits. Targets use the configured registry order (reversed for oldest); the registry is fixed during a builder process lifetime. Builds additionally support filtering by job status (`all`, `not_deleted`, `queued`, `running`,
+`succeeded`, `failed`, or `deleted`), along with `active_count` and
+`deleted_count`. Jobs are ordered by creation time and ID. The build snapshot
+is an integer creation-time boundary in microseconds. Job states remain live
+so polling can report progress and outcomes. The Local builder authorizes human requests through
+`GET /api/v1/firmware/build-authorization` on its Hub. The Hub checks
+authentication and the administrator OPA action `firmware.build.manage`.
+See the [Firmware Builder OpenAPI contract](./firmware-builder-api.openapi.yaml)
+for the Local-only build endpoints.
+
+Both Hubs use the independently installable `sp-firmware` package
+(`sensor_platform.firmware`) and the configured firmware target registry.
+Validation checks sidecar and manifest metadata, SHA-256, CRC, supported flash
+offsets, component hashes, firmware series and SDK family, and embedded
+application identity for mapped series. A catalog upload permits a ZIP up to
+128 MiB plus a matching metadata sidecar up to 64 KiB. Known provisioning
+credentials in configuration metadata are rejected. The catalog paths and
+device OTA paths retain their existing ownership and authentication.
+
+Both Web applications use the shared `sp-firmware-web` catalog, upload,
+and sub-tab components. Local also consumes the builder component. The reusable `sp-status-web` component
+renders contextual operation feedback with severity, dismissible completed
+messages and readable technical details. Resource summaries and background
+loading status are independent of operation feedback.
+
+Local device-compatible firmware and deployment-attempt history are paginated with the same defaults and limits. Compatibility filtering precedes paging; deployment history sorts by start time and attempt ID.

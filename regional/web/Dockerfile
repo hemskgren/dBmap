@@ -21,3 +21,8 @@ RUN python /tmp/sp-map-stamp.py /tmp/map.js /web/sp-map.js /web/map/vendor/leafl
 
 EXPOSE 8443
 CMD ["python", "serve.py"]
+
+COPY --from=sp_packages sp-firmware-web/src/firmware.js /web/sp-firmware.js
+COPY --from=sp_packages sp-firmware-web/src/firmware.css /web/sp-firmware.css
+COPY --from=sp_packages sp-status-web/src/status.js /web/sp-status.js
+COPY --from=sp_packages sp-status-web/src/status.css /web/sp-status.css

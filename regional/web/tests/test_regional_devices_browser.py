@@ -11,6 +11,12 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
         pytest.skip("Chrome or Chromium is required")
     fixture = tmp_path / "devices.html"
     html = INDEX.read_text(encoding="utf-8")
+    packages = INDEX.parents[2] / "packages"
+    shared = "\n".join((packages / name).read_text() for name in [
+        "sp-status-web/src/status.js",
+        "sp-firmware-web/src/firmware.js",
+        "sp-firmware-web/src/builder.js",
+    ])
     mock = """
       const deviceCalls = [];
       const registrationAttempts = [];
@@ -81,7 +87,7 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
             result.pagination.total_pages = Math.ceil(matches.length / size);
             return Response.json(result);
           }
-          case '/api/v1/firmware/catalog': return Response.json([]);
+          case '/api/v1/firmware/catalog': return Response.json({items: [], counts: {registered:0, candidate:0}, pagination: {page:1, page_size:Number(url.searchParams.get("page_size") || 200), order:"newest", total_count:0, total_pages:0, snapshot_id:null}});
           case '/api/v1/firmware/catalog/ear-s3/flash-manifest':
             return Response.json({builds: [{chipFamily: 'ESP32-S3', parts: [{path: 'firmware.bin'}]}]});
           case '/api/v1/firmware/catalog/ear-s3/flash-images/firmware.bin':
@@ -191,6 +197,8 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
 
         eligibleGroups = Array.from({length: 21}, (_, i) => ({...group, group_id: 'team-' + i, name: 'Team ' + i}));
         const usb = $('#usb-register-device');
+        expect($('#firmware-flash-panel').hidden && $('[data-firmware-tab=flash]').hidden,
+          'Members cannot access Browser flashing');
         $('#device-provisioning').open = true;
         await waitFor(() => usb.elements.owner_id.value, 'USB owner choices');
         expect(!usb.elements.owner_type.hidden, 'Multiple eligible owner types show the selection control');
@@ -206,6 +214,11 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
         usb.elements.owner_id.value = 'team-20';
         usb.elements.hub_id.value = 'hub';
         change(usb.elements.hub_id);
+        state.user = {...state.user, role: 'admin'};
+        SPFirmware.tabs($('#tab-firmware'), true);
+        $('#tab-devices').hidden = true;
+        $('#tab-firmware').hidden = false;
+        $('[data-firmware-tab=flash]').click();
         for (const [reportedHub, message] of [
           ['hub-2', 'EAR-004 is managed by Second Hub'],
         ]) {
@@ -385,7 +398,7 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
       })().catch((error) => { document.body.dataset.testResult = error.message + ' | ' + $('#install-status').textContent + ' | ' + pageErrors.join(', '); });
     """
     fixture.write_text(
-        html.replace("<script>", f"<script>{mock}</script><script>", 1)
+        html.replace("<script>", f"<script>{shared}\n{mock}</script><script>", 1)
         .replace("</body>", f"<script>{checks}</script></body>"),
         encoding="utf-8",
     )

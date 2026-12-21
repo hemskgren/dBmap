@@ -4,6 +4,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import DeploymentAttempt, DeploymentAttemptEvent, utcnow
+from app.pagination import (
+    SQLITE_ROWID,
+    compute_total_pages,
+    max_sqlite_rowid,
+    page_offset,
+    resolve_snapshot_id,
+)
 
 STAGE_ORDER = {
     "connecting": 0,
@@ -148,14 +155,25 @@ def get_attempt(db: Session, node_id: str, attempt_id: str) -> DeploymentAttempt
     return attempt
 
 
-def list_attempts(db: Session, node_id: str, limit: int) -> list[DeploymentAttempt]:
-    return (
-        db.query(DeploymentAttempt)
-        .filter(DeploymentAttempt.node_id == node_id)
-        .order_by(DeploymentAttempt.started_at.desc())
-        .limit(limit)
-        .all()
-    )
+def list_attempts(
+    db: Session, node_id: str, page: int, page_size: int, order: str, snapshot_id: int | None
+) -> dict:
+    query = db.query(DeploymentAttempt).filter(DeploymentAttempt.node_id == node_id)
+    snapshot = resolve_snapshot_id(snapshot_id, max_sqlite_rowid(db, DeploymentAttempt))
+    if snapshot is not None:
+        query = query.filter(SQLITE_ROWID <= snapshot)
+    total = query.count()
+    columns = (DeploymentAttempt.started_at, DeploymentAttempt.attempt_id)
+    ordering = [column.desc() if order == "newest" else column.asc() for column in columns]
+    attempts = query.order_by(*ordering).offset(page_offset(page, page_size)).limit(page_size).all()
+    return {
+        "items": [public_attempt(db, attempt) for attempt in attempts],
+        "pagination": {
+            "page": page, "page_size": page_size, "order": order,
+            "snapshot_id": snapshot, "total_count": total,
+            "total_pages": compute_total_pages(total, page_size),
+        },
+    }
 
 
 def public_attempt(db: Session, attempt: DeploymentAttempt) -> dict:

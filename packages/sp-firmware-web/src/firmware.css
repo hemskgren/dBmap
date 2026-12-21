@@ -1,0 +1,59 @@
+.sp-firmware-subtabs { display:flex; flex-wrap:nowrap; gap:.45rem; overflow-x:auto; margin:0 0 .6rem; padding:0 0 .2rem; }
+.sp-firmware-subtabs button { flex:0 0 auto; color:#183153; background:#e6edf7; }
+.sp-firmware-subtabs button[aria-selected="true"] { color:#fff; background:#2457a7; }
+.sp-firmware-subtabs button[hidden] { display:none; }
+.sp-firmware-pager { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; margin:.6rem 0; }
+.firmware-build-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin-top: 0.75rem; }
+.firmware-build-toolbar label { display: flex; align-items: center; gap: 0.4rem; margin: 0; }
+.firmware-build-toolbar .actions { margin-top: 0; }
+#firmware-build-jobs { display: grid; gap: 0.45rem; margin-top: 0.45rem; }
+.firmware-build-job { display: grid; gap: 0.35rem; padding: 0.75rem; border: 1px solid #bbb; border-radius: 0.5rem; }
+.firmware-build-job [data-build-error] { overflow-wrap: anywhere; white-space: pre-wrap; }
+.firmware-build-log > summary { cursor: pointer; }
+.firmware-build-log pre { max-height: 26rem; overflow: auto; padding: 0.75rem; background: #f4f6f8; white-space: pre-wrap; overflow-wrap: anywhere; }
+#firmware-dbmap-config-panel { margin-top: 0.65rem; }
+#firmware-dbmap-config-panel > summary { cursor: pointer; font-weight: 650; }
+#firmware-dbmap-config-output { max-height: 28rem; overflow: auto; padding: 0.75rem; background: #f4f6f8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.firmware-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.7rem; padding: 0.55rem; border: 1px solid #e3e9f1; border-radius: 7px; }
+.firmware-entry-metadata { flex: 1 0 100%; min-width: 0; }
+.firmware-entry-metadata > summary { cursor: pointer; font-weight: 650; }
+.firmware-entry-metadata pre { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.sp-firmware-upload { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.sp-firmware-upload label { flex: 1 1 16rem; margin: 0; }
+#firmware-catalog-list { display: grid; gap: .45rem; margin-top: .5rem; }
+#tab-firmware input:not([type="checkbox"]) { padding: .45rem .58rem; font-size: .94rem; }
+@media (max-width: 650px) { .sp-firmware-upload { align-items: stretch; flex-direction: column; } .sp-firmware-upload label { flex: auto; } }
+
+/* The Local Hub firmware layout and control styling are shared by both hosts. */
+#tab-firmware { color: #17243b; background: #fff; padding: 1rem; border: 1px solid #d8e0eb; border-radius: 12px; }
+#tab-firmware > section { box-sizing: border-box; padding: 1rem; border: 1px solid #d8e0eb; border-radius: 12px; background: #fff; box-shadow: 0 4px 16px rgb(15 23 42 / 5%); margin: 0; }
+#tab-firmware > section[hidden] { display: none; }
+#tab-firmware h2 { margin: 0; }
+#tab-firmware h3 { margin: .25rem 0 .75rem; }
+#tab-firmware button { font: inherit; font-size: .94rem; font-weight: 600; padding: .48rem .72rem; color: #fff; background: #2457a7; border: 0; border-radius: 7px; cursor: pointer; }
+#tab-firmware button.secondary, #tab-firmware .sp-firmware-subtabs button { color: #183153; background: #e6edf7; }
+#tab-firmware .sp-firmware-subtabs button[aria-selected="true"] { color: #fff; background: #2457a7; }
+#tab-firmware button.danger { background: #a83232; color: #fff; }
+#tab-firmware button:disabled { opacity: .65; cursor: default; }
+#tab-firmware input:not([type="checkbox"]), #tab-firmware select { width: 100%; padding: .45rem .58rem; font: inherit; font-size: .94rem; border: 1px solid #aab7c9; border-radius: 7px; box-sizing: border-box; }
+#tab-firmware label { display: block; font-weight: 600; }
+#tab-firmware .actions { display: flex; align-items: end; gap: .5rem; flex-wrap: wrap; }
+#tab-firmware .actions .notice { margin: 0; }
+#tab-firmware .firmware-entry { background: #fff; }
+#tab-firmware .notice { color: #526078; }
+#tab-firmware .notice.error { color: #a83232; }
+#tab-firmware .firmware-build-job pre { max-height: 26rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+#tab-firmware .firmware-entry-metadata, #tab-firmware .firmware-build-job details {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#tab-firmware .firmware-entry, #tab-firmware .firmware-build-job { box-shadow: 0 4px 16px rgb(15 23 42 / 5%); }
+#tab-firmware .notice { border: 0; background: transparent; padding: 0; }
+#tab-firmware #firmware-catalog-status { display: block; margin: .55rem 0 0; }

@@ -73,7 +73,6 @@
     .muted { color: #506070; }
     .secondary { background: #f4f6f8; }
     .danger { border-color: #b42318; color: #8d1b13; }
-    #tab-firmware > section { border: 1px solid #d5dde4; border-radius: .4rem; background: white; padding: 1rem; margin: 1rem 0; }
     table { width: 100%; border-collapse: collapse; display: block; overflow-x: auto; }
     th, td { padding: .55rem; border-bottom: 1px solid #d5dde4; text-align: left; vertical-align: top; }
     pre { overflow: auto; background: #f2f4f6; padding: .7rem; }
@@ -242,6 +241,37 @@
       .registration-body { padding-top: .5rem; }
       .registration-choice-value { display: block; padding: .55rem 0; overflow-wrap: anywhere; }
       @media (max-width: 760px) { .detail-grid { grid-template-columns: 1fr; } }
+      /* Firmware uses the Local Hub navigation and content width. */
+      body:has(#tab-firmware:not([hidden])) header {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: .3rem;
+        padding: .55rem max(1.25rem, calc((100vw - 1440px) / 2)) 0;
+        background: #14223b;
+      }
+      body:has(#tab-firmware:not([hidden])) header h1 { margin: 0; font-size: 1.35rem; }
+      body:has(#tab-firmware:not([hidden])) #identity { color: #f8fafc; }
+      body:has(#tab-firmware:not([hidden])) #tabs {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        gap: .45rem;
+        margin: .55rem -1.25rem 0;
+        padding: .75rem 1.25rem;
+        background: #f1f5f9;
+      }
+      body:has(#tab-firmware:not([hidden])) #tabs button {
+        border: 0;
+        border-radius: 7px;
+        padding: .48rem .72rem;
+        color: #183153;
+        background: #e6edf7;
+        font-size: .94rem;
+        font-weight: 600;
+      }
+      body:has(#tab-firmware:not([hidden])) #tabs button[aria-current="page"] { color: #fff; background: #2457a7; }
+      body:has(#tab-firmware:not([hidden])) main { width: min(1440px, calc(100vw - 2.5rem)); max-width: none; margin: .75rem auto; padding: 0; }
     </style>
 </head>
 <body>
@@ -293,61 +323,6 @@
 
       <section id="tab-devices" class="panel" hidden>
         <h2>Devices</h2>
-        <details id="device-provisioning">
-          <summary>Register your device</summary>
-          <div class="registration-body">
-            <p>Connect the device, identify it, then choose the Hub and owner.</p>
-            <div class="actions">
-              <button id="inspect-device" class="secondary" type="button">Connect and identify device</button>
-              <span id="usb-inspection-status" class="notice" role="status">Connect a device to begin.</span>
-            </div>
-            <details id="usb-technical-details" hidden>
-              <summary>Technical details</summary>
-              <div id="usb-inspection-details"></div>
-            </details>
-            <label id="confirm-new-device-label" hidden>
-              <input id="confirm-new-device" type="checkbox"> I verified this is a new board with the selected Hub. The app identity could not be read.
-            </label>
-            <label id="confirm-replacement-label" hidden>
-              <input id="confirm-replacement" type="checkbox"> <span id="confirm-replacement-text">I confirm this chip should replace its deactivated device registration.</span>
-            </label>
-            <form id="usb-register-device">
-              <h3>Configure your device</h3>
-              <div class="grid">
-                <label>Device family <select name="node_type"><option value="ear">Ear</option><option value="output">Output</option></select></label>
-                <label>Hub <select name="hub_id" required></select></label>
-                <label>Owner type <select name="owner_type"><option value="user">Individual</option><option value="group">Group</option></select></label>
-                <div data-registration-owner>
-                  <div data-owner-picker hidden>
-                    <label>Search owners <input type="search" maxlength="128" autocomplete="off"></label>
-                    <label>Owner <select name="owner_id" required></select></label>
-                    <div class="actions">
-                      <button type="button" class="secondary" data-previous disabled>Previous</button>
-                      <output aria-live="polite"></output>
-                      <button type="button" class="secondary" data-next disabled>Next</button>
-                    </div>
-                  </div>
-                </div>
-                <label>Firmware release <select id="provision-firmware" required></select></label>
-                <label>Wi-Fi SSID <input id="wifi-ssid" maxlength="32" autocomplete="off"></label>
-                <label>Wi-Fi password <input id="wifi-password" type="password" autocomplete="new-password"></label>
-              </div>
-              <button id="flash" type="submit" disabled>Prepare firmware flash</button>
-            </form>
-            <section id="registration-flash-step" hidden>
-              <h3>Flash firmware</h3>
-              <p>Keep the inspected board connected. Leave “Erase device” unchecked to preserve NVS.</p>
-              <div id="flash-launch"></div>
-            </section>
-            <section id="registration-provision-step" hidden>
-              <h3>Provision configuration</h3>
-              <p>Keep the inspected board connected. Registration starts when the firmware is ready for configuration.</p>
-              <label id="microphone-count-label" hidden>Microphone count <select id="microphone-count"><option value="">Keep device value/default</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
-              <button id="write-nvs" type="button">Register device</button>
-            </section>
-            <p id="install-status" class="notice" role="status"></p>
-          </div>
-        </details>
         <details id="manual-registration" class="admin-only" hidden>
           <summary>Manual registration request</summary>
           <form id="register-device">
@@ -567,32 +542,108 @@
       </section>
 
       <section id="tab-firmware" class="panel" hidden>
-        <div class="toolbar">
-          <div><h2>Firmware catalog</h2><p id="firmware-catalog-status" class="notice" aria-live="polite">Approved firmware available for deployment.</p></div>
-          <button id="refresh-firmware-catalog" class="secondary" type="button">Refresh</button>
-        </div>
-        <form id="upload-firmware" class="admin-only" enctype="multipart/form-data">
-          <h3>Upload firmware candidate</h3>
-          <p>Upload an externally built <code>&lt;firmware_id&gt;.zip</code> and matching <code>&lt;firmware_id&gt;.json</code> metadata sidecar. New uploads stay unregistered until an administrator verifies and promotes them.</p>
-          <label for="firmware-upload-bundle">Firmware ZIP
-            <input id="firmware-upload-bundle" name="firmware" type="file" accept=".zip,application/zip" required>
-          </label>
-          <label for="firmware-upload-metadata">Metadata JSON
-            <input id="firmware-upload-metadata" name="metadata" type="file" accept=".json,application/json" required>
-          </label>
-          <button type="submit">Upload candidate</button>
-          <output id="upload-result"></output>
-        </form>
-        <section aria-labelledby="firmware-catalog-list-title">
-          <h3 id="firmware-catalog-list-title">Firmware images in catalog</h3>
-          <div id="firmware-catalog-list" aria-live="polite"></div>
-        </section>
+<div class="sp-firmware-subtabs" role="tablist" aria-label="Firmware">
+            <button type="button" role="tab" id="firmware-tab-catalog" data-firmware-tab="catalog" aria-controls="firmware-catalog-panel" aria-selected="true">Catalog</button>
+            <button type="button" role="tab" id="firmware-tab-upload" data-firmware-tab="upload" aria-controls="firmware-upload-panel" data-admin hidden>Upload</button>
+            <button type="button" role="tab" id="firmware-tab-flash" data-firmware-tab="flash" aria-controls="firmware-flash-panel" data-admin hidden>Browser flashing</button>
+          </div>
+          <section id="firmware-catalog-panel" role="tabpanel" aria-labelledby="firmware-catalog-list-title">
+            <div class="toolbar">
+            <div><h2>Firmware catalog</h2><p id="firmware-catalog-status" class="notice" aria-live="polite">Approved firmware available for deployment.</p></div>
+            <button id="refresh-firmware-catalog" class="secondary" type="button">Refresh</button>
+          </div>
+
+            <h3 id="firmware-catalog-list-title">Firmware images in catalog</h3>
+            <div id="firmware-catalog-feedback" hidden></div>
+            <div class="sp-firmware-pager">
+              <label>Status <select data-catalog-status><option value="">All images</option><option value="registered">Registered</option><option value="candidate">Candidate</option></select></label>
+              <label>Order <select data-catalog-order><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+              <button type="button" class="secondary" data-catalog-previous disabled>Previous</button>
+              <span data-catalog-page role="status"></span>
+              <button type="button" class="secondary" data-catalog-next disabled>Next</button>
+            </div>
+            <div id="firmware-catalog-list" aria-live="polite"></div>
+          </section>
+          <section id="firmware-upload-panel" role="tabpanel" hidden>
+            <h3>Upload firmware candidate</h3>
+            <p>Upload an externally built <code>&lt;firmware_id&gt;.zip</code> and matching <code>&lt;firmware_id&gt;.json</code> metadata sidecar. New uploads stay unregistered until an administrator verifies and promotes them.</p>
+            <form id="upload-firmware" class="sp-firmware-upload">
+              <label for="firmware-upload-bundle">Firmware ZIP
+                <input id="firmware-upload-bundle" name="firmware" type="file" accept=".zip,application/zip" required>
+              </label>
+              <label for="firmware-upload-metadata">Metadata JSON
+                <input id="firmware-upload-metadata" name="metadata" type="file" accept=".json,application/json" required>
+              </label>
+              <button type="submit">Upload candidate</button>
+            </form>
+            <div id="upload-result" hidden></div>
+          </section>
+<section id="firmware-flash-panel" role="tabpanel" hidden><h3>Browser flashing (administrator)</h3>        <details id="device-provisioning">
+          <summary>Register your device</summary>
+          <div class="registration-body">
+            <p>Connect the device, identify it, then choose the Hub and owner.</p>
+            <div class="actions">
+              <button id="inspect-device" class="secondary" type="button">Connect and identify device</button>
+              <span id="usb-inspection-status" class="notice" role="status">Connect a device to begin.</span>
+            </div>
+            <details id="usb-technical-details" hidden>
+              <summary>Technical details</summary>
+              <div id="usb-inspection-details"></div>
+            </details>
+            <label id="confirm-new-device-label" hidden>
+              <input id="confirm-new-device" type="checkbox"> I verified this is a new board with the selected Hub. The app identity could not be read.
+            </label>
+            <label id="confirm-replacement-label" hidden>
+              <input id="confirm-replacement" type="checkbox"> <span id="confirm-replacement-text">I confirm this chip should replace its deactivated device registration.</span>
+            </label>
+            <form id="usb-register-device">
+              <h3>Configure your device</h3>
+              <div class="grid">
+                <label>Device family <select name="node_type"><option value="ear">Ear</option><option value="output">Output</option></select></label>
+                <label>Hub <select name="hub_id" required></select></label>
+                <label>Owner type <select name="owner_type"><option value="user">Individual</option><option value="group">Group</option></select></label>
+                <div data-registration-owner>
+                  <div data-owner-picker hidden>
+                    <label>Search owners <input type="search" maxlength="128" autocomplete="off"></label>
+                    <label>Owner <select name="owner_id" required></select></label>
+                    <div class="actions">
+                      <button type="button" class="secondary" data-previous disabled>Previous</button>
+                      <output aria-live="polite"></output>
+                      <button type="button" class="secondary" data-next disabled>Next</button>
+                    </div>
+                  </div>
+                </div>
+                <label>Firmware release <select id="provision-firmware" required></select></label>
+                <label>Wi-Fi SSID <input id="wifi-ssid" maxlength="32" autocomplete="off"></label>
+                <label>Wi-Fi password <input id="wifi-password" type="password" autocomplete="new-password"></label>
+              </div>
+              <button id="flash" type="submit" disabled>Prepare firmware flash</button>
+            </form>
+            <section id="registration-flash-step" hidden>
+              <h3>Flash firmware</h3>
+              <p>Keep the inspected board connected. Leave “Erase device” unchecked to preserve NVS.</p>
+              <div id="flash-launch"></div>
+            </section>
+            <section id="registration-provision-step" hidden>
+              <h3>Provision configuration</h3>
+              <p>Keep the inspected board connected. Registration starts when the firmware is ready for configuration.</p>
+              <label id="microphone-count-label" hidden>Microphone count <select id="microphone-count"><option value="">Keep device value/default</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+              <button id="write-nvs" type="button">Register device</button>
+            </section>
+            <div id="install-status" hidden></div>
+          </div>
+        </details>
+</section>
       </section>
       <section id="tab-security" class="panel" hidden></section>
     </section>
   </main>
   <script>
     document.write('<script src="/display-config.js"><\/script>');
+    for (const asset of ['sp-status', 'sp-firmware']) {
+      document.write(`<link rel="stylesheet" href="/${asset}.css">`);
+      document.write(`<script src="/${asset}.js"><\/script>`);
+    }
     document.write('<script src="/map/open-window.js"><\/script>');
   </script>
   <script>
@@ -620,13 +671,17 @@
       if (response.status === 204) return null;
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
+        if (path.startsWith('/api/v1/firmware/')) throw SPStatus.responseError(response, body);
         const error = new Error(body.detail || `Request failed (${response.status})`);
         error.status = response.status;
         throw error;
       }
       return body;
     }
-    function showError(target, error) { target.textContent = error.message; target.classList.add('error'); }
+    function showError(target, error) {
+      if (target.id === 'install-status') SPStatus.show(target, 'error', error.message);
+      else { target.textContent = error.message; target.classList.add('error'); }
+    }
     let securityView;
     let securityLoad = 0;
     function setTab(name) {
@@ -647,6 +702,7 @@
       } else {
         securityView?.clear();
       }
+      if (name === "firmware" && state.user) refreshFirmwareCatalog();
       document.querySelectorAll('#tabs [data-tab]').forEach((button) => button.setAttribute('aria-current', button.dataset.tab === name ? 'page' : 'false'));
       document.querySelectorAll('[id^="tab-"]').forEach((panel) => { panel.hidden = panel.id !== `tab-${name}`; });
     }
@@ -668,7 +724,7 @@
       return result;
     }
     async function refresh() {
-      const [hubs, usersPage, groupsPage, firmware] = await Promise.all([
+      const [hubs, usersPage, groupsPage] = await Promise.all([
         api('/api/v1/local-hubs'),
         fetchListPage('/api/v1/users', {
           page: directory.users.page,
@@ -685,10 +741,8 @@
           order: $('#groups-order').value,
           snapshotId: directory.groups.snapshotId,
         }),
-        api('/api/v1/firmware/catalog')
       ]);
       state.hubs = hubs;
-      state.firmware = firmware;
       directory.users.items = usersPage.items;
       directory.users.pagination = usersPage.pagination;
       directory.users.snapshotId = usersPage.pagination.snapshot_id;
@@ -698,6 +752,7 @@
       directory.groups.snapshotId = groupsPage.pagination.snapshot_id;
       directory.groups.page = groupsPage.pagination.page;
       render();
+      await refreshFirmwareCatalog();
       if (!devicesPage.pagination) await loadDevices();
     }
     function render() {
@@ -727,7 +782,7 @@
       fillSelect($('#device-filter-hub'), hubOptions, `All ${hubWords}`);
       $('#device-filter-hub').options[0].textContent = `All ${hubWords}`;
       renderRegistrationFirmware();
-      renderFirmwareCatalog();
+
     }
     function formatMqttEndpoint(hub) {
       if (typeof hub.mqtt_endpoint === 'string' && hub.mqtt_endpoint) return hub.mqtt_endpoint;
@@ -1426,60 +1481,32 @@
       while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
       return `${amount.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
     }
-    function renderFirmwareCatalog() {
-      const list = $('#firmware-catalog-list');
-      list.replaceChildren();
-      const entries = state.firmware;
-      if (!entries.length) {
-        list.append(element('p', 'No firmware catalog entries are available.', 'notice'));
-      }
-      for (const entry of entries) {
-        const row = element('article', undefined, 'firmware-entry');
-        row.append(
-          element('strong', entry.firmware_id),
-          element('span', entry.status === 'registered' ? 'Registered · available' : 'Unregistered candidate · admin review required'),
-          element('span', `${entry.node_type} · ${entry.platform} · ${entry.hardware_revision}`),
-          element('span', `Version ${entry.firmware_version} · built ${formatFirmwareDate(entry.build_date_utc)}`),
-          element('span', `Uploaded ${formatFirmwareDate(entry.uploaded_at)} · ${formatFirmwareBytes(entry.artifact_size_bytes)}`)
-        );
-        const metadata = element('details', undefined, 'firmware-entry-metadata');
-        metadata.append(
-          element('summary', 'Inspect build metadata and digest'),
-          element('pre', JSON.stringify(entry, null, 2))
-        );
-        row.append(metadata);
-        const download = element('button', 'Download ZIP', 'secondary');
-        download.type = 'button';
-        download.addEventListener('click', () => downloadFirmwareBundle(entry.firmware_id));
-        row.append(download);
-        if (state.user.role === 'admin') {
-          if (entry.status === 'candidate') {
-            const promote = element('button', 'Promote to registered');
-            promote.type = 'button';
-            promote.addEventListener('click', () => promoteFirmwareCandidate(entry.firmware_id));
-            row.append(promote);
-          } else {
-            const unregister = element('button', 'Return to candidate', 'secondary');
-            unregister.type = 'button';
-            unregister.addEventListener('click', () => returnFirmwareToCandidate(entry.firmware_id));
-            row.append(unregister);
-          }
-          const remove = element('button', 'Delete', 'danger');
-          remove.type = 'button';
-          remove.addEventListener('click', () => deleteFirmwareEntry(entry.firmware_id));
-          row.append(remove);
+    async function refreshFirmwareCatalog(reset = false) {
+      const isAdmin = state.user.role === 'admin';
+      SPFirmware.tabs($('#tab-firmware'), isAdmin);
+      const page = firmwareCatalogPager.load(Boolean(reset));
+      if (isAdmin) {
+        try {
+          state.firmware = await SPFirmware.registeredReleases(api);
+          renderRegistrationFirmware();
+        } catch (error) {
+          state.firmware = [];
+          renderRegistrationFirmware();
+          $('#usb-inspection-status').textContent = 'Could not load compatible firmware: ' + error.message;
         }
-        list.append(row);
       }
-      const candidates = entries.filter((entry) => entry.status === 'candidate').length;
-      const registered = entries.length - candidates;
-      $('#firmware-catalog-status').textContent = candidates
-        ? `${registered} registered firmware image(s); ${candidates} unregistered candidate(s)${state.user.role === 'admin' ? ' need review.' : ' visible read-only.'}`
-        : `${registered} registered firmware image(s) available.`;
-      $('#firmware-catalog-status').className = 'notice';
+      await page;
+    }
+    const firmwareCatalogPager = SPFirmware.catalogPager($("#tab-firmware"), api, renderFirmwareCatalog);
+    function renderFirmwareCatalog(entries) {
+      SPFirmware.renderCatalog($('#firmware-catalog-list'), entries, {
+        isAdmin: state.user.role === 'admin', formatDate: formatFirmwareDate, formatBytes: formatFirmwareBytes,
+        download: downloadFirmwareBundle, promote: promoteFirmwareCandidate,
+        unregister: returnFirmwareToCandidate, remove: deleteFirmwareEntry,
+      });
     }
     async function downloadFirmwareBundle(firmwareId) {
-      const status = $('#firmware-catalog-status');
+      const status = $('#firmware-catalog-feedback');
       try {
         const response = await fetch(`/api/v1/firmware/catalog/${encodeURIComponent(firmwareId)}/artifact`, {
           headers: {Authorization: `Bearer ${state.token}`}, cache: 'no-store'
@@ -1490,36 +1517,27 @@
         link.href = url; link.download = `${firmwareId}.zip`; link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       } catch(error) {
-        showError(status, new Error(`Could not download firmware bundle: ${error.message}`));
+        SPStatus.show(status, "error", `Could not download firmware bundle: ${error.message}`);
       }
     }
     async function promoteFirmwareCandidate(firmwareId) {
-      if (!window.confirm(`Promote ${firmwareId} to registered firmware available for deployment?`)) return;
-      try {
-        await api(`/api/v1/firmware/catalog/${encodeURIComponent(firmwareId)}/promote`, {method:'POST'});
-        await refresh();
-      } catch(error) {
-        showError($('#firmware-catalog-status'), new Error(`Could not promote firmware candidate: ${error.message}`));
-      }
+      await SPFirmware.catalogMutation($('#firmware-catalog-feedback'), api, () => refreshFirmwareCatalog(true), {
+        id: firmwareId, action: 'promote', confirm: `Promote ${firmwareId} to registered firmware available for deployment?`, success: 'Firmware registered.',
+      });
     }
+
     async function returnFirmwareToCandidate(firmwareId) {
-      if (!window.confirm(`Return ${firmwareId} to candidate status? It will be removed from the registered release list, but the image and history will be kept.`)) return;
-      try {
-        await api(`/api/v1/firmware/catalog/${encodeURIComponent(firmwareId)}/unregister`, {method:'POST'});
-        await refresh();
-      } catch(error) {
-        showError($('#firmware-catalog-status'), new Error(`Could not return firmware to candidate status: ${error.message}`));
-      }
+      await SPFirmware.catalogMutation($('#firmware-catalog-feedback'), api, () => refreshFirmwareCatalog(true), {
+        id: firmwareId, action: 'unregister', confirm: `Return ${firmwareId} to candidate status? It will be removed from registered releases.`, success: 'Firmware returned to candidate status.',
+      });
     }
+
     async function deleteFirmwareEntry(firmwareId) {
-      if (!window.confirm(`Permanently delete firmware ${firmwareId} and its metadata?`)) return;
-      try {
-        await api(`/api/v1/firmware/catalog/${encodeURIComponent(firmwareId)}`, {method:'DELETE'});
-        await refresh();
-      } catch(error) {
-        showError($('#firmware-catalog-status'), new Error(`Could not delete firmware entry: ${error.message}`));
-      }
+      await SPFirmware.catalogMutation($('#firmware-catalog-feedback'), api, () => refreshFirmwareCatalog(true), {
+        id: firmwareId, action: 'delete', confirm: `Permanently delete firmware ${firmwareId} and its metadata?`, success: 'Firmware removed from catalog.',
+      });
     }
+
     function table(headers, rows) {
       if (!rows.length) return '<p class="muted">No records.</p>';
       return `<table><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
@@ -1630,16 +1648,12 @@
         await refresh();
       } catch (error) { showError(output,error); }
     });
-    $('#upload-firmware').addEventListener('submit', async (event) => {
-      event.preventDefault(); const output = $('#upload-result'); output.textContent = '';
-      try { const data = new FormData(event.currentTarget); await api('/api/v1/firmware/catalog',{method:'POST',body:data}); event.currentTarget.reset(); await refresh(); }
-      catch(error) { showError(output,error); }
-    });
-    $('#refresh-firmware-catalog').addEventListener('click', async () => {
-      const status = $('#firmware-catalog-status'); status.classList.remove('error');
-      try { await refresh(); }
-      catch(error) { showError(status,error); }
-    });
+    SPFirmware.bindUpload(
+      $('#upload-firmware'), $('#upload-result'),
+      body => api('/api/v1/firmware/catalog', {method: 'POST', body}),
+      () => refreshFirmwareCatalog(true),
+    );
+    $('#refresh-firmware-catalog').addEventListener('click', refreshFirmwareCatalog);
     let usbConsoleSession = null;
     let usbConsoleLastConnection = null;
     let usbConsoleOpening = false;
@@ -2752,7 +2766,7 @@
     }
 
     function syncFlashControl() {
-      $('#flash').disabled = usbBusy || !hasRegistrationChoices(usbRegistration) ||
+      $('#flash').disabled = state.user?.role !== 'admin' || usbBusy || !hasRegistrationChoices(usbRegistration) ||
         !$('#provision-firmware').value || !inspectedChip ||
         inspectedChip.hubId !== usbRegistration.elements.hub_id.value ||
         !['new', 'missing', 'replace', 'unknown'].includes(inspectedChip.lookup?.mode) ||
@@ -2886,6 +2900,7 @@
     }
 
     $('#inspect-device').addEventListener('click', async () => {
+      if (state.user?.role !== 'admin') return;
       const button = $('#inspect-device');
       const status = $('#usb-inspection-status');
       const details = $('#usb-inspection-details');
@@ -2940,7 +2955,7 @@
 
     usbRegistration.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if ($('#flash').disabled) return;
+      if (state.user?.role !== 'admin' || $('#flash').disabled) return;
       resetRegistrationFlash();
       const generation = usbGeneration;
       const fields = registrationFields(usbRegistration);
@@ -2964,7 +2979,7 @@
       usbBusy = true;
       syncFlashControl();
       usbStatus.classList.remove('error');
-      usbStatus.textContent = 'Verifying firmware manifest and images…';
+      SPStatus.show(usbStatus, 'progress', 'Verifying firmware manifest and images…');
       try {
         const hub = state.hubs.find((item) => item.hub_id === fields.hub_id);
         if (!hub) throw new Error('Select an active Hub.');
@@ -3007,7 +3022,7 @@
         draft.flashButton = button;
         $('#flash-launch').append(installer);
         $('#registration-flash-step').hidden = false;
-        usbStatus.textContent = 'Firmware manifest and image hashes verified.';
+        SPStatus.show(usbStatus, 'success', 'Firmware manifest and image hashes verified.');
       } catch (error) {
         for (const url of urls) URL.revokeObjectURL(url);
         if (generation === usbGeneration) resetRegistrationFlash();
@@ -3020,11 +3035,25 @@
 
     document.addEventListener('installation-state-changed', (event) => {
       const draft = registrationDraft;
-      if (!draft?.flashButton || event.target.port !== draft.port || event.detail?.state !== 'finished') return;
+      if (!draft?.flashButton || event.target.port !== draft.port || state.user?.role !== 'admin') return;
+      const progress = event.detail;
+      if (progress?.state === 'error') {
+        SPStatus.show(usbStatus, 'error', progress.message || 'Firmware flashing failed. Retry on the inspected board.');
+        return;
+      }
+      if (progress?.state === 'cancelled') {
+        SPStatus.show(usbStatus, 'warning', 'Firmware flashing was cancelled.');
+        return;
+      }
+      if (['initializing', 'preparing', 'erasing', 'writing'].includes(progress?.state)) {
+        SPStatus.show(usbStatus, 'progress', progress.message || 'Flashing firmware…');
+        return;
+      }
+      if (progress?.state !== 'finished') return;
       draft.flashed = true;
       draft.flashButton.disabled = true;
       showUsbProvisioning(draft);
-      usbStatus.textContent = 'Firmware flash succeeded. Enter Wi-Fi details and start USB provisioning.';
+      SPStatus.show(usbStatus, 'success', 'Firmware flash succeeded. Enter Wi-Fi details and start USB provisioning.');
     });
 
     function validWifi() {
@@ -3062,6 +3091,7 @@
     }
 
     $('#write-nvs').addEventListener('click', async (event) => {
+      if (state.user?.role !== 'admin') return;
       const button = event.currentTarget;
       const draft = registrationDraft;
       usbStatus.classList.remove('error');
@@ -3085,14 +3115,14 @@
         opened = true;
         reader = port.readable.getReader();
         writer = port.writable.getWriter();
-        usbStatus.textContent = 'Waiting for the firmware provisioning prompt. Press Reset if needed.';
+        SPStatus.show(usbStatus, 'progress', 'Waiting for the firmware provisioning prompt. Press Reset if needed.');
         await waitForUsb(reader, USB_PROVISION_READY_RE, 30000);
         if (registrationDraft !== draft || inspectedSerialPort !== port) {
           throw new Error('The USB device changed. Inspect the board again.');
         }
         draft.submitted = true;
         renderRegistrationHub(usbRegistration);
-        usbStatus.textContent = 'Confirming registration…';
+        SPStatus.show(usbStatus, 'progress', 'Confirming registration…');
         const registration = await api('/api/v1/devices/usb-registration', {
           method: 'POST', body: JSON.stringify(draft.fields),
         });
@@ -3132,7 +3162,7 @@
         draft.completed = true;
         $('#registration-provision-step').hidden = true;
         void loadDevices();
-        usbStatus.textContent = 'The device accepted the NVS configuration and will restart. Hub connectivity remains pending confirmation.';
+        SPStatus.show(usbStatus, 'success', 'The device accepted the NVS configuration and will restart. Hub connectivity remains pending confirmation.');
       } catch (error) {
         showError(usbStatus, error);
       } finally {

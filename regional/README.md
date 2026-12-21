@@ -29,8 +29,8 @@ regional/
     web/certs/           Web leaf, private key, and public CA certificate
 ```
 
-Compose project `regional` creates two persistent volumes: `regional-data` for
-the registry database and `regional-firmware` for catalog artifacts. Only
+Compose project `regional` retains `regional-data` for the registry database,
+`regional-firmware` for catalog artifacts. Only
 `nginx` publishes host ports. Its `services` network is internal; the other
 three services do not publish ports.
 
@@ -162,12 +162,14 @@ They are not implemented in `hub`.
   Unchanged revisions can be confirmed without retransmitting device state.
   `sync_state` is `unobserved`, `confirmed`, or `stale`; stale/unobserved data
   is not converted into a device-offline assertion.
-- Firmware: existing Hub catalog validation and browser-flash manifest/image
-  logic is lifted into `hub/app/firmware_catalog.py`. The Web shows build
-  metadata, digest, artifact size and timestamps; supports authenticated ZIP
-  download, candidate promotion/return, and admin deletion; and retains ESP Web
-  Tools flashing and the existing serial NVS configuration protocol. Catalog
-  mutations require admin access.
+- Firmware: the shared `sp-firmware` package validates matching ZIP and JSON
+  packages using the same target registry as Local. Catalog metadata and
+  artifacts are owned by this Hub. Firmware has Catalog, Upload, and Browser
+  flashing sub-tabs. Catalog reads and ZIP downloads are available to
+  authenticated readers. Upload, promotion, deletion, and browser flash
+  manifest/image access require an administrator. Firmware packages can be
+  produced using the Local Firmware Builder or an external build workflow.
+
 
 Regional retains only a reduced Local-reported device projection: state,
 health, availability, lifecycle/provisioning state, firmware version, last

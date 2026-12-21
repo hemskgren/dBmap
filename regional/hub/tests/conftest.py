@@ -46,7 +46,6 @@ def _policy(input_data: dict) -> bool:
         "devices.list",
         "registration_requests.read",
         "firmware.catalog.read",
-        "firmware.deploy.flash.read",
     }:
         return True
     if action == "groups.create":

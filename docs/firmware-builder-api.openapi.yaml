@@ -1,0 +1,258 @@
+openapi: 3.0.3
+info:
+  title: Sensor Platform Local Firmware Builder API
+  version: 1.0.0
+  description: Optional Local Hub service. Requests use the Hub administrator bearer token and are authorized by Hub and OPA.
+servers:
+  - url: /
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/firmware/targets:
+    get:
+      summary: List configured firmware build targets
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Order'
+        - $ref: '#/components/parameters/Snapshot'
+      responses:
+        '200':
+          description: Paginated targets in configured registry order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TargetPage'
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/v1/firmware/targets/{target}/dbmap-config:
+    parameters:
+      - name: target
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      summary: Resolve the selected target configuration and optional diagnostic profile
+      parameters:
+        - name: profile
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Resolved configuration preview
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/v1/firmware/builds:
+    get:
+      summary: List firmware build jobs
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Order'
+        - $ref: '#/components/parameters/Snapshot'
+        - name: status
+          in: query
+          schema: {type: string, default: all, enum: [all, not_deleted, queued, running, succeeded, failed, deleted]}
+      responses:
+        '200':
+          description: Paginated build history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildPage'
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    post:
+      summary: Submit an idempotent build
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target]
+              additionalProperties: false
+              properties:
+                target: {type: string}
+                profile: {type: string}
+      responses:
+        '202': {$ref: '#/components/responses/Build'}
+        '200': {$ref: '#/components/responses/Build'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/v1/firmware/builds/{build_id}:
+    parameters:
+      - $ref: '#/components/parameters/BuildId'
+    get:
+      summary: Read a build job
+      responses:
+        '200': {$ref: '#/components/responses/Build'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Remove the files retained for a completed build
+      responses:
+        '200': {$ref: '#/components/responses/Build'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/v1/firmware/builds/{build_id}/artifact:
+    parameters:
+      - $ref: '#/components/parameters/BuildId'
+    get:
+      summary: Download a verified firmware ZIP
+      responses:
+        '200':
+          description: ZIP artifact
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/v1/firmware/builds/{build_id}/metadata:
+    parameters:
+      - $ref: '#/components/parameters/BuildId'
+    get:
+      summary: Download the matching catalog metadata sidecar
+      responses:
+        '200':
+          description: JSON sidecar containing the ZIP digest and verified build metadata
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/v1/firmware/builds/{build_id}/log:
+    parameters:
+      - $ref: '#/components/parameters/BuildId'
+    get:
+      summary: Read the retained build log
+      responses:
+        '200':
+          description: Build log text
+          content:
+            text/plain:
+              schema: {type: string}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: {type: integer, minimum: 1, default: 1}
+    PageSize:
+      name: page_size
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 500, default: 200}
+    Order:
+      name: order
+      in: query
+      schema: {type: string, enum: [newest, oldest], default: newest}
+    Snapshot:
+      name: snapshot_id
+      in: query
+      schema: {type: integer, minimum: 1}
+    BuildId:
+      name: build_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Error:
+      description: Request failed
+      content:
+        application/json:
+          schema:
+            $ref: 'hub-api.openapi.yaml#/components/schemas/ErrorMessage'
+    Build:
+      description: Build job state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BuildJob'
+  schemas:
+    Target:
+      type: object
+      required: [id, chip, node_type, hardware_revision, esp_idf_version, firmware_series, build_container]
+      properties:
+        id: {type: string}
+        chip: {type: string}
+        node_type: {type: string}
+        hardware_revision: {type: string}
+        esp_idf_version: {type: string}
+        firmware_series: {type: string}
+        build_container: {type: string}
+        diagnostic_profiles:
+          type: array
+          items:
+            type: object
+            required: [id, label]
+            properties:
+              id: {type: string}
+              label: {type: string}
+    TargetPage:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Target'}
+        pagination: {$ref: 'hub-api.openapi.yaml#/components/schemas/PaginationMeta'}
+    BuildJob:
+      type: object
+      additionalProperties: true
+      required: [id, target, status]
+      properties:
+        id: {type: string}
+        target: {type: string}
+        profile: {type: string}
+        status: {type: string, enum: [queued, running, succeeded, failed, deleted]}
+        stage: {type: string}
+        created_at: {type: number}
+        hardware_revision: {type: string}
+        esp_idf_version: {type: string}
+        firmware_version: {type: string}
+        error: {type: string}
+    BuildPage:
+      type: object
+      required: [items, pagination, active_count, deleted_count]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/BuildJob'}
+        pagination: {$ref: 'hub-api.openapi.yaml#/components/schemas/PaginationMeta'}
+        active_count: {type: integer, minimum: 0}
+        deleted_count: {type: integer, minimum: 0}

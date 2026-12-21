@@ -271,23 +271,48 @@ def list_firmware(
         raise HubFirmwareError(
             "DBMAP_ADMIN_TOKEN must be loaded from the private .env file."
         )
-    status, result = _request(
-        base_url,
-        ca_file,
-        admin_token,
-        "GET",
-        "/api/v1/firmware/catalog",
-    )
-    if (
-        status != 200
-        or not isinstance(result, list)
-        or not all(isinstance(entry, dict) for entry in result)
-    ):
-        detail = result.get("detail", result) if isinstance(result, dict) else result
-        raise HubFirmwareError(
-            f"firmware catalog request failed (HTTP {status}): {detail}"
+    entries = []
+    ids = set()
+    total = None
+    snapshot = None
+    page = 1
+    page_size = 200
+    while True:
+        params = {"page": page, "page_size": page_size, "order": "newest"}
+        if snapshot is not None:
+            params["snapshot_id"] = snapshot
+        status, result = _request(
+            base_url, ca_file, admin_token, "GET",
+            "/api/v1/firmware/catalog?" + urllib.parse.urlencode(params),
         )
-    return result
+        if status != 200 or not isinstance(result, dict):
+            raise HubFirmwareError(f"firmware catalog request failed (HTTP {status})")
+        items, meta = result.get("items"), result.get("pagination")
+        if not isinstance(items, list) or not isinstance(meta, dict):
+            raise HubFirmwareError("Invalid firmware catalog pagination envelope")
+        count, pages, boundary = (
+            meta.get("total_count"), meta.get("total_pages"), meta.get("snapshot_id")
+        )
+        if (
+            type(count) is not int or count < 0
+            or pages != (count + page_size - 1) // page_size
+            or meta.get("page") != page or meta.get("page_size") != page_size
+            or meta.get("order") != "newest"
+            or (pages > 1 and (type(boundary) is not int or boundary < 1))
+            or len(items) != max(0, min(page_size, count - (page - 1) * page_size))
+            or (total is not None and (count != total or boundary != snapshot))
+        ):
+            raise HubFirmwareError("Firmware catalog changed during paging or returned invalid metadata")
+        total, snapshot = count, boundary
+        for item in items:
+            key = item.get("firmware_id") if isinstance(item, dict) else None
+            if not isinstance(key, str) or not key or key in ids:
+                raise HubFirmwareError("Invalid or duplicate firmware ID in catalog")
+            ids.add(key)
+            entries.append(item)
+        if page >= pages:
+            return entries
+        page += 1
 
 
 def build_parser() -> argparse.ArgumentParser:

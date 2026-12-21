@@ -13,6 +13,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 import zipfile
 from collections import deque
@@ -31,6 +33,7 @@ FIRMWARE_SOURCE = Path(
 )
 HUB_CA_FILE = Path(os.environ.get("DBMAP_HUB_CA_FILE", "/certs/ca.crt"))
 ADMIN_TOKEN = os.environ.get("DBMAP_ADMIN_TOKEN", "")
+AUTHORIZATION_URL = os.environ.get("SP_FIRMWARE_AUTHORIZATION_URL", "")
 # Platform NTP overlay for reusable images (not a DBMAP_* product env).
 NTP_SERVER = (os.environ.get("NTP_SERVER") or "se.pool.ntp.org").strip()
 BUILD_TIMEOUT_SECONDS = 1800
@@ -696,6 +699,37 @@ def _logged_client_ip(headers, fallback: str) -> str:
     return fallback
 
 
+def _collection_parameters(path, statuses, current_snapshot):
+    query = parse_qs(urlsplit(path).query, keep_blank_values=True)
+    if set(query) - {"page", "page_size", "order", "snapshot_id", "status"} or any(
+        len(values) != 1 for values in query.values()
+    ):
+        raise ValueError("Invalid collection parameters")
+    page = int(query.get("page", ["1"])[0])
+    size = int(query.get("page_size", ["200"])[0])
+    order = query.get("order", ["newest"])[0]
+    snapshot = int(query.get("snapshot_id", [str(current_snapshot)])[0])
+    status = query.get("status", ["all"])[0]
+    if not (page >= 1 and 1 <= size <= 500 and snapshot >= 1):
+        raise ValueError("Invalid pagination")
+    if order not in ("newest", "oldest") or status not in statuses:
+        raise ValueError("Invalid order or filter")
+    return page, size, order, min(snapshot, current_snapshot), status
+
+
+def _collection_page(items, page, size, order, snapshot):
+    total = len(items)
+    offset = (page - 1) * size
+    return {
+        "items": items[offset:offset + size],
+        "pagination": {
+            "page": page, "page_size": size, "order": order,
+            "snapshot_id": snapshot if total else None, "total_count": total,
+            "total_pages": (total + size - 1) // size,
+        },
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "dBmapFirmwareBuilder/1.0"
 
@@ -710,6 +744,26 @@ class Handler(BaseHTTPRequestHandler):
 
     def _authorized(self) -> bool:
         scheme, separator, token = self.headers.get("Authorization", "").partition(" ")
+        if AUTHORIZATION_URL:
+            if not separator or scheme.lower() != "bearer":
+                self._json(401, {"detail": "Bearer token required."})
+                return False
+            request = urllib.request.Request(
+                AUTHORIZATION_URL, headers={"Authorization": self.headers["Authorization"]},
+            )
+            try:
+                context = ssl.create_default_context(cafile=str(HUB_CA_FILE))
+                with urllib.request.urlopen(request, context=context, timeout=5) as response:
+                    if response.status == 204:
+                        return True
+            except urllib.error.HTTPError as error:
+                if error.code in (401, 403):
+                    self._json(error.code, {"detail": "Firmware builds require administrator access."})
+                    return False
+            except (OSError, ValueError):
+                pass
+            self._json(503, {"detail": "Firmware build authorization unavailable."})
+            return False
         if not ADMIN_TOKEN:
             self.send_error(
                 503, "Firmware builder admin authorization is not configured."
@@ -722,6 +776,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403, "Firmware builds require local administrator access.")
             return False
         return True
+
+    def send_error(self, code, message=None, explain=None):
+        self._json(code, {"detail": message or self.responses.get(code, ("Request failed",))[0]})
 
     def _json(self, status: int, body: dict | list) -> None:
         data = json.dumps(body).encode()
@@ -740,9 +797,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         if path == "/api/v1/firmware/targets":
-            self._json(
-                200,
-                [
+            targets = [
                     {
                         "id": target_id,
                         "chip": target["chip"],
@@ -763,8 +818,17 @@ class Handler(BaseHTTPRequestHandler):
                         ),
                     }
                     for target_id, target in TARGETS.items()
-                ],
-            )
+                ]
+            try:
+                page, size, order, snapshot, _ = _collection_parameters(self.path, ("all",), len(targets) or 1)
+            except ValueError:
+                self._json(422, {"detail": "Invalid firmware target pagination."})
+                return
+            # Configuration order is stable for the lifetime of the builder.
+            if order == "oldest":
+                targets.reverse()
+            targets = targets[:snapshot]
+            self._json(200, _collection_page(targets, page, size, order, snapshot))
             return
         parts = path.strip("/").split("/")
         if (
@@ -797,7 +861,27 @@ class Handler(BaseHTTPRequestHandler):
                 )
             return
         if path == "/api/v1/firmware/builds":
-            self._json(200, [_public_job(job) for job in _load_jobs()])
+            jobs = _load_jobs()
+            try:
+                page, size, order, snapshot, status = _collection_parameters(
+                    self.path, ("all", "not_deleted", "queued", "running", "succeeded", "failed", "deleted"),
+                    time.time_ns() // 1000,
+                )
+            except ValueError:
+                self._json(422, {"detail": "Invalid firmware build pagination or filter."})
+                return
+            active_count = sum(job["status"] in ("queued", "running") for job in jobs)
+            jobs = [job for job in jobs if int(job.get("created_at", 0) * 1000000) <= snapshot]
+            jobs.sort(key=lambda job: (job.get("created_at", 0), job["id"]), reverse=order == "newest")
+            deleted_count = sum(job["status"] == "deleted" for job in jobs)
+            if status == "not_deleted":
+                jobs = [job for job in jobs if job["status"] != "deleted"]
+            elif status != "all":
+                jobs = [job for job in jobs if job["status"] == status]
+            result = _collection_page(jobs, page, size, order, snapshot)
+            result["items"] = [_public_job(job) for job in result["items"]]
+            result.update(deleted_count=deleted_count, active_count=active_count)
+            self._json(200, result)
             return
         if (
             len(parts) == 6

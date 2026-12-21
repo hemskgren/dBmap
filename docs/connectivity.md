@@ -235,7 +235,7 @@ The command is published on the Hub's existing MQTT session. `status` comes back
 
 ## Optional firmware builder
 
-With the `firmware-build` profile, `GET/POST /api/v1/firmware/targets` and `/api/v1/firmware/builds` go browser → `nginx:8443` → `firmware-builder:8443`. The builder checks the admin bearer token itself. It has no route to OPA, SQLite, or Mosquitto. Catalog list, upload, promote, and download stay on `hub` (`/api/v1/firmware/catalog...`), with ZIP bytes on the `firmware-catalog` volume and rows in SQLite. Those catalog calls follow the normal API path, including OPA.
+With the `firmware-build` profile, `GET/POST /api/v1/firmware/targets` and `/api/v1/firmware/builds` go browser → `nginx:8443` → `firmware-builder:8443`. The builder forwards the caller’s bearer token over verified HTTPS to its Hub at `GET /api/v1/firmware/build-authorization`. The Hub authenticates the caller and evaluates the `firmware.build.manage` OPA action. The builder fails closed if authorization is unavailable. It accesses no Hub database or MQTT broker. Catalog list, upload, promote, and download stay on `hub` (`/api/v1/firmware/catalog...`), with ZIP bytes on the `firmware-catalog` volume and rows in SQLite. Those catalog calls follow the normal API path, including OPA.
 
 ## Functions that share a process
 

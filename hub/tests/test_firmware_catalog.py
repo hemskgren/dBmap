@@ -1,7 +1,9 @@
 import hashlib
 import io
 import json
+import sys
 import zipfile
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -15,6 +17,9 @@ settings.mqtt_enabled = False
 from app import api
 from app.main import create_app
 from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/fixtures"))
+from firmware_packages import make_ear_firmware_pair
 
 
 @pytest.fixture
@@ -103,9 +108,11 @@ def test_catalog_candidate_promote_viewer_access_and_delete(catalog_client):
 
     viewer_entries = client.get("/api/v1/firmware/catalog", headers=viewer)
     assert viewer_entries.status_code == 200
+    assert viewer_entries.json()["pagination"]["page_size"] == 200
+    assert viewer_entries.json()["pagination"]["page"] == 1
     assert any(
         item["firmware_id"] == firmware_id and item["status"] == "candidate"
-        for item in viewer_entries.json()
+        for item in viewer_entries.json()["items"]
     )
     assert (
         client.get(f"/api/v1/firmware/catalog/{firmware_id}", headers=viewer).json()[
@@ -120,7 +127,7 @@ def test_catalog_candidate_promote_viewer_access_and_delete(catalog_client):
     assert candidate_download.status_code == 200
     assert candidate_download.content == bundle
     assert (
-        client.get("/api/v1/firmware/catalog", headers=admin).json()[0]["status"]
+        client.get("/api/v1/firmware/catalog", headers=admin).json()["items"][0]["status"]
         == "candidate"
     )
     assert (
@@ -147,7 +154,7 @@ def test_catalog_candidate_promote_viewer_access_and_delete(catalog_client):
     viewer_entries = client.get("/api/v1/firmware/catalog", headers=viewer)
     assert any(
         item["firmware_id"] == firmware_id and item["status"] == "registered"
-        for item in viewer_entries.json()
+        for item in viewer_entries.json()["items"]
     )
     download = client.get(
         f"/api/v1/firmware/catalog/{firmware_id}/artifact",
@@ -173,7 +180,7 @@ def test_catalog_candidate_promote_viewer_access_and_delete(catalog_client):
     assert not (catalog_dir / f"{firmware_id}.zip").exists()
     assert all(
         item["firmware_id"] != firmware_id
-        for item in client.get("/api/v1/firmware/catalog", headers=viewer).json()
+        for item in client.get("/api/v1/firmware/catalog", headers=viewer).json()["items"]
     )
 
 
@@ -289,7 +296,7 @@ def test_admin_can_record_verified_hardware_revision_for_compatibility(catalog_c
     compatible_path = f"/api/v1/nodes/{node_id}/compatible-firmware"
     update_path = f"/api/v1/nodes/{node_id}/hardware-revision"
 
-    assert client.get(compatible_path, headers=admin).json() == []
+    assert client.get(compatible_path, headers=admin).json()["items"] == []
     assert (
         client.put(
             update_path,
@@ -316,7 +323,7 @@ def test_admin_can_record_verified_hardware_revision_for_compatibility(catalog_c
     assert updated.json()["hardware_revision"] == "OUTPUT-DEV-V1"
     compatible = client.get(compatible_path, headers=admin)
     assert compatible.status_code == 200
-    assert firmware_id in {entry["firmware_id"] for entry in compatible.json()}
+    assert firmware_id in {entry["firmware_id"] for entry in compatible.json()["items"]}
     assert (
         client.put(
             "/api/v1/nodes/OUT-NOT-REGISTERED/hardware-revision",
@@ -348,7 +355,7 @@ def test_firmware_compatibility_is_server_checked_and_admin_only(catalog_client)
     assert compatible_before_promotion.status_code == 200
     assert all(
         item["firmware_id"] != firmware_id
-        for item in compatible_before_promotion.json()
+        for item in compatible_before_promotion.json()["items"]
     )
     candidate_selection = client.post(
         f"/api/v1/nodes/{node_id}/firmware-selection",
@@ -385,7 +392,7 @@ def test_firmware_compatibility_is_server_checked_and_admin_only(catalog_client)
     )
     assert compatible.status_code == 200
     match = next(
-        item for item in compatible.json() if item["firmware_id"] == firmware_id
+        item for item in compatible.json()["items"] if item["firmware_id"] == firmware_id
     )
     assert match["compatibility"] == {
         "node_type": "matched",
@@ -442,7 +449,7 @@ def test_firmware_compatibility_is_server_checked_and_admin_only(catalog_client)
         f"/api/v1/nodes/{mismatch_node_id}/compatible-firmware",
         headers={"Authorization": f"Bearer {settings.admin_token}"},
     )
-    assert all(item["firmware_id"] != firmware_id for item in mismatch_list.json())
+    assert all(item["firmware_id"] != firmware_id for item in mismatch_list.json()["items"])
     mismatch_selection = client.post(
         f"/api/v1/nodes/{mismatch_node_id}/firmware-selection",
         headers={"Authorization": f"Bearer {settings.admin_token}"},
@@ -600,7 +607,7 @@ def test_deployment_attempt_history_retry_and_admin_access(catalog_client):
 
     history = client.get(attempts_path, headers=admin)
     assert history.status_code == 200
-    assert {item["attempt_id"] for item in history.json()} == {
+    assert {item["attempt_id"] for item in history.json()["items"]} == {
         first_attempt_id,
         retried.json()["attempt_id"],
         unknown.json()["attempt_id"],
@@ -753,74 +760,6 @@ def test_upload_requires_filenames_to_match_metadata_id(catalog_client):
     assert not (catalog_dir / f"{firmware_id}.zip").exists()
 
 
-def make_ear_firmware_pair(
-    target="ear-esp32-s3",
-    version="0.5.0",
-    idf="v5.4.4",
-    app_identity=None,
-) -> tuple[str, bytes, bytes]:
-    firmware_id = f"esp-ear-{uuid4().hex[:12]}"
-    app = b"ear-application"
-    if app_identity:
-        app_version, app_idf = (value.encode() for value in app_identity)
-        image = bytearray(288)
-        image[0] = 0xE9
-        image[12:14] = (9).to_bytes(2, "little")
-        image[28:32] = (256).to_bytes(4, "little")
-        image[32:36] = (0xABCD5432).to_bytes(4, "little")
-        image[48 : 48 + len(app_version)] = app_version
-        image[80:87] = b"esp-ear"
-        image[144 : 144 + len(app_idf)] = app_idf
-        app = bytes(image)
-    components = {
-        "bootloader.bin": ("0x0", b"bootloader"),
-        "partition-table.bin": ("0x8000", b"partition-table"),
-        "ota_data_initial.bin": ("0x10000", b"otadata"),
-        "esp-ear.bin": ("0x20000", app),
-    }
-    component_manifest = [
-        {
-            "name": name,
-            "offset": offset,
-            "size_bytes": len(content),
-            "sha256": hashlib.sha256(content).hexdigest(),
-        }
-        for name, (offset, content) in components.items()
-    ]
-    manifest = {
-        "target": target,
-        "node_type": "ear",
-        "chip": "esp32s3",
-        "hardware_revision": "esp32-s3-n16r8",
-        "firmware_version": version,
-        "esp_idf_version": idf,
-        "configuration_version": 0,
-        "nvs_preserved": True,
-        "flash_components": component_manifest,
-    }
-    bundle_buffer = io.BytesIO()
-    with zipfile.ZipFile(
-        bundle_buffer, "w", compression=zipfile.ZIP_DEFLATED
-    ) as archive:
-        for name, (_, content) in components.items():
-            archive.writestr(name, content)
-        archive.writestr("manifest.json", json.dumps(manifest))
-    bundle = bundle_buffer.getvalue()
-    metadata = {
-        "firmware_id": firmware_id,
-        "build_date_utc": "2026-10-29T08:00:00Z",
-        "target": target,
-        "node_type": "ear",
-        "platform": "esp32s3",
-        "hardware_revision": "esp32-s3-n16r8",
-        "firmware_version": version,
-        "esp_idf_version": idf,
-        "configuration_version": 0,
-        "artifact_sha256": hashlib.sha256(bundle).hexdigest(),
-    }
-    return firmware_id, bundle, json.dumps(metadata).encode()
-
-
 def test_ear_catalog_upload_and_app_bin_helper(catalog_client):
     from app import firmware_catalog
 
@@ -861,3 +800,44 @@ def test_catalog_enforces_series_and_application_identity(
         metadata, _digest = firmware_catalog.validate_upload(*pair)
         assert metadata["firmware_version"] == version
         assert metadata["esp_idf_version"] == idf
+
+def test_paginated_catalog_and_builder_admin(catalog_client):
+    client, _ = catalog_client
+    base = "/api/v1/firmware/catalog"
+    headers = {"Authorization": f"Bearer {settings.admin_token}"}
+    viewer = {"Authorization": f"Bearer {settings.viewer_token}"}
+    ids = []
+    for _ in range(3):
+        firmware_id, bundle, metadata = make_ear_firmware_pair(
+            "ear-esp32-s3-idf6", "0.9.0", "v6.1.1", ("0.9.0", "v6.1.1"),
+        )
+        uploaded = upload_pair(client, firmware_id, bundle, metadata)
+        assert uploaded.status_code == 201, uploaded.text
+        ids.append(firmware_id)
+    assert client.post(f"{base}/{ids[0]}/promote", headers=headers).status_code == 200
+    # Use registered filter so this test is unaffected by other catalog fixtures.
+    page = client.get(f"{base}?page_size=1&status=registered&order=oldest", headers=viewer)
+    assert page.status_code == 200
+    assert page.json()["pagination"]["page_size"] == 1
+    assert all(item["status"] == "registered" for item in page.json()["items"])
+    first = client.get(f"{base}?page=1&page_size=1&status=candidate", headers=viewer).json()
+    token = first["pagination"]["snapshot_id"]
+    next_page = client.get(f"{base}?page=2&page_size=1&status=candidate&snapshot_id={token}", headers=viewer).json()
+    assert first["items"][0]["firmware_id"] != next_page["items"][0]["firmware_id"]
+    assert first["pagination"]["total_count"] == next_page["pagination"]["total_count"]
+    for query in ("page=0", "page_size=501", "order=invalid", "status=invalid"):
+        assert client.get(f"{base}?{query}", headers=viewer).status_code == 422
+    authz = "/api/v1/firmware/build-authorization"
+    assert client.get(authz, headers=headers).status_code == 204
+    assert client.get(authz, headers=viewer).status_code == 403
+    assert client.get(authz).status_code == 401
+
+
+def test_upload_rejects_provisioning_secrets(catalog_client):
+    client, _ = catalog_client
+    firmware_id, bundle, metadata = make_firmware_pair()
+    sidecar = json.loads(metadata)
+    sidecar["config"] = {"sp": {"node": {"WIFI_PASSWORD": "test-secret"}}}
+    result = upload_pair(client, firmware_id, bundle, json.dumps(sidecar).encode())
+    assert result.status_code == 422
+    assert "test-secret" not in result.text

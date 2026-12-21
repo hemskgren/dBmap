@@ -30,7 +30,6 @@ allow if {
 		"devices.list",
 		"registration_requests.read",
 		"firmware.catalog.read",
-		"firmware.deploy.flash.read",
 		"observations.read",
 		"analysis.scratch.read",
 	}
@@ -42,7 +41,6 @@ allow if {
 	input.action in {
 		"groups.create",
 		"firmware.catalog.read",
-		"firmware.deploy.flash.read",
 	}
 }
 

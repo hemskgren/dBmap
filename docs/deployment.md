@@ -105,7 +105,7 @@ Name only the services to update.
 ./scripts/dbmap-compose.sh local-01 up -d --build firmware-builder nginx
 ```
 
-Operations is the infrastructure monitor. It uses the `operations-data` volume and is not published on the host. The firmware builder uses the internal `firmware-private` network and the `firmware-artifacts` volume. Leave the profile unset when that service should not run.
+Operations is the infrastructure monitor. It uses the `operations-data` volume and is not published on the host. The Local firmware builder uses the internal `firmware-private` network and retains artifacts in its `firmware-artifacts` volume. Leave the profile unset when that service should not run.
 
 ## Networks, volumes, and images
 

@@ -587,7 +587,7 @@ def highlights(
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for key, value in sorted(effective.items()):
-        if key not in kconfig_defaults:
+        if key not in kconfig_defaults or key in {"WIFI_SSID", "WIFI_PASSWORD", "BOOTSTRAP_TOKEN"}:
             continue
         default = kconfig_defaults[key]
         if value != default:
@@ -686,6 +686,9 @@ def resolve_defaults_file_dbmap_config(
     file_overrides: dict[str, Any] = {}
     for path in defaults_files(project, chip, profile):
         file_overrides.update(parse_sdkconfig_dbmap(path.read_text(encoding="utf-8")))
+    for secret in ("WIFI_SSID", "WIFI_PASSWORD", "BOOTSTRAP_TOKEN"):
+        if secret in file_overrides:
+            file_overrides[secret] = ""
     sp_version = None
     if platform_dir is not None:
         sp_version = read_platform_version(platform_dir)

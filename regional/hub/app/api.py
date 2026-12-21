@@ -2520,11 +2520,19 @@ def sync_local_hub(
 
 @router.get("/api/v1/firmware/catalog")
 def list_firmware_catalog(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    order: ListOrder = Query(default="newest"),
+    snapshot_id: int | None = Query(default=None, ge=1),
+    status: Literal["candidate", "registered"] | None = Query(default=None),
     principal: Principal = Depends(require_user),
     db: Session = Depends(get_db),
-) -> list[dict]:
+) -> dict:
     _require_action(principal, "firmware.catalog.read", {"type": "firmware_catalog"})
-    return firmware_catalog.list_entries(db, FIRMWARE_CATALOG_DIR, include_candidates=True)
+    return firmware_catalog.list_entries_page(
+        db, FIRMWARE_CATALOG_DIR, page=page, page_size=page_size, order=order,
+        snapshot_id=snapshot_id, status=status,
+    )
 
 
 @router.get("/api/v1/firmware/catalog/{firmware_id}")
