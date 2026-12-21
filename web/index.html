@@ -871,6 +871,7 @@
             <button type="button" role="tab" id="firmware-tab-catalog" data-firmware-tab="catalog" aria-controls="firmware-catalog-panel" aria-selected="true">Catalog</button>
             <button type="button" role="tab" id="firmware-tab-upload" data-firmware-tab="upload" aria-controls="firmware-upload-panel" data-admin hidden>Upload</button>
             <button type="button" role="tab" id="firmware-tab-build" data-firmware-tab="build" aria-controls="firmware-build-panel" data-admin hidden>Build</button>
+            <button type="button" role="tab" id="firmware-tab-flash" data-firmware-tab="flash" aria-controls="firmware-flash-panel" data-admin hidden>Browser flashing</button>
           </div>
           <section id="firmware-catalog-panel" role="tabpanel" aria-labelledby="firmware-catalog-list-title">
             <div class="toolbar">
@@ -934,6 +935,79 @@
               </div>
             </div>
             <div id="firmware-build-jobs" aria-live="polite"></div>
+          </section>
+          <section id="firmware-flash-panel" role="tabpanel" hidden>
+            <h3>Browser flashing (administrator)</h3>
+            <p>Flash compatible registered firmware or test a candidate using a supported Chromium-based browser over HTTPS. Choose an active device and compatible firmware. Registered releases are ready for deployment; unregistered candidates are marked and can be flashed by an administrator for hardware verification before promotion. The safer option reads the dBmap device ID first. If that does not work, an administrator can explicitly confirm the physical device selection and continue; ESP Web Tools detects the chip family, not the dBmap node ID.</p>
+            <div id="browser-flash-controls">
+              <label for="flash-device">Active device
+                <select id="flash-device"><option value="">Loading devices…</option></select>
+              </label>
+              <label for="flash-firmware">Compatible firmware
+                <select id="flash-firmware" disabled><option value="">Select a device first</option></select>
+              </label>
+            </div>
+            <p class="notice">Compatibility checks use the registered device type and either a generic hardware profile or an exact recorded board revision. The Hub cannot verify the chip platform from the device record, so confirm the selected firmware chip family matches the physical board.</p>
+            <p class="notice">When ESP Web Tools asks “Erase device?”, leave the “Erase device” checkbox unchecked and choose “Next”. Erasing clears NVS, including the Hub device identity and configuration. Flashing does not inject Wi-Fi credentials. Candidate flashes are listed in install history for admins but do not promote the release.</p>
+            <div class="actions">
+              <button id="prepare-browser-flash" type="button" disabled>Verify USB identity and prepare flash</button>
+              <button id="prepare-browser-flash-override" class="secondary" type="button" disabled>Admin override: continue without ID verification</button>
+              <button id="refresh-deployment-history" class="secondary" type="button" disabled>Refresh install history</button>
+              <span id="browser-flash-summary" class="notice" role="status">Select an active device and compatible firmware.</span>
+            </div>
+            <div id="browser-flash-status" hidden></div>
+            <div id="esp-web-tools-launch"></div>
+            <section id="deployment-outcome-panel" hidden>
+              <h4>Record firmware flash result</h4>
+              <p>These actions record only whether ESP Web Tools flashed the firmware. They do not confirm USB configuration or Hub connectivity; check those separately below and in the Devices tab.</p>
+              <label for="deployment-failure-code">If flashing failed, choose a reason
+                <select id="deployment-failure-code">
+                  <option value="flash_failed">Flash failed</option>
+                  <option value="serial_connection_lost">Serial connection lost</option>
+                  <option value="cancelled">Cancelled</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              <div class="actions">
+                <button id="record-flash-success" type="button">Record flash succeeded</button>
+                <button id="record-flash-failure" class="danger" type="button">Record flash failed</button>
+                <button id="record-flash-unknown" class="secondary" type="button">Flash result unclear</button>
+              </div>
+            </section>
+            <h4>Recent installs</h4>
+            <div id="browser-flash-history" aria-live="polite"></div>
+            <section id="usb-provision-panel" aria-labelledby="usb-provision-title">
+              <h4 id="usb-provision-title">Configure device over USB</h4>
+              <p>Admin-only. Writes Wi-Fi and call-home settings into device NVS over USB. Bootstrap token is optional: omit it to keep the device's existing NVS token. Provisioned boards open a 10-second USB window after reset. Secrets are sent only to the board and are not stored by the Hub. A confirmed NVS write does not prove Hub connectivity.</p>
+              <div id="usb-provision-controls">
+                <label for="provision-ssid">Wi-Fi network name<input id="provision-ssid" maxlength="32" autocomplete="off"></label>
+                <label for="provision-wifi-password">Wi-Fi password<input id="provision-wifi-password" type="password" maxlength="64" autocomplete="new-password"></label>
+                <label for="provision-route">Call-home route
+                  <select id="provision-route">
+                    <option value="local">Local Hub</option>
+                  </select>
+                </label>
+                <label for="provision-bootstrap-token">Bootstrap token (optional)<input id="provision-bootstrap-token" type="password" maxlength="127" autocomplete="off"></label>
+                <label for="provision-microphone-count">Microphone count (Ear, NVS 1–4)
+                  <select id="provision-microphone-count">
+                    <option value="">Keep existing / default (1)</option>
+                    <option value="1">1 microphone</option>
+                    <option value="2">2 microphones</option>
+                    <option value="3">3 microphones</option>
+                    <option value="4">4 microphones</option>
+                  </select>
+                </label>
+              </div>
+              <h5>NVS write preview</h5>
+              <p class="notice">Review every field that will be sent. Secrets are masked here; empty Wi-Fi password is sent as empty.</p>
+              <dl id="provision-nvs-preview" class="meta"></dl>
+              <p id="provision-hub-url" class="notice" hidden></p>
+              <div class="actions">
+                <button id="send-usb-provisioning" type="button">Send configuration to device</button>
+                <span id="usb-provision-summary" class="notice" role="status">Select an active device above.</span>
+              </div>
+              <div id="usb-provision-status" hidden></div>
+            </section>
           </section>
         </section>
         <section id="tab-users" role="tabpanel" aria-labelledby="tab-button-users" hidden>
@@ -2196,6 +2270,7 @@
           routeSelect.append(new Option('External Hub', 'external'));
         }
         routeSelect.value = [...routeSelect.options].some((option) => option.value === priorRoute) ? priorRoute : 'local';
+        if (currentRole === 'admin') updateProvisionHubUrl();
         document.getElementById('hub-device-count').textContent = String(summary.device_count);
         document.getElementById('hub-online-count').textContent = String(summary.online_device_count);
         document.getElementById('hub-installation-summary').replaceChildren(
@@ -4531,6 +4606,9 @@
         }
       }
 
+      let currentDeploymentAttempt = null;
+      let browserFlashPreparing = false;
+      let deploymentBlobUrls = [];
       let espWebToolsReady = null;
 
       async function ensureEspWebToolsLoaded() {
@@ -4663,6 +4741,50 @@
         }
       }
 
+      function syncBrowserFlashControls() {
+        const selected = currentRole === 'admin'
+          && Boolean(document.getElementById('flash-device').value)
+          && Boolean(document.getElementById('flash-firmware').value)
+          && Boolean(navigator.serial)
+          && !browserFlashPreparing
+          && !currentDeploymentAttempt;
+        document.getElementById('prepare-browser-flash').disabled = !selected;
+        document.getElementById('prepare-browser-flash-override').disabled = !selected;
+        document.getElementById('refresh-deployment-history').disabled = currentRole !== 'admin' || !document.getElementById('flash-device').value;
+        document.getElementById('flash-device').disabled = browserFlashPreparing || Boolean(currentDeploymentAttempt);
+        if (browserFlashPreparing || currentDeploymentAttempt) document.getElementById('flash-firmware').disabled = true;
+      }
+
+      async function refreshBrowserFlashDevices() {
+        if (currentRole !== 'admin' || browserFlashPreparing || currentDeploymentAttempt) return;
+        const preferred = document.getElementById('flash-firmware').value;
+        const deviceSelect = document.getElementById('flash-device');
+        const previous = deviceSelect.value;
+        deviceSelect.replaceChildren(new Option('Loading active devices…', ''));
+        try {
+          const devices = await fetchDeviceList();
+          if (currentRole !== 'admin' || browserFlashPreparing || currentDeploymentAttempt) return;
+          const deployableDevices = devices.filter((device) => device.lifecycle_state === 'active');
+          deviceSelect.replaceChildren(new Option('Select a registered device', ''));
+          for (const device of deployableDevices) {
+            deviceSelect.append(new Option(
+              `${device.device_id} · ${device.node_type} · ${device.hardware_revision} · ${device.provisioning_state}`,
+              device.device_id,
+            ));
+          }
+          if (!deployableDevices.length) deviceSelect.replaceChildren(new Option('No registered devices', ''));
+          if (deployableDevices.some(device => device.device_id === previous)) deviceSelect.value = previous;
+          await refreshCompatibleFirmware(preferred);
+          await refreshDeploymentAttempts();
+          updateProvisionHubUrl();
+        } catch (error) {
+          deviceSelect.replaceChildren(new Option('Could not load devices', ''));
+          document.getElementById('browser-flash-summary').textContent = `Could not load devices for browser flashing: ${error.message}`;
+          syncBrowserFlashControls();
+        }
+      }
+
+
       function callHomeRouteForProfile(profile) {
         const selected = profile || 'local';
         if (selected === 'external') {
@@ -4706,6 +4828,89 @@
             route.mqtt?.host,
           ),
         };
+      }
+
+      function standaloneProvisionOptions() {
+        return {
+          nodeId: document.getElementById('flash-device').value,
+          route: callHomeRouteForProfile(document.getElementById('provision-route').value),
+          ssid: document.getElementById('provision-ssid').value.trim(),
+          wifiPassword: document.getElementById('provision-wifi-password').value,
+          token: document.getElementById('provision-bootstrap-token').value,
+          microphoneCount: document.getElementById('provision-microphone-count').value,
+          standalone: true,
+          statusElement: document.getElementById('usb-provision-status'),
+          buttonElement: document.getElementById('send-usb-provisioning'),
+        };
+      }
+
+      function maskSecret(value) {
+        if (!value) return '(empty)';
+        if (value.length <= 2) return '•'.repeat(value.length);
+        return `${'•'.repeat(Math.min(12, value.length))} (${value.length} chars)`;
+      }
+
+      function updateProvisionHubUrl() {
+        syncProvisionRouteOptions();
+        const payload = buildUsbConfigurationPayload(standaloneProvisionOptions());
+        const preview = document.getElementById('provision-nvs-preview');
+        const cfg = payload.configuration;
+        const device = allDevices.find(device => device.device_id === document.getElementById('flash-device').value);
+        const rows = [
+          ['Target device', device ? `${device.device_id} · ${device.provisioning_state}` : 'None selected'],
+          ['Wi-Fi SSID', cfg.ssid || '(required)'],
+          ['Wi-Fi password', maskSecret(cfg.wifi_password)],
+          ['Call-home profile', cfg.mqtt_profile || '(required)'],
+          ['Hub ID', cfg.hub_id || '(omitted; keep existing NVS value)'],
+          ['Hub HTTPS URL', cfg.hub_url || '(required)'],
+          ['MQTT host', cfg.mqtt_host || '(not set)'],
+          ['MQTT port', cfg.mqtt_port != null ? String(cfg.mqtt_port) : '(not set)'],
+          ['MQTT TLS', cfg.mqtt_host ? 'true' : '(unchanged on device)'],
+          [
+            'Bootstrap token',
+            cfg.bootstrap_token
+              ? maskSecret(cfg.bootstrap_token)
+              : '(omitted; keep existing NVS value)',
+          ],
+          [
+            'Microphone count',
+            cfg.microphone_count != null
+              ? String(cfg.microphone_count)
+              : '(omitted; keep existing NVS value or default 1)',
+          ],
+          [
+            'Identity / MQTT credentials',
+            device?.provisioning_state === 'pending'
+              ? 'Pending device: Hub HTTPS provision still needs a token already stored on the device, or supply one here'
+              : 'Preserved on device (not overwritten by this USB write)',
+          ],
+        ];
+        preview.replaceChildren(...rows.flatMap(([label, value]) => [el('dt', label), el('dd', value)]));
+        const legacy = document.getElementById('provision-hub-url');
+        legacy.hidden = true;
+        legacy.textContent = '';
+        const status = document.getElementById('usb-provision-summary');
+        if (!document.getElementById('flash-device').value) {
+          status.textContent = 'Select an active device above.';
+          status.className = 'notice';
+        } else if (!payload.ready) {
+          status.textContent = 'Enter Wi-Fi details and confirm the call-home route. Bootstrap token is optional.';
+          status.className = 'notice';
+        } else {
+          status.textContent = 'Preview looks ready. Reset the board if needed, then send the configuration over USB.';
+          status.className = 'notice';
+        }
+      }
+
+      function syncProvisionRouteOptions() {
+        const routeSelect = document.getElementById('provision-route');
+        if (!routeSelect) return;
+        const prior = routeSelect.value || 'local';
+        routeSelect.replaceChildren(new Option('Local Hub', 'local'));
+        if (hubAddresses?.external_hub_url && hubAddresses?.external_mqtt) {
+          routeSelect.append(new Option('External Hub', 'external'));
+        }
+        routeSelect.value = [...routeSelect.options].some((option) => option.value === prior) ? prior : 'local';
       }
 
       async function waitForSerialLine(reader, pattern, timeoutMs, description) {
@@ -4803,7 +5008,11 @@
             ? 'Success. NVS configuration accepted. The device is restarting on its own; Hub connectivity is pending until it calls home.'
             : 'Success. Wi-Fi and call-home settings saved to NVS. The device is restarting on its own; confirm connectivity in the Devices tab when it returns.';
           cacheWifiSsid(payload.configuration.ssid);
-          if (options.buttonElement) {
+          if (options.standalone) {
+            document.getElementById('provision-bootstrap-token').value = '';
+            document.getElementById('provision-wifi-password').value = '';
+            updateProvisionHubUrl();
+          } else {
             document.getElementById('registration-provision-step').hidden = false;
             document.getElementById('registration-provision-button').disabled = true;
             const createdToken = document.getElementById('created-token');
@@ -4829,7 +5038,246 @@
             await port.setSignals({ dataTerminalReady: false, requestToSend: false }).catch(() => {});
           }
           if (port?.readable || port?.writable) await port.close().catch(() => {});
-          button.disabled = Boolean(options.buttonElement && configurationAccepted);
+          button.disabled = !options.standalone && configurationAccepted;
+        }
+      }
+
+      function setBrowserFlashStatus(message, isError = false, severity = 'info') {
+        SPStatus.show(document.getElementById('browser-flash-status'), isError ? 'error' : severity, message);
+      }
+
+      async function refreshCompatibleFirmware(preferredFirmwareId = '') {
+        const deviceId = document.getElementById('flash-device').value;
+        const firmwareSelect = document.getElementById('flash-firmware');
+        firmwareSelect.replaceChildren(new Option('Loading compatible firmware…', ''));
+        firmwareSelect.disabled = true;
+        if (!deviceId) {
+          document.getElementById('browser-flash-summary').textContent = 'Select an active device and compatible firmware.';
+          firmwareSelect.replaceChildren(new Option('Select a device first', ''));
+          syncBrowserFlashControls();
+          return;
+        }
+        try {
+          const compatible = await SPFirmware.allItems(api, `/api/v1/nodes/${encodeURIComponent(deviceId)}/compatible-firmware?include_candidates=true`);
+          if (deviceId !== document.getElementById('flash-device').value || currentRole !== 'admin') return;
+          firmwareSelect.replaceChildren(new Option('Select compatible firmware', ''));
+          for (const firmware of compatible) {
+            const option = new Option(
+              `${firmware.status === 'candidate' ? 'CANDIDATE · admin test · ' : ''}${firmware.firmware_id} · ${firmware.firmware_version} · ${firmware.platform}`,
+              firmware.firmware_id,
+            );
+            option.dataset.status = firmware.status;
+            firmwareSelect.append(option);
+          }
+          if (preferredFirmwareId && compatible.some((firmware) => firmware.firmware_id === preferredFirmwareId)) {
+            firmwareSelect.value = preferredFirmwareId;
+          }
+          if (!compatible.length) firmwareSelect.replaceChildren(new Option('No compatible firmware', ''));
+          firmwareSelect.disabled = compatible.length === 0;
+          const hasCandidates = compatible.some((firmware) => firmware.status === 'candidate');
+          document.getElementById('browser-flash-summary').textContent = (
+            compatible.length
+              ? `Firmware matches the registered device type${compatible.some((item) => item.compatibility?.hardware_revision === 'generic') ? ' with a generic hardware profile' : ' and hardware revision'}.${hasCandidates ? ' Candidate images are for admin verification and are not promoted.' : ''} Chip platform must still be confirmed physically.`
+              : 'No compatible registered release or candidate matches this active device.'
+          );
+        } catch (error) {
+          if (deviceId !== document.getElementById('flash-device').value || currentRole !== 'admin') return;
+          firmwareSelect.replaceChildren(new Option('Could not load compatible firmware', ''));
+          document.getElementById('browser-flash-summary').textContent = `Could not load compatible firmware: ${error.message}`;
+        }
+        syncBrowserFlashControls();
+      }
+
+      async function refreshDeploymentAttempts() {
+        const deviceId = document.getElementById('flash-device').value;
+        const history = document.getElementById('browser-flash-history');
+        history.replaceChildren();
+        if (!deviceId) return;
+        try {
+          const attempts = await SPFirmware.allItems(api, `/api/v1/nodes/${encodeURIComponent(deviceId)}/deployment-attempts`, 'attempt_id');
+          if (deviceId !== document.getElementById('flash-device').value || currentRole !== 'admin') return;
+          if (!attempts.length) {
+            history.append(el('p', 'No recent installs for this device.', 'notice'));
+            return;
+          }
+          for (const attempt of attempts) {
+            const row = el('article', undefined, 'deployment-attempt');
+            row.append(
+              el('strong', `${attempt.firmware_id} · ${attempt.firmware_version}`),
+              el('span', `${attempt.status} · ${attempt.stage} · ${attempt.progress_percent}%`),
+              el('span', `Started ${formatSeen(attempt.started_at)}`),
+            );
+            if (attempt.failure_code) row.append(el('span', `Reason: ${attempt.failure_code}`));
+            if (attempt.status === 'in_progress') {
+              row.append(el('span', 'Resolve this attempt if flashing did not finish.'));
+              for (const [label, result] of [
+                ['Mark failed', 'failed'],
+                ['Mark outcome unknown', 'unknown'],
+              ]) {
+                const button = el('button', label, result === 'failed' ? 'danger' : 'secondary');
+                button.type = 'button';
+                button.addEventListener('click', () => recordDeploymentOutcome(
+                  deviceId,
+                  attempt.attempt_id,
+                  result,
+                  result === 'failed' ? 'other' : 'browser_interrupted',
+                ));
+                row.append(button);
+              }
+            }
+            history.append(row);
+          }
+        } catch (error) {
+          history.append(el('p', `Could not load install history: ${error.message}`, 'notice error'));
+        }
+      }
+
+      async function recordDeploymentOutcome(nodeId, attemptId, result, failureCode) {
+        if (currentRole !== 'admin') return;
+        const update = result === 'succeeded'
+          ? { status: 'succeeded', stage: 'completed', progress_percent: 100 }
+          : {
+            status: result,
+            stage: result,
+            failure_code: failureCode,
+          };
+        try {
+          await api(`/api/v1/nodes/${encodeURIComponent(nodeId)}/deployment-attempts/${encodeURIComponent(attemptId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(update),
+          });
+          if (currentDeploymentAttempt?.attempt_id === attemptId) {
+            currentDeploymentAttempt = null;
+            document.getElementById('deployment-outcome-panel').hidden = true;
+            document.getElementById('esp-web-tools-launch').replaceChildren();
+            for (const url of deploymentBlobUrls) URL.revokeObjectURL(url);
+            deploymentBlobUrls = [];
+            await refreshCompatibleFirmware(document.getElementById('flash-firmware').value);
+          }
+          setBrowserFlashStatus(`Recorded deployment outcome: ${result}.`, result === 'failed', result === 'succeeded' ? 'success' : 'warning');
+          await refreshDeploymentAttempts();
+        } catch (error) {
+          setBrowserFlashStatus(`Could not record deployment outcome: ${error.message}`, true);
+        }
+      }
+
+      async function prepareBrowserFlash(skipIdentityCheck = false) {
+        if (currentRole !== 'admin' || !navigator.serial || browserFlashPreparing || currentDeploymentAttempt) return;
+        const deviceId = document.getElementById('flash-device').value;
+        const firmwareId = document.getElementById('flash-firmware').value;
+        const allowCandidate = document.getElementById('flash-firmware').selectedOptions[0]?.dataset.status === 'candidate';
+        if (skipIdentityCheck && !window.confirm(`Admin override: skip reading the dBmap device ID over USB? You must physically verify this board is ${deviceId}. ESP Web Tools chip/MAC detection is not an identity check.`)) return;
+        if (allowCandidate && !window.confirm(`Flash unregistered candidate ${firmwareId} to ${deviceId} for administrator verification? It will remain a candidate.`)) return;
+        const button = document.getElementById(
+          skipIdentityCheck ? 'prepare-browser-flash-override' : 'prepare-browser-flash',
+        );
+        if (!deviceId || !firmwareId || button.disabled) return;
+        let createdAttempt;
+        browserFlashPreparing = true;
+        syncBrowserFlashControls();
+        try {
+          if (skipIdentityCheck) {
+            setBrowserFlashStatus(`Admin override confirmed. Continue to ${allowCandidate ? 'candidate' : 'registered'}-image validation; ESP Web Tools will request the USB port and detect the chip.`);
+          } else {
+            setBrowserFlashStatus('Select the board’s USB serial port. Once it opens, press reset only if needed to read its dBmap device ID.');
+            const port = await navigator.serial.requestPort();
+            const identity = await readDeviceIdentity(port, () => {
+              setBrowserFlashStatus('Serial port open at 115200 baud. Waiting up to 30 seconds for the device’s dBmap ID; press reset if required.');
+            });
+            if (identity.deviceId !== deviceId) {
+              throw new Error(`Connected device reports ${identity.deviceId}; selected device is ${deviceId}. No install attempt was created.`);
+            }
+          }
+          await api(`/api/v1/nodes/${encodeURIComponent(deviceId)}/firmware-selection`, {
+            method: 'POST',
+            body: JSON.stringify({
+              firmware_id: firmwareId,
+              acknowledge_unverified_platform: true,
+              allow_candidate: allowCandidate,
+            }),
+          });
+          setBrowserFlashStatus('Identity and selection verified. Downloading and checking firmware components…', false, 'progress');
+          const candidateQuery = allowCandidate ? '?allow_candidate=true' : '';
+          const manifest = await api(`/api/v1/firmware/catalog/${encodeURIComponent(firmwareId)}/flash-manifest${candidateQuery}`);
+          const parts = manifest.builds[0].parts;
+          for (const part of parts) {
+            const response = await fetch(
+              `${publicBasePath}/api/v1/firmware/catalog/${encodeURIComponent(firmwareId)}/flash-images/${encodeURIComponent(part.path)}${candidateQuery}`,
+              { headers: { Authorization: `Bearer ${authToken.value}` }, cache: 'no-store' },
+            );
+            if (!response.ok) {
+              const responseBody = await response.json().catch(() => ({}));
+              throw new Error(responseBody.detail || `Firmware image request failed (${response.status}).`);
+            }
+            const image = await response.arrayBuffer();
+            const actualDigest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', image))]
+              .map((byte) => byte.toString(16).padStart(2, '0'))
+              .join('');
+            if (actualDigest !== response.headers.get('X-Content-SHA256')) {
+              throw new Error(`Firmware image ${part.path} failed its browser-side SHA-256 check.`);
+            }
+            const imageUrl = URL.createObjectURL(new Blob([image], { type: 'application/octet-stream' }));
+            deploymentBlobUrls.push(imageUrl);
+            part.path = imageUrl;
+          }
+          const manifestUrl = URL.createObjectURL(
+            new Blob([JSON.stringify(manifest)], { type: 'application/json' }),
+          );
+          deploymentBlobUrls.push(manifestUrl);
+          await ensureEspWebToolsLoaded();
+          createdAttempt = await api(`/api/v1/nodes/${encodeURIComponent(deviceId)}/deployment-attempts`, {
+            method: 'POST',
+            body: JSON.stringify({
+              firmware_id: firmwareId,
+              acknowledge_unverified_platform: true,
+              allow_candidate: allowCandidate,
+              flasher_version: skipIdentityCheck
+                ? 'EWT 10.4.0; identity override'
+                : 'EWT 10.4.0; ID verified',
+            }),
+          });
+          currentDeploymentAttempt = createdAttempt;
+          const installer = document.createElement('esp-web-install-button');
+          installer.setAttribute('manifest', manifestUrl);
+          const launch = el('button', 'Connect USB → Install');
+          launch.setAttribute('slot', 'activate');
+          launch.type = 'button';
+          launch.addEventListener('click', () => {
+            stopUsbConsole('USB console closed so ESP Web Tools can use the serial port. Open USB: Console & Logs after flashing.');
+            document.getElementById('deployment-outcome-panel').hidden = false;
+            setBrowserFlashStatus('ESP Web Tools is handling serial flashing and progress. Record an outcome only after its dialog reports the result.', false, 'progress');
+          }, { once: true });
+          installer.append(launch);
+          document.getElementById('esp-web-tools-launch').replaceChildren(installer);
+          document.getElementById('deployment-outcome-panel').hidden = true;
+          setBrowserFlashStatus(
+            skipIdentityCheck
+              ? `Install attempt ${createdAttempt.attempt_id} is ready. ESP Web Tools will now request the USB port and detect the chip; confirm the board is ${deviceId}.`
+              : `Install attempt ${createdAttempt.attempt_id} is ready. Select the same USB device in ESP Web Tools.`,
+          );
+          await refreshDeploymentAttempts();
+        } catch (error) {
+          if (!createdAttempt) {
+            for (const url of deploymentBlobUrls) URL.revokeObjectURL(url);
+            deploymentBlobUrls = [];
+          } else {
+            currentDeploymentAttempt = createdAttempt;
+            document.getElementById('deployment-outcome-panel').hidden = false;
+            await refreshDeploymentAttempts();
+          }
+          if (error.name === 'NotFoundError') {
+            setBrowserFlashStatus('No USB serial device was selected. No install attempt was created.');
+          } else if (error.message.includes('deployment attempt is already in progress')) {
+            await refreshDeploymentAttempts();
+            setBrowserFlashStatus('An install attempt is already open for this device. Review Recent installs below and record failed only if flashing did not happen; use outcome unknown if you cannot determine the result.', true);
+            document.getElementById('browser-flash-history').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          } else {
+            setBrowserFlashStatus(error.message, true);
+          }
+        } finally {
+          browserFlashPreparing = false;
+          document.getElementById('flash-firmware').disabled = !document.getElementById('flash-firmware').value;
+          syncBrowserFlashControls();
         }
       }
 
@@ -4885,6 +5333,54 @@
         if (typeof dialog.close === 'function') dialog.close();
         else dialog.removeAttribute('open');
       });
+      document.getElementById('flash-device').addEventListener('change', () => {
+        document.getElementById('provision-bootstrap-token').value = '';
+        document.getElementById('provision-wifi-password').value = '';
+        refreshCompatibleFirmware();
+        refreshDeploymentAttempts();
+        updateProvisionHubUrl();
+      });
+      for (const id of ['provision-ssid', 'provision-wifi-password', 'provision-bootstrap-token', 'provision-route', 'provision-microphone-count']) {
+        document.getElementById(id).addEventListener('input', updateProvisionHubUrl);
+      }
+      document.getElementById('send-usb-provisioning').addEventListener('click', () => provisionDeviceOverUsb(standaloneProvisionOptions()));
+      document.getElementById('firmware-tab-flash').addEventListener('click', refreshBrowserFlashDevices);
+      document.getElementById('flash-firmware').addEventListener('change', syncBrowserFlashControls);
+      document.getElementById('prepare-browser-flash').addEventListener('click', () => prepareBrowserFlash());
+      document.getElementById('prepare-browser-flash-override').addEventListener('click', () => {
+        prepareBrowserFlash(true);
+      });
+      document.getElementById('refresh-deployment-history').addEventListener('click', refreshDeploymentAttempts);
+      document.getElementById('record-flash-success').addEventListener('click', () => {
+        if (currentDeploymentAttempt) {
+          recordDeploymentOutcome(
+            currentDeploymentAttempt.node_id,
+            currentDeploymentAttempt.attempt_id,
+            'succeeded',
+          );
+        }
+      });
+      document.getElementById('record-flash-failure').addEventListener('click', () => {
+        if (currentDeploymentAttempt) {
+          recordDeploymentOutcome(
+            currentDeploymentAttempt.node_id,
+            currentDeploymentAttempt.attempt_id,
+            'failed',
+            document.getElementById('deployment-failure-code').value,
+          );
+        }
+      });
+      document.getElementById('record-flash-unknown').addEventListener('click', () => {
+        if (currentDeploymentAttempt) {
+          recordDeploymentOutcome(
+            currentDeploymentAttempt.node_id,
+            currentDeploymentAttempt.attempt_id,
+            'unknown',
+            'browser_interrupted',
+          );
+        }
+      });
+
       function showDashboard(role) {
         currentRole = role;
         document.getElementById('login-panel').hidden = true;
@@ -4897,7 +5393,10 @@
         document.getElementById('tab-button-operations').hidden = !['admin', 'viewer'].includes(role);
         document.getElementById('tab-button-espconnect').hidden = !['admin', 'viewer'].includes(role);
         document.getElementById('tab-button-firmware').hidden = !['admin', 'viewer'].includes(role);
-        if (role === 'admin') loadCreateOwners();
+        if (role === 'admin') {
+          loadCreateOwners();
+          refreshBrowserFlashDevices();
+        }
         refreshFirmwareCatalog();
         document.getElementById('tab-button-users').hidden = !['admin', 'viewer'].includes(role);
         document.getElementById('tab-button-groups').hidden = !['admin', 'viewer'].includes(role);
@@ -5496,7 +5995,20 @@
         for (const url of registrationFlashBlobUrls) URL.revokeObjectURL(url);
         registrationFlashBlobUrls = [];
         firmwareBuilder.reset();
-        for (const id of ["firmware-upload-feedback", "firmware-catalog-feedback", "firmware-build-feedback"]) {
+        for (const url of deploymentBlobUrls) URL.revokeObjectURL(url);
+        deploymentBlobUrls = [];
+        currentDeploymentAttempt = null;
+        browserFlashPreparing = false;
+        document.getElementById('esp-web-tools-launch').replaceChildren();
+        document.getElementById('browser-flash-history').replaceChildren();
+        document.getElementById('deployment-outcome-panel').hidden = true;
+        document.getElementById('flash-device').replaceChildren(new Option('Select an active device', ''));
+        document.getElementById('flash-firmware').replaceChildren(new Option('Select a device first', ''));
+        for (const id of ['provision-ssid', 'provision-wifi-password', 'provision-bootstrap-token', 'provision-microphone-count']) {
+          document.getElementById(id).value = '';
+        }
+        document.getElementById('provision-nvs-preview').replaceChildren();
+        for (const id of ["firmware-upload-feedback", "firmware-catalog-feedback", "firmware-build-feedback", "browser-flash-status", "usb-provision-status"]) {
           const feedback = document.getElementById(id);
           feedback.replaceChildren();
           feedback.hidden = true;

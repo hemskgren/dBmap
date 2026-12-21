@@ -107,8 +107,16 @@ def test_operation_feedback_survives_catalog_refresh_and_tabs(tmp_path, profile)
       assert(Boolean(builder) !== REGIONAL, 'Local-only builder');
       if (builder) assert(builder.hidden, 'Reader builder controls hidden');
       const flash = get('[data-firmware-tab=flash]');
-      assert(Boolean(flash) === REGIONAL, 'Regional-only flash sub-tab');
-      if (flash) assert(flash.hidden, 'Reader cannot navigate to flashing');
+      assert(Boolean(flash) !== REGIONAL, 'Local-only flash sub-tab');
+      if (flash) {
+        assert(flash.hidden && get('#firmware-flash-panel').hidden, 'Reader cannot navigate to flashing');
+        SPFirmware.tabs(root, true);
+        assert(!flash.hidden, 'Administrator can navigate to flashing');
+        flash.click();
+        assert(!get('#firmware-flash-panel').hidden, 'Administrator can view flashing controls');
+        SPFirmware.tabs(root, false);
+        assert(get('#firmware-flash-panel').hidden, 'Reader role hides active flashing panel');
+      }
       document.body.dataset.firmwareTest = 'passed';
     })().catch(error => { document.body.dataset.firmwareTest = error.message; });
     """.replace("REGIONAL", "true" if profile == "regional" else "false")

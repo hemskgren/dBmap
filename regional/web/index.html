@@ -218,8 +218,6 @@
         min-height: 1em;
       }
       #usb-console-meter.usb-console-meter-full { color: #b45309; }
-      #browser-flash-panel input[type="checkbox"] { width: auto; }
-      #browser-flash-history { display: grid; gap: 0.4rem; }
       .deployment-attempt { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; padding: 0.55rem; border: 1px solid #e3e9f1; border-radius: 7px; }
       .deployment-attempt strong { overflow-wrap: anywhere; }
       #tab-observations > section { margin-top: 0.6rem; padding: 0.75rem; }
@@ -323,6 +321,61 @@
 
       <section id="tab-devices" class="panel" hidden>
         <h2>Devices</h2>
+        <details id="device-provisioning" class="admin-only" hidden>
+          <summary>Register your device</summary>
+          <div class="registration-body">
+            <p>Connect the device, identify it, then choose the Hub and owner.</p>
+            <div class="actions">
+              <button id="inspect-device" class="secondary" type="button">Connect and identify device</button>
+              <span id="usb-inspection-status" class="notice" role="status">Connect a device to begin.</span>
+            </div>
+            <details id="usb-technical-details" hidden>
+              <summary>Technical details</summary>
+              <div id="usb-inspection-details"></div>
+            </details>
+            <label id="confirm-new-device-label" hidden>
+              <input id="confirm-new-device" type="checkbox"> I verified this is a new board with the selected Hub. The app identity could not be read.
+            </label>
+            <label id="confirm-replacement-label" hidden>
+              <input id="confirm-replacement" type="checkbox"> <span id="confirm-replacement-text">I confirm this chip should replace its deactivated device registration.</span>
+            </label>
+            <form id="usb-register-device">
+              <h3>Configure your device</h3>
+              <div class="grid">
+                <label>Device family <select name="node_type"><option value="ear">Ear</option><option value="output">Output</option></select></label>
+                <label>Hub <select name="hub_id" required></select></label>
+                <label>Owner type <select name="owner_type"><option value="user">Individual</option><option value="group">Group</option></select></label>
+                <div data-registration-owner>
+                  <div data-owner-picker hidden>
+                    <label>Search owners <input type="search" maxlength="128" autocomplete="off"></label>
+                    <label>Owner <select name="owner_id" required></select></label>
+                    <div class="actions">
+                      <button type="button" class="secondary" data-previous disabled>Previous</button>
+                      <output aria-live="polite"></output>
+                      <button type="button" class="secondary" data-next disabled>Next</button>
+                    </div>
+                  </div>
+                </div>
+                <label>Firmware release <select id="provision-firmware" required></select></label>
+                <label>Wi-Fi SSID <input id="wifi-ssid" maxlength="32" autocomplete="off"></label>
+                <label>Wi-Fi password <input id="wifi-password" type="password" autocomplete="new-password"></label>
+              </div>
+              <button id="flash" type="submit" disabled>Prepare firmware flash</button>
+            </form>
+            <section id="registration-flash-step" hidden>
+              <h3>Flash firmware</h3>
+              <p>Keep the inspected board connected. Leave “Erase device” unchecked to preserve NVS.</p>
+              <div id="flash-launch"></div>
+            </section>
+            <section id="registration-provision-step" hidden>
+              <h3>Provision configuration</h3>
+              <p>Keep the inspected board connected. Registration starts when the firmware is ready for configuration.</p>
+              <label id="microphone-count-label" hidden>Microphone count <select id="microphone-count"><option value="">Keep device value/default</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+              <button id="write-nvs" type="button">Register device</button>
+            </section>
+            <div id="install-status" hidden></div>
+          </div>
+        </details>
         <details id="manual-registration" class="admin-only" hidden>
           <summary>Manual registration request</summary>
           <form id="register-device">
@@ -545,7 +598,6 @@
 <div class="sp-firmware-subtabs" role="tablist" aria-label="Firmware">
             <button type="button" role="tab" id="firmware-tab-catalog" data-firmware-tab="catalog" aria-controls="firmware-catalog-panel" aria-selected="true">Catalog</button>
             <button type="button" role="tab" id="firmware-tab-upload" data-firmware-tab="upload" aria-controls="firmware-upload-panel" data-admin hidden>Upload</button>
-            <button type="button" role="tab" id="firmware-tab-flash" data-firmware-tab="flash" aria-controls="firmware-flash-panel" data-admin hidden>Browser flashing</button>
           </div>
           <section id="firmware-catalog-panel" role="tabpanel" aria-labelledby="firmware-catalog-list-title">
             <div class="toolbar">
@@ -578,62 +630,7 @@
             </form>
             <div id="upload-result" hidden></div>
           </section>
-<section id="firmware-flash-panel" role="tabpanel" hidden><h3>Browser flashing (administrator)</h3>        <details id="device-provisioning">
-          <summary>Register your device</summary>
-          <div class="registration-body">
-            <p>Connect the device, identify it, then choose the Hub and owner.</p>
-            <div class="actions">
-              <button id="inspect-device" class="secondary" type="button">Connect and identify device</button>
-              <span id="usb-inspection-status" class="notice" role="status">Connect a device to begin.</span>
-            </div>
-            <details id="usb-technical-details" hidden>
-              <summary>Technical details</summary>
-              <div id="usb-inspection-details"></div>
-            </details>
-            <label id="confirm-new-device-label" hidden>
-              <input id="confirm-new-device" type="checkbox"> I verified this is a new board with the selected Hub. The app identity could not be read.
-            </label>
-            <label id="confirm-replacement-label" hidden>
-              <input id="confirm-replacement" type="checkbox"> <span id="confirm-replacement-text">I confirm this chip should replace its deactivated device registration.</span>
-            </label>
-            <form id="usb-register-device">
-              <h3>Configure your device</h3>
-              <div class="grid">
-                <label>Device family <select name="node_type"><option value="ear">Ear</option><option value="output">Output</option></select></label>
-                <label>Hub <select name="hub_id" required></select></label>
-                <label>Owner type <select name="owner_type"><option value="user">Individual</option><option value="group">Group</option></select></label>
-                <div data-registration-owner>
-                  <div data-owner-picker hidden>
-                    <label>Search owners <input type="search" maxlength="128" autocomplete="off"></label>
-                    <label>Owner <select name="owner_id" required></select></label>
-                    <div class="actions">
-                      <button type="button" class="secondary" data-previous disabled>Previous</button>
-                      <output aria-live="polite"></output>
-                      <button type="button" class="secondary" data-next disabled>Next</button>
-                    </div>
-                  </div>
-                </div>
-                <label>Firmware release <select id="provision-firmware" required></select></label>
-                <label>Wi-Fi SSID <input id="wifi-ssid" maxlength="32" autocomplete="off"></label>
-                <label>Wi-Fi password <input id="wifi-password" type="password" autocomplete="new-password"></label>
-              </div>
-              <button id="flash" type="submit" disabled>Prepare firmware flash</button>
-            </form>
-            <section id="registration-flash-step" hidden>
-              <h3>Flash firmware</h3>
-              <p>Keep the inspected board connected. Leave “Erase device” unchecked to preserve NVS.</p>
-              <div id="flash-launch"></div>
-            </section>
-            <section id="registration-provision-step" hidden>
-              <h3>Provision configuration</h3>
-              <p>Keep the inspected board connected. Registration starts when the firmware is ready for configuration.</p>
-              <label id="microphone-count-label" hidden>Microphone count <select id="microphone-count"><option value="">Keep device value/default</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
-              <button id="write-nvs" type="button">Register device</button>
-            </section>
-            <div id="install-status" hidden></div>
-          </div>
-        </details>
-</section>
+
       </section>
       <section id="tab-security" class="panel" hidden></section>
     </section>

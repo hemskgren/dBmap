@@ -164,8 +164,8 @@ They are not implemented in `hub`.
   is not converted into a device-offline assertion.
 - Firmware: the shared `sp-firmware` package validates matching ZIP and JSON
   packages using the same target registry as Local. Catalog metadata and
-  artifacts are owned by this Hub. Firmware has Catalog, Upload, and Browser
-  flashing sub-tabs. Catalog reads and ZIP downloads are available to
+  artifacts are owned by this Hub. Firmware has Catalog and Upload sub-tabs. Administrator USB registration
+  remains in Devices. Catalog reads and ZIP downloads are available to
   authenticated readers. Upload, promotion, deletion, and browser flash
   manifest/image access require an administrator. Firmware packages can be
   produced using the Local Firmware Builder or an external build workflow.

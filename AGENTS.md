@@ -70,6 +70,24 @@ Start here, then go deeper only as needed:
 Do not invent endpoints, auth, or DB paths. Discover them from the docs and code.
 Do not weaken existing security, authorization, or secret-handling requirements.
 
+## Requirement validation and ambiguity handling
+
+- Validate requested changes against the existing implementation before modifying
+  functionality. Identify and report contradictions between the requirements and
+  actual behavior.
+- When instructions use terms such as "keep", "stay", "retain", or "preserve",
+  verify that the stated behavior matches what is implemented today.
+- Preserve existing functionality, feature availability, authorization, and
+  architectural boundaries unless a change is explicitly requested. Distinguish
+  UI restructuring from functional or architectural changes.
+- Shared SP components can support different feature availability across Hub
+  profiles. For example, an instruction to keep a feature Regional-only when the
+  existing implementation is Local-only requires clarification before changing
+  its placement.
+- When requirements conflict, request clarification and wait for an explicit
+  decision. Do not silently resolve contradictory architectural requirements
+  through assumptions or implement speculative changes while awaiting clarification.
+
 ## SP API compliance and consumer responsibility
 
 - All `sp_*` APIs must follow the established canonical SP API contracts,

@@ -197,8 +197,8 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
 
         eligibleGroups = Array.from({length: 21}, (_, i) => ({...group, group_id: 'team-' + i, name: 'Team ' + i}));
         const usb = $('#usb-register-device');
-        expect($('#firmware-flash-panel').hidden && $('[data-firmware-tab=flash]').hidden,
-          'Members cannot access Browser flashing');
+        expect(!$('#firmware-flash-panel') && !$('[data-firmware-tab=flash]') && $('#device-provisioning').hidden,
+          'Regional has no Firmware flashing tab and members cannot access USB registration');
         $('#device-provisioning').open = true;
         await waitFor(() => usb.elements.owner_id.value, 'USB owner choices');
         expect(!usb.elements.owner_type.hidden, 'Multiple eligible owner types show the selection control');
@@ -215,10 +215,10 @@ def test_regional_devices_table_and_actions_in_browser(tmp_path):
         usb.elements.hub_id.value = 'hub';
         change(usb.elements.hub_id);
         state.user = {...state.user, role: 'admin'};
-        SPFirmware.tabs($('#tab-firmware'), true);
-        $('#tab-devices').hidden = true;
-        $('#tab-firmware').hidden = false;
-        $('[data-firmware-tab=flash]').click();
+        render();
+        $('#tab-devices').hidden = false;
+        $('#tab-firmware').hidden = true;
+        expect(!$('#device-provisioning').hidden, 'Administrator can access USB registration in Devices');
         for (const [reportedHub, message] of [
           ['hub-2', 'EAR-004 is managed by Second Hub'],
         ]) {

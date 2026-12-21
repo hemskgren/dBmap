@@ -76,7 +76,9 @@ def test_firmware_tab_labels_upload_and_catalog_list() -> None:
     assert "SPFirmware.renderCatalog(" in html
     assert "SPFirmware.bindUpload(" in html
     assert "Build reusable firmware (administrator)" not in html
-    assert "Browser flashing (administrator)" in html
+    assert "Browser flashing (administrator)" not in html
+    assert 'data-firmware-tab="flash"' not in html
+    assert 'id="device-provisioning" class="admin-only" hidden' in html
     assert "f.metadata.firmware_version" not in html
 
 
