@@ -1,9 +1,9 @@
-"""Contract checks for the collapsible device registration section."""
+"""Contract checks for the always-visible device registration subtab."""
 
 from html.parser import HTMLParser
 from pathlib import Path
 
-HUB_INDEX = Path(__file__).resolve().parents[2] / "web" / "index.html"
+DEVICE_UI = Path(__file__).resolve().parents[2] / "packages" / "sp-device-web" / "src" / "device.js"
 PANEL_ID = "device-registration-panel"
 FORM_CONTROL_IDS = {
     "node-type",
@@ -19,15 +19,17 @@ class RegistrationPanelParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.stack: list[tuple[str, str | None]] = []
-        self.panel_open: bool | None = None
+        self.panel_tag: str | None = None
+        self.panel_hidden = True
         self.has_direct_summary = False
         self.form_controls_in_panel: set[str] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
         element_id = attributes.get("id")
-        if tag == "details" and element_id == PANEL_ID:
-            self.panel_open = "open" in attributes
+        if element_id == PANEL_ID:
+            self.panel_tag = tag
+            self.panel_hidden = "hidden" in attributes
         if (
             tag == "summary"
             and self.stack
@@ -66,17 +68,18 @@ class RegistrationPanelParser(HTMLParser):
                 return
 
 
-def test_registration_panel_starts_collapsed_and_contains_form() -> None:
+def test_registration_subtab_is_always_visible_and_contains_form() -> None:
     parser = RegistrationPanelParser()
-    parser.feed(HUB_INDEX.read_text(encoding="utf-8"))
+    parser.feed(DEVICE_UI.read_text(encoding="utf-8"))
 
-    assert parser.panel_open is False
-    assert parser.has_direct_summary
+    assert parser.panel_tag == "div"
+    assert not parser.panel_hidden
+    assert not parser.has_direct_summary
     assert parser.form_controls_in_panel == FORM_CONTROL_IDS
 
 
 def test_local_web_registration_copy_is_unchanged() -> None:
-    text = HUB_INDEX.read_text(encoding="utf-8")
+    text = DEVICE_UI.read_text(encoding="utf-8")
     assert "Register device and continue" in text
     assert "Device registration unavailable. Hub" not in text
     assert "not currently configured to accept external devices" not in text

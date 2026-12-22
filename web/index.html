@@ -364,21 +364,6 @@
         .observation-table td::before { content: attr(data-label); grid-column: 1; font-weight: 600; }
         .observation-table td > * { grid-column: 2; justify-self: start; }
       }
-      #tab-devices > section { margin-top: 0.6rem; padding: 0.75rem; }
-      #tab-devices > section h2, #tab-devices > section h3 { margin: 0 0 0.45rem; }
-      #tab-devices > section h3:not(:first-child) { margin-top: 0.75rem; }
-      #tab-devices .overview-grid { margin-bottom: 0.5rem; }
-      #tab-devices th, #tab-devices td { padding: 0.45rem 0.55rem; }
-      #admin-panel { max-width: 960px; padding: 0.75rem; }
-      #admin-panel input[type="checkbox"] { width: auto; margin-right: 0.35rem; }
-      #device-registration-panel > summary {
-        cursor: pointer;
-        font-size: 1.15rem;
-        font-weight: 700;
-        list-style-position: outside;
-      }
-      #device-registration-panel[open] { padding-bottom: 0.25rem; }
-      #device-registration-panel > .registration-body { margin-top: 0.65rem; }
       #tab-firmware input:not([type="checkbox"]) { padding: 0.45rem 0.58rem; font-size: 0.94rem; }
       #firmware-catalog-list { display: grid; gap: 0.45rem; margin-top: 0.5rem; }
       #browser-flash-controls, #usb-provision-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; align-items: end; }
@@ -502,6 +487,15 @@
         gap: 0.55rem;
         padding: 0.4rem 0.65rem;
       }
+      #tab-events .obs-stats .overview-card span {
+        margin: 0;
+        font-size: 0.8rem;
+      }
+      #tab-events .obs-stats .overview-card strong {
+        margin: 0;
+        font-size: 1.05rem;
+        text-align: right;
+      }
       #event-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.55rem 0.85rem; }
       #event-filters label { margin: 0; font-size: 0.8rem; }
       #event-filters input, #event-filters select { width: auto; min-width: 10rem; }
@@ -512,17 +506,6 @@
       #component-details, #operations-service-detail { margin-top: 0.8rem; padding: 1rem; border: 1px solid #d8e0eb; border-radius: 8px; }
       .notice { min-height: 1.5rem; margin: 0.6rem 0; color: #526078; }
       .error { color: #a83232; }
-      #create-panel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 0.5rem; margin: 0.7rem 0; }
-      #create-panel label { min-width: 0; margin: 0; }
-      #create-panel input, #create-panel select { padding: 0.45rem 0.55rem; }
-      #device-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.45rem 0.6rem; margin: 0.5rem 0; }
-      #device-filters label { flex: 0 0 auto; margin: 0; }
-      #device-filters select { width: auto; padding: 0.35rem 1.6rem 0.35rem 0.5rem; font-size: 0.88rem; }
-      #device-filters #usb-console-launch { align-self: end; margin-bottom: 0.05rem; }
-      #device-filter-type { min-width: 6.5rem; max-width: 8rem; }
-      #device-filter-status { min-width: 7rem; max-width: 9rem; }
-      #device-filter-lifecycle { min-width: 8.5rem; max-width: 10rem; }
-      #device-filter-owner { min-width: 9rem; max-width: 14rem; }
       #create-user-panel { display: flex; align-items: end; gap: 0.6rem; margin: 1rem 0; }
       #create-user-panel label { flex: 1; margin: 0; }
       #create-group-panel { display: flex; align-items: end; gap: 0.6rem; margin: 1rem 0; }
@@ -556,7 +539,6 @@
         #tab-events .obs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         #installation-form .actions { grid-column: auto; }
         .toolbar { align-items: flex-start; }
-        #create-panel { grid-template-columns: 1fr; }
         #browser-flash-controls, #usb-provision-controls { grid-template-columns: 1fr; }
         #create-group-panel { align-items: stretch; flex-direction: column; }
         .group-member { grid-template-columns: minmax(0, 1fr); }
@@ -699,173 +681,7 @@
             </div>
           </details>
         </section>
-        <section id="tab-devices" role="tabpanel" aria-labelledby="tab-button-devices" hidden>
-          <div class="toolbar">
-            <div><div class="refresh-heading"><h2>Devices</h2><time id="devices-updated" hidden></time></div><p id="refresh-status" class="notice" aria-live="polite"></p></div>
-            <button id="refresh" class="secondary" type="button">Refresh</button>
-          </div>
-          <div class="overview-grid" aria-live="polite">
-            <article class="overview-card"><span>Registered devices</span><strong id="hub-device-count">—</strong></article>
-            <article class="overview-card"><span>Devices online</span><strong id="hub-online-count">—</strong></article>
-          </div>
-          <section>
-            <h3>Device state summary</h3>
-            <dl id="hub-device-state" class="meta"><dt>Lifecycle</dt><dd>Loading…</dd><dt>Availability</dt><dd>Loading…</dd></dl>
-            <h3>Installation summary</h3>
-            <dl id="hub-installation-summary" class="meta"><dt>Completed</dt><dd>Loading…</dd><dt>Missing, incomplete, or invalid installations</dt><dd>Loading…</dd></dl>
-          </section>
-          <section id="admin-panel" hidden>
-            <details id="device-registration-panel">
-              <summary>Device registration</summary>
-              <div class="registration-body">
-            <p>USB-first deployment: inspect the ESP chip and MAC, configure owner and firmware, flash, then create the Hub record and provision NVS. Adapter VID/PID is diagnostic only; chip identity comes from the bootloader.</p>
-            <div class="actions">
-              <button id="inspect-device" class="secondary" type="button">Inspect USB chip</button>
-              <span id="usb-inspection-status" class="notice" role="status">USB inspection has not been started.</span>
-            </div>
-            <dl id="usb-inspection-details" class="meta" hidden></dl>
-            <label id="confirm-new-device-label" hidden>
-              <input id="confirm-new-device" type="checkbox">
-              Chip or dBmap identity could not be fully read; I have verified this is a new supported device and want to continue.
-            </label>
-            <label id="confirm-replacement-label" hidden>
-              <input id="confirm-replacement" type="checkbox">
-              I intentionally want a replacement dBmap registration. I will deactivate the existing Hub node first if it may still be operating.
-            </label>
-            <section id="existing-device-deploy" hidden>
-              <h3>Existing device</h3>
-              <p id="existing-device-deploy-status" class="notice" role="status">This USB identity is already registered.</p>
-              <div class="actions">
-                <button id="existing-device-open" class="secondary" type="button">Open device details</button>
-              </div>
-            </section>
-            <form id="create-panel">
-              <label for="node-type">Register device
-                <select id="node-type">
-                  <option value="ear">Ear</option>
-                  <option value="output">Output</option>
-                </select>
-              </label>
-              <div id="registration-firmware-choice" hidden>
-                <label for="registration-firmware">Firmware release
-                  <select id="registration-firmware" disabled><option value="">Loading supported firmware…</option></select>
-                </label>
-              </div>
-              <label for="create-owner-type">Owner type
-                <select id="create-owner-type" required disabled>
-                  <option value="user">User</option>
-                  <option value="group">Group</option>
-                </select>
-              </label>
-              <label for="create-owner-id">Assign owner
-                <select id="create-owner-id" required disabled>
-                  <option value="">Loading owners…</option>
-                </select>
-              </label>
-              <label for="wifi-ssid">Wi-Fi SSID
-                <input id="wifi-ssid" type="text" maxlength="32" autocomplete="off" required>
-              </label>
-              <label for="wifi-password">Wi-Fi password
-                <input id="wifi-password" type="password" autocomplete="new-password" required>
-              </label>
-              <label for="registration-route">Device call-home route
-                <select id="registration-route" required>
-                  <option value="local">Local Hub</option>
-                </select>
-              </label>
-              <button type="submit" disabled>Flash firmware (then register)</button>
-            </form>
-            <p id="registration-firmware-status" class="notice" aria-live="polite">Checking for registered firmware compatible with the selected device type…</p>
-            <p id="create-status" class="notice" aria-live="polite">The Wi-Fi password is collected for this step only; it is not sent to or stored by the Hub. The Hub device record is created after a successful flash.</p>
-            <section id="registration-flash-step" hidden aria-labelledby="registration-flash-title">
-              <h3 id="registration-flash-title">Flash firmware</h3>
-              <p>Install the selected firmware with ESP Web Tools before the Hub creates the device record. Leave “Erase device” unchecked unless you intend to wipe NVS.</p>
-              <div id="registration-flash-launch"></div>
-              <div id="registration-flash-status" class="notice" aria-live="polite">Ready to flash.</div>
-              <div class="actions" id="registration-finalize-actions" hidden>
-                <button id="registration-finalize-button" type="button">Register device and continue</button>
-              </div>
-            </section>
-            <div id="created-token" hidden role="status"></div>
-            <section id="registration-provision-step" hidden aria-labelledby="registration-provision-title">
-              <h3 id="registration-provision-title">Provision configuration</h3>
-              <p>Close the ESP Web Tools dialog, then send Wi-Fi and Hub settings over USB. After NVS accepts the configuration the firmware restarts itself (no browser reset pulse). Hub online verification stays pending until the board calls home.</p>
-              <div class="actions">
-                <button id="registration-provision-button" type="button" disabled>Send configuration over USB</button>
-                <div id="registration-provision-status" class="notice" aria-live="polite">Flash and register the device first.</div>
-              </div>
-            </section>
-            <details id="build-handoff" hidden>
-              <summary>Handoff preview</summary>
-              <p class="notice">This allowlisted preview excludes Wi-Fi credentials, the bootstrap token, the Hub access token, and the device API token. The device API token is issued once at HTTPS provisioning and stored only in device NVS.</p>
-              <pre id="build-handoff-json"></pre>
-            </details>
-              </div>
-            </details>
-          </section>
-          <section>
-            <h2>Device list</h2>
-            <div id="device-filters" aria-label="Filter device list">
-              <label for="device-filter-type">Type
-                <select id="device-filter-type"><option value="">All types</option></select>
-              </label>
-              <label for="device-filter-status">Status
-                <select id="device-filter-status"><option value="">All statuses</option></select>
-              </label>
-              <label for="device-filter-lifecycle">Lifecycle
-                <select id="device-filter-lifecycle"><option value="">All lifecycle states</option></select>
-              </label>
-              <label for="device-filter-owner">Assigned owner
-                <select id="device-filter-owner"><option value="">All owners</option></select>
-              </label>
-              <button id="usb-console-launch" class="secondary" type="button">USB: Console &amp; Logs</button>
-            </div>
-            <!-- Keep outside collapsed registration <details>; a modal dialog there freezes the page behind an invisible backdrop. -->
-            <dialog id="usb-console-dialog" class="usb-console-dialog" aria-labelledby="usb-console-title">
-              <h3 id="usb-console-title">USB: Console &amp; Logs</h3>
-              <p class="notice">Live serial at 115200 baud. In-browser log retention is about 460&nbsp;KiB, then oldest lines are dropped.<br>
-                <span class="usb-console-notice-aside">Close this before ESP Web Tools or USB provisioning needs the port.</span></p>
-              <div class="usb-console-toolbar">
-                <div class="actions">
-                  <button id="usb-console-open" class="secondary" type="button">Open USB console</button>
-                  <button id="usb-console-clear" class="secondary" type="button" disabled>Clear</button>
-                  <button id="usb-console-download" class="secondary" type="button" disabled>Download logs</button>
-                  <button id="usb-console-close" class="secondary" type="button" disabled>Close console</button>
-                  <button id="usb-console-dismiss" class="secondary" type="button">Close</button>
-                </div>
-                <div class="usb-console-find" aria-label="Highlight log terms">
-                  <label>Highlight 1
-                    <input id="usb-console-find-0" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" disabled>
-                    <span id="usb-console-find-count-0" class="usb-console-find-count"></span>
-                  </label>
-                  <label>Highlight 2
-                    <input id="usb-console-find-1" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" disabled>
-                    <span id="usb-console-find-count-1" class="usb-console-find-count"></span>
-                  </label>
-                  <label>Highlight 3
-                    <input id="usb-console-find-2" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" disabled>
-                    <span id="usb-console-find-count-2" class="usb-console-find-count"></span>
-                  </label>
-                </div>
-              </div>
-              <p id="usb-console-status" class="notice usb-console-hint" role="status">Console is closed.</p>
-              <details id="usb-console-comparison" hidden>
-                <summary id="usb-console-comparison-title">Changes since Hub snapshot</summary>
-                <p id="usb-console-baseline" class="notice"></p>
-                <ul id="usb-console-changes"></ul>
-              </details>
-              <pre id="usb-console-output" aria-live="polite"></pre>
-              <div id="usb-console-meter" aria-live="polite">0 lines · 0% · —</div>
-            </dialog>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>Device</th><th>Type</th><th>Status</th><th>Provisioning</th><th>Lifecycle</th><th>Management</th><th>Assigned owner</th><th>Location</th><th></th></tr></thead>
-                <tbody id="device-list" aria-live="polite"></tbody>
-              </table>
-            </div>
-          </section>
-          <section id="device-detail" hidden aria-live="polite"></section>
-        </section>
+        <section id="tab-devices" role="tabpanel" aria-labelledby="tab-button-devices" hidden></section>
         <section id="tab-firmware" role="tabpanel" aria-labelledby="tab-button-firmware" hidden>
 <div class="sp-firmware-subtabs" role="tablist" aria-label="Firmware">
             <button type="button" role="tab" id="firmware-tab-catalog" data-firmware-tab="catalog" aria-controls="firmware-catalog-panel" aria-selected="true">Catalog</button>
@@ -1074,7 +890,7 @@
         const join = (path) => `${base}${path}`.replace(/\/{2,}/g, '/');
         // Synchronous loads so formatDisplayDateTime exists before the app script.
         document.write(`<script src="${join('/display-config.js')}"><\/script>`);
-        for (const asset of ['sp-status', 'sp-firmware']) {
+        for (const asset of ['sp-status', 'sp-firmware', 'sp-device']) {
           document.write(`<link rel="stylesheet" href="${join('/' + asset + '.css')}">`);
           document.write(`<script src="${join('/' + asset + '.js')}"><\/script>`);
         }
@@ -1091,6 +907,8 @@
     </script>
     <script>
       const authToken = { value: '' };
+      window.SPDeviceWeb.mount(document.getElementById('tab-devices'));
+      const deviceTabRoot = document.getElementById('tab-devices');
       let applyingLocation = false;
       const EVENT_LINK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       window.spMapOpenPath = (href) => {
@@ -4326,14 +4144,14 @@
 
       document.getElementById('existing-device-open')?.addEventListener('click', () => {
         if (!existingRegisteredNode) return;
+        window.SPDeviceWeb.select(deviceTabRoot, 'list');
         showDevice(existingRegisteredNode);
       });
 
       document.getElementById('inspect-device').addEventListener('click', async (event) => {
         const button = event.currentTarget;
         button.disabled = true;
-        const registrationPanel = document.getElementById('device-registration-panel');
-        if (registrationPanel) registrationPanel.open = true;
+        window.SPDeviceWeb.select(deviceTabRoot, 'registration');
         await stopUsbConsole('USB console closed for chip inspection. Open USB: Console & Logs afterward to watch logs.');
         clearUsbInspection('Waiting for USB serial device selection…');
         try {
@@ -5383,6 +5201,7 @@
 
       function showDashboard(role) {
         currentRole = role;
+        window.SPDeviceWeb.setRole(deviceTabRoot, role === 'admin');
         document.getElementById('login-panel').hidden = true;
         document.getElementById('dashboard').hidden = false;
         document.getElementById('user-controls').hidden = false;
@@ -6015,6 +5834,7 @@
         }
         authToken.value = '';
         currentRole = '';
+        window.SPDeviceWeb.setRole(deviceTabRoot, false);
         securityLoad += 1;
         securityView?.clear();
         document.getElementById('tab-security').hidden = true;

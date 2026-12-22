@@ -30,3 +30,11 @@ def test_firmware_and_status_assets_are_exposed_as_root_assets() -> None:
     ):
         assert asset in route
     assert "if ($chip_request_base != $dbmap_public_base_path) { return 404; }" in route
+
+
+def test_device_web_assets_are_exposed_as_root_assets() -> None:
+    start = TEMPLATE.index("(?<chip_uri>")
+    route = TEMPLATE[start:TEMPLATE.index("\n    }", start)]
+    assert r"sp-device\.js" in route
+    assert r"sp-device\.css" in route
+    assert "if ($chip_request_base != $dbmap_public_base_path) { return 404; }" in route

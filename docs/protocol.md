@@ -826,4 +826,8 @@ renders contextual operation feedback with severity, dismissible completed
 messages and readable technical details. Resource summaries and background
 loading status are independent of operation feedback.
 
+The Local Hub Devices tab uses `sp-device-web` for its tab structure,
+registration subtab, and presentation. The Local Hub Web host supplies device
+data, authorization, firmware handling, and USB registration operations.
+
 Local device-compatible firmware and deployment-attempt history are paginated with the same defaults and limits. Compatibility filtering precedes paging; deployment history sorts by start time and attempt ID.
