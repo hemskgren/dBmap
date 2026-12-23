@@ -1,0 +1,39 @@
+.sp-hub-identity {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin-bottom: 0.55rem;
+}
+.sp-hub-identity-card {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid #d8e0eb;
+  border-radius: 10px;
+  background: #fff;
+}
+.sp-hub-identity-card span { margin: 0; color: #526078; font-size: 0.8rem; }
+.sp-hub-identity-card strong { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; text-align: right; }
+.sp-hub-subtabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.45rem;
+  overflow-x: auto;
+  margin: 0 0 0.6rem;
+  padding: 0 0 0.2rem;
+}
+.sp-hub-subtabs button { flex: 0 0 auto; color: #183153; background: #e6edf7; }
+.sp-hub-subtabs button[aria-selected="true"] { color: #fff; background: #2457a7; }
+.sp-hub-panel { margin-top: 0.6rem; padding: 0.55rem 0.75rem 0.75rem; }
+.sp-hub-panel > h3:first-child { margin: 0 0 0.4rem; line-height: 1.2; }
+.sp-hub-call-home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.sp-hub-call-home-route { margin: 0; min-width: 0; }
+.sp-hub-call-home-route > strong { display: block; margin: 0 0 0.3rem; font-size: 0.95rem; }
+.sp-hub-call-home-route .meta { grid-template-columns: 4.25rem minmax(0, 1fr); gap: 0.2rem 0.55rem; }
+
+@media (max-width: 900px) {
+  .sp-hub-call-home { grid-template-columns: 1fr; }
+}
