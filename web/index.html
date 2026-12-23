@@ -2018,18 +2018,16 @@
         currentHubId = status.hub_id || '';
         const regionalIntegration = status.regional_integration;
         integrationContent.replaceChildren();
-        const integrationSection = el('section');
-        integrationSection.hidden = !regionalIntegration?.configured;
-        if (!integrationSection.hidden) {
-          integrationSection.append(el('h3', 'Regional Hub integration'));
+        integrationContent.hidden = !regionalIntegration?.configured;
+        if (!integrationContent.hidden) {
+          integrationContent.append(el('h3', 'Regional Hub integration'));
           const fields = el('dl', undefined, 'meta');
           if (regionalIntegration.url) addDetailField(fields, 'Regional Hub URL', regionalIntegration.url);
           addDetailField(fields, 'Outbound synchronization', regionalIntegration.outbound_configured ? 'Configured' : 'Not configured');
           addDetailField(fields, 'Inbound Regional API', regionalIntegration.inbound_configured ? 'Configured' : 'Not configured');
-          integrationSection.append(fields);
-          integrationSection.append(el('p', 'Configuration status only. Live connectivity is checked separately.', 'notice'));
+          integrationContent.append(fields);
+          integrationContent.append(el('p', 'Configuration status only. Live connectivity is checked separately.', 'notice'));
         }
-        integrationContent.append(integrationSection);
         const routeSelect = document.getElementById('registration-route');
         const priorRoute = routeSelect.value;
         routeSelect.replaceChildren(new Option('Local Hub', 'local'));

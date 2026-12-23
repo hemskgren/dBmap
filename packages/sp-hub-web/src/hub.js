@@ -6,13 +6,13 @@ const CONTENT = `
     </div>
     <button id="refresh-hub" class="secondary" type="button">Refresh</button>
   </div>
-  <div class="sp-hub-identity" aria-live="polite">
-    <article class="sp-hub-identity-card"><span>Mode</span><strong id="hub-mode">Loading…</strong></article>
-    <article class="sp-hub-identity-card"><span>Hub ID</span><strong id="hub-id">—</strong></article>
-  </div>
   <div class="sp-hub-subtabs" role="tablist" aria-label="Hub">
     <button id="hub-subtab-overview" type="button" role="tab" aria-selected="true" aria-controls="hub-overview-panel">Overview</button>
     <button id="hub-subtab-integration" type="button" role="tab" aria-selected="false" aria-controls="hub-integration-panel">Integration</button>
+  </div>
+  <div class="sp-hub-identity" aria-live="polite">
+    <article class="sp-hub-identity-card"><span>Mode</span><strong id="hub-mode">Loading…</strong></article>
+    <article class="sp-hub-identity-card"><span>Hub ID</span><strong id="hub-id">—</strong></article>
   </div>
   <section id="hub-overview-panel" class="sp-hub-panel" role="tabpanel" aria-labelledby="hub-subtab-overview">
     <h3>Device call-home addresses</h3>

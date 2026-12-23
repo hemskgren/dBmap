@@ -50,12 +50,15 @@ def test_hub_web_module_keeps_local_integration_status_in_its_subtab():
     assert '>Overview</button>' in module
     assert '>Integration</button>' in module
     assert 'id="hub-integration-content"' in module
+    assert module.index('class="sp-hub-subtabs"') < module.index('class="sp-hub-identity"')
     assert "onHubStatus?.(status, integrationContent)" in module
     assert "Regional Hub integration" not in module
     assert "Regional Hub integration" in shell
     assert "Configuration status only. Live connectivity is checked separately." in shell
     assert "Outbound synchronization" in shell
     assert "Inbound Regional API" in shell
+    assert "const integrationSection = el('section')" not in shell
+    assert "integrationContent.append(el('h3', 'Regional Hub integration'))" in shell
     assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in styles
     assert "padding: 0.4rem 0.65rem" in styles
     assert "import(`${publicBasePath}/sp-hub.js`)" in shell
