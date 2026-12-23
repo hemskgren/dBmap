@@ -337,13 +337,14 @@ def test_node_detail_includes_monitoring_and_events_endpoint() -> None:
     assert client.get(monitoring_url.lower(), headers=viewer_headers).status_code == 200
 
     events = client.get(
-        body["monitoring"]["events_endpoint"] + "?limit=15",
+        body["monitoring"]["events_endpoint"] + "?page_size=15",
         headers={"Authorization": f"Bearer {settings.viewer_token}"},
     )
     assert events.status_code == 200
     payload = events.json()
     assert payload["node_id"] == node_id
-    assert payload["count"] >= 1
+    assert payload["pagination"]["total_count"] >= 1
+    assert payload["pagination"]["page_size"] == 15
 
 def test_online_window_setting_drives_status(monkeypatch) -> None:
     _reset_db()

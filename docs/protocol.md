@@ -673,7 +673,7 @@ current owner name. In Local, the public `device_id` is the existing Local
 node ID and `hub_id` names the serving Hub. Device-facing provisioning,
 MQTT, and observation messages keep their existing technical identifiers.
 
-The device, observation, user, group, and event collections share this envelope shape:
+The device, observation, user, group, Event & Track, and Local Hub Device Monitor event collections use this envelope shape where listed below:
 
 ```json
 {
@@ -699,6 +699,13 @@ Resource-specific differences:
 | Events | `events` | `updated_at`, `id` | Autoincrement `events.id` (excludes Events created later; a revision of an existing row remains visible) |
 | Users | `items` | `created_at`, `user_id` | SQLite `rowid` (UUID PK is not monotonic) |
 | Groups | `items` | `created_at`, `group_id` | SQLite `rowid` (UUID PK is not monotonic) |
+| Local Hub Device Monitor events | `items` | `occurred_at`, `event_id` | Shared monotonic Device Monitor event sequence across Hub-observed and device-reported rows |
+
+The Local Hub Device Monitor events endpoint uses `page_size=30` by default
+and allows up to 500 items per page; the other list endpoints use the defaults
+above. A Device Monitor snapshot excludes later inserted event rows from both
+sources. Updates to an existing aggregated diagnostic row remain visible,
+matching the retained Events collection behavior.
 
 Pass `pagination.snapshot_id` from the first page on later requests so concurrent inserts do not duplicate or omit rows mid-traversal. Observations also accept deprecated `limit` as an alias for `page_size`.
 

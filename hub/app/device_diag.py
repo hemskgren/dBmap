@@ -19,6 +19,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.device_event_sequence import allocate as allocate_device_event_sequence
 from app.models import DeviceDiagEvent, DeviceDiagState, DeviceMonitorEvent
 
 log = logging.getLogger("hub-bootstrap.device-diag")
@@ -377,6 +378,7 @@ def _record_or_aggregate(
     db.add(
         DeviceDiagEvent(
             event_id=str(uuid4()),
+            event_sequence=allocate_device_event_sequence(db),
             hub_id=settings.hub_id,
             node_id=node_id,
             occurred_at=now,
@@ -553,6 +555,7 @@ def ingest_reported_diag(
         db.add(
             DeviceMonitorEvent(
                 event_id=str(uuid4()),
+                event_sequence=allocate_device_event_sequence(db),
                 hub_id=settings.hub_id,
                 node_id=node_id,
                 occurred_at=now,
@@ -619,22 +622,35 @@ def _diag_event_view(event: DeviceDiagEvent) -> dict[str, Any]:
 
 
 def list_diag_events(
-    db: Session, node_id: str, *, limit: int = 15
+    db: Session, node_id: str, *, snapshot_id: int | None = None
 ) -> list[dict[str, Any]]:
     node_id = node_id.upper()
-    limit = max(1, min(int(limit), 50))
+    if snapshot_id is None:
+        return []
     events = list(
         db.scalars(
             select(DeviceDiagEvent)
             .where(
                 DeviceDiagEvent.hub_id == settings.hub_id,
                 DeviceDiagEvent.node_id == node_id,
+                DeviceDiagEvent.event_sequence <= snapshot_id,
             )
-            .order_by(DeviceDiagEvent.occurred_at.desc())
-            .limit(limit)
+            .order_by(DeviceDiagEvent.occurred_at.desc(), DeviceDiagEvent.event_id.desc())
         )
     )
     return [_diag_event_view(event) for event in events]
+
+
+def max_event_sequence(db: Session, node_id: str) -> int:
+    return int(
+        db.scalar(
+            select(func.max(DeviceDiagEvent.event_sequence)).where(
+                DeviceDiagEvent.hub_id == settings.hub_id,
+                DeviceDiagEvent.node_id == node_id.upper(),
+            )
+        )
+        or 0
+    )
 
 
 def health_summary_for_node(

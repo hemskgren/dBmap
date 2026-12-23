@@ -1152,3 +1152,61 @@ def test_discarded_hub_gaps_do_not_become_available_time(monkeypatch) -> None:
         assert window["unavailable_seconds"] == 0
     finally:
         db.close()
+
+
+def test_merged_event_pages_keep_the_first_page_snapshot() -> None:
+    _reset_db()
+    now = _utcnow()
+    with SessionLocal() as db:
+        db.add(
+            HostDevice(
+                device_id="OUTPAGE01",
+                last_seen_at=now,
+            )
+        )
+        db.add_all(
+            [
+                DeviceMonitorEvent(
+                    event_id=f"event-{index}",
+                    event_sequence=index,
+                    hub_id=settings.hub_id,
+                    node_id="OUTPAGE01",
+                    occurred_at=now + timedelta(seconds=index),
+                    observed_at=now + timedelta(seconds=index),
+                    event_type="state_changed",
+                    new_state="available",
+                )
+                for index in range(1, 4)
+            ]
+        )
+        db.commit()
+
+        first = device_monitor.list_recent_events(db, "OUTPAGE01", page_size=2)
+        db.add(
+            DeviceMonitorEvent(
+                event_id="later-event",
+                event_sequence=4,
+                hub_id=settings.hub_id,
+                node_id="OUTPAGE01",
+                occurred_at=now + timedelta(seconds=4),
+                observed_at=now + timedelta(seconds=4),
+                event_type="state_changed",
+                new_state="available",
+            )
+        )
+        db.commit()
+        second = device_monitor.list_recent_events(
+            db,
+            "OUTPAGE01",
+            page=2,
+            page_size=2,
+            snapshot_id=first["pagination"]["snapshot_id"],
+        )
+
+    assert first["pagination"]["total_count"] == 3
+    assert first["pagination"]["total_pages"] == 2
+    assert [item["event_id"] for item in first["items"] + second["items"]] == [
+        "event-3",
+        "event-2",
+        "event-1",
+    ]

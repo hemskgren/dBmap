@@ -18,8 +18,12 @@ callback resolves the host's identifier spelling to its canonical key.
 By default identifiers are used as supplied.
 
 The router exposes `GET /{node_id}/monitoring` and
-`GET /{node_id}/monitoring/events` beneath that prefix. The event feed
-defaults to 30 entries and accepts limits from 1 through 50. Hosts can embed
+`GET /{node_id}/monitoring/events` beneath that prefix. The merged event
+collection returns `{node_id, pagination, items}` and follows the canonical
+Hub list parameters: `page` (default 1), `page_size` (default 30, maximum 500),
+`order` (`newest` or `oldest`), and `snapshot_id`. Its integer snapshot uses a
+sequence shared by Hub-observed and device-reported events. The feed remains
+bounded by the monitor and diagnostic retention limits. Hosts can embed
 `DeviceMonitoringAPI.summary()` within their device detail response. Its
 `events_endpoint` uses the same prefix and route definition as the router.
 

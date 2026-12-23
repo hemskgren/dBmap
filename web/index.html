@@ -1381,9 +1381,9 @@
           if (!eventsDetails.open || eventsDetails.dataset.loaded === '1') return;
           eventsList.replaceChildren(el('li', 'Loading…', 'notice'));
           try {
-            const payload = await api(`${monitoring.events_endpoint}?limit=30`);
+          const payload = await api(`${monitoring.events_endpoint}?page=1&page_size=30&order=newest`);
             eventsList.replaceChildren();
-            const events = payload.events || [];
+          const events = payload.items || [];
             if (!events.length) {
               eventsList.append(el('li', 'No recent monitoring events. A stable device may have none.', 'notice'));
             } else {

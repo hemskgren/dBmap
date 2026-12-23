@@ -22,6 +22,7 @@ from app.db import (
     legacy_monitor_cleanup_pending,
     lock_device_writes,
 )
+from app.device_event_sequence import allocate
 from app.models import (
     DeviceMonitorCheckpoint,
     DeviceMonitorEvent,
@@ -85,6 +86,8 @@ def bind_local_hub() -> None:
         health_summary=device_diag.health_summary_for_node,
         cleanup_diagnostics=device_diag.cleanup_history,
         list_diagnostic_events=device_diag.list_diag_events,
+        allocate_event_sequence=allocate,
+        max_event_sequence=device_diag.max_event_sequence,
         legacy_cleanup_pending=legacy_monitor_cleanup_pending,
         legacy_cleanup=cleanup_legacy_monitor_tables,
     )
