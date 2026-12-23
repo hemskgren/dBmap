@@ -92,3 +92,27 @@ def test_regional_hub_web_reuses_shared_hub_view_and_keeps_hub_management():
     assert "sp-hub-web/src/hub.css /web/sp-hub.css" in dockerfile
     for key in ("REGIONAL_HUB_ID", "DBMAP_LAN_IP", "DBMAP_HTTPS_PORT", "DBMAP_INSTALLATION_HOSTNAME"):
         assert f"{key}: ${{{key}:" in compose
+
+
+def test_regional_local_hub_list_uses_detail_box_for_management():
+    root = Path(__file__).parents[2]
+    regional = (root / "regional/web/index.html").read_text(encoding="utf-8")
+    list_renderer = regional.split("function renderLocalHubs()", 1)[1].split(
+        "function element(", 1,
+    )[0]
+    detail_renderer = regional.split("function renderLocalHubDetail(", 1)[1].split(
+        "async function deleteLocalHub(", 1,
+    )[0]
+
+    assert regional.index('id="enroll-hub"') < regional.index('id="hubs"')
+    assert "'MQTT profile'" not in list_renderer
+    assert "'MQTT TLS'" not in list_renderer
+    assert "'Configuration source'" not in list_renderer
+    assert "element('button', 'Show'" in list_renderer
+    assert "element('button', 'Edit'" in list_renderer
+    assert "element('button', 'Delete'" not in list_renderer
+    assert "['MQTT profile', hub.mqtt_profile || 'external']" in detail_renderer
+    assert "['MQTT TLS', formatHubTls(hub)]" in detail_renderer
+    assert "['Configuration source'" in detail_renderer
+    assert "element('button', 'Delete Local Hub', 'danger')" in detail_renderer
+    assert "method: 'PUT'" in detail_renderer
