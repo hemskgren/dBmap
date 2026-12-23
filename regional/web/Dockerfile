@@ -26,3 +26,7 @@ COPY --from=sp_packages sp-firmware-web/src/firmware.js /web/sp-firmware.js
 COPY --from=sp_packages sp-firmware-web/src/firmware.css /web/sp-firmware.css
 COPY --from=sp_packages sp-status-web/src/status.js /web/sp-status.js
 COPY --from=sp_packages sp-status-web/src/status.css /web/sp-status.css
+COPY --from=sp_packages sp-hub-web/src/hub.js /web/sp-hub.js
+COPY --from=sp_packages sp-hub-web/src/hub.css /web/sp-hub.css
+COPY --from=sp_packages sp-device-pool-web/src/pool.js /web/sp-device-pool.js
+COPY --from=sp_packages sp-device-pool-web/src/pool.css /web/sp-device-pool.css

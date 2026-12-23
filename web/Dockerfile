@@ -8,6 +8,8 @@ COPY --from=sp_packages sp-observation-web/src/admission.js /app/sp-observation-
 COPY --from=sp_packages sp-event-web/src/events.js /app/sp-event.js
 COPY --from=sp_packages sp-device-web/src/device.js /app/sp-device.js
 COPY --from=sp_packages sp-device-web/src/device.css /app/sp-device.css
+COPY --from=sp_packages sp-hub-web/src/hub.js /app/sp-hub.js
+COPY --from=sp_packages sp-hub-web/src/hub.css /app/sp-hub.css
 COPY --from=sp_packages sp-device-monitor/web/counter-stats.js /app/sp-device-counter-stats.js
 RUN cat /tmp/sp-observation-lifecycle.js /tmp/sp-observation-tab.js /app/observation-lifecycle.js > /tmp/observation-lifecycle.js \
     && mv /tmp/observation-lifecycle.js /app/observation-lifecycle.js \

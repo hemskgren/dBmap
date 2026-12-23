@@ -96,6 +96,14 @@ They are not implemented in `hub`.
    `scripts/maintenance/reset-deployment.sh regional --yes` only when the
    Regional data should be removed. See [Deployment](../docs/deployment.md).
 
+   The Hub Overview displays the Regional Hub ID and its Local and External
+   HTTPS addresses from `REGIONAL_HUB_ID`, `DBMAP_LAN_IP`,
+   `DBMAP_INSTALLATION_HOSTNAME`, and `DBMAP_HTTPS_PORT`. `DBMAP_HTTP_PORT`
+   serves the redirect to HTTPS; it is not a device call-home address. Regional
+   does not expose an MQTT listener, so its call-home MQTT fields show
+   **Not configured**. Registered Local Hub MQTT endpoints remain under
+   **Integration**.
+
    Public device call-home is not entered here. Regional reads
    `external_device_route` from the Local Hub integration response. The
    Hub-to-Hub API URL in `<HUB_ID>_API_URL` is a separate setting.
@@ -374,3 +382,21 @@ env -i PATH="$PATH" \
     --env-file regional/.env.example \
     --file regional/compose.yaml config --quiet
 ```
+
+# Device ID pools
+
+Regional Hub stores device ID pools as human planning records. A pool is an
+inclusive numeric suffix range shared across device types, so suffix `001`
+reserves the human-readable suffix for IDs such as `EAR-001` and `OUT-001`.
+Ranges cannot overlap across Local Hubs. A Local Hub may have multiple
+non-overlapping ranges.
+
+Authenticated users can read `GET /api/v1/device-id-pools`, which follows the
+Hub paginated collection envelope (`items` and `pagination`) and supports
+`hub_id`, `page`, `page_size`, `order`, and `snapshot_id`. Administrators can
+create a pool with `POST /api/v1/device-id-pools`, update its `initial_suffix`
+with `PUT /api/v1/device-id-pools/{pool_id}`, and delete it with
+`DELETE /api/v1/device-id-pools/{pool_id}`. `initial_suffix` must be within the
+range and is a planning value; Local Hub allocation does not yet enforce pool
+ranges or use this value. Pools must be removed before their Local Hub can be
+deleted.

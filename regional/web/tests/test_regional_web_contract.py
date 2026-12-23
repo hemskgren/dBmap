@@ -26,7 +26,7 @@ def test_device_lifecycle_uses_the_owning_local_hub() -> None:
 
 def test_installation_section_is_collapsed_and_uses_registered_local_hub() -> None:
     html = INDEX.read_text(encoding="utf-8")
-    assert '<details id="device-provisioning">' in html
+    assert '<details id="device-provisioning" class="admin-only" hidden>' in html
     assert '<details id="device-provisioning" open>' not in html
     assert "mqtt_profile: 'external'" in html
     assert "mqtt_host: route.mqtt_host" in html

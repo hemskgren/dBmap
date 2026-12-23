@@ -109,12 +109,6 @@
       #tab-operations .overview-card strong { margin-top: 0.15rem; font-size: 1.1rem; }
       #tab-operations > section { margin-top: 0.5rem; padding: 0.55rem 0.75rem 0.75rem; }
       #tab-operations > section > h3:first-child { margin: 0 0 0.4rem; line-height: 1.2; }
-      #tab-hub > section { margin-top: 0.6rem; padding: 0.55rem 0.75rem 0.75rem; }
-      #tab-hub > section > h3:first-child { margin: 0 0 0.4rem; line-height: 1.2; }
-      .call-home-routes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
-      .call-home-route { margin: 0; min-width: 0; }
-      .call-home-route > strong { display: block; margin: 0 0 0.3rem; font-size: 0.95rem; }
-      .call-home-route .meta { grid-template-columns: 4.25rem 1fr; gap: 0.2rem 0.55rem; }
       .component-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
       .component { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.8rem; border: 1px solid #e3e9f1; border-radius: 8px; }
       .component-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.35rem; }
@@ -533,7 +527,7 @@
       #installation-form .actions { grid-column: 1 / -1; }
       [hidden] { display: none !important; }
       @media (max-width: 760px) {
-        .detail-grid, #installation-form, .overview-grid:not(.obs-stats), .component-list, .call-home-routes { grid-template-columns: 1fr; }
+        .detail-grid, #installation-form, .overview-grid:not(.obs-stats), .component-list { grid-template-columns: 1fr; }
         #tab-operations .overview-grid.hub-identity { grid-template-columns: 1fr; }
         #tab-observations .obs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         #tab-events .obs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -592,37 +586,7 @@
           <button id="tab-button-events" type="button" role="tab" aria-selected="false" aria-controls="tab-events" data-tab="events" hidden>Events &amp; Tracks</button>
           <button id="tab-button-espconnect" type="button" role="tab" aria-selected="false" aria-controls="tab-espconnect" data-tab="espconnect" hidden>ESPConnect</button>
         </nav>
-        <section id="tab-hub" role="tabpanel" aria-labelledby="tab-button-hub">
-          <div class="toolbar">
-            <div>
-              <div class="refresh-heading"><h2>Hub overview</h2><time id="hub-updated" hidden></time></div>
-              <p id="hub-refresh-status" class="notice" aria-live="polite">Loading Hub status…</p>
-            </div>
-            <button id="refresh-hub" class="secondary" type="button">Refresh</button>
-          </div>
-          <div class="overview-grid hub-identity" aria-live="polite">
-            <article class="overview-card"><span>Mode</span><strong id="hub-mode">Loading…</strong></article>
-            <article class="overview-card"><span>Hub ID</span><strong id="hub-id">—</strong></article>
-          </div>
-          <section>
-            <h3>Device call-home addresses</h3>
-            <div id="hub-addresses" class="call-home-routes" aria-live="polite">
-              <div class="call-home-route">
-                <strong>Local:</strong>
-                <dl class="meta"><dt>HTTPS</dt><dd>Loading…</dd><dt>MQTT</dt><dd>Loading…</dd></dl>
-              </div>
-              <div class="call-home-route">
-                <strong>External:</strong>
-                <dl class="meta"><dt>HTTPS</dt><dd>Not configured</dd><dt>MQTT</dt><dd>Not configured</dd></dl>
-              </div>
-            </div>
-          </section>
-          <section id="regional-integration" hidden>
-            <h3>Regional Hub integration</h3>
-            <dl id="regional-integration-status" class="meta"></dl>
-            <p class="notice">Configuration status only. Live connectivity is checked separately.</p>
-          </section>
-        </section>
+        <section id="tab-hub" role="tabpanel" aria-labelledby="tab-button-hub"></section>
         <section id="tab-operations" role="tabpanel" aria-labelledby="tab-button-operations" hidden>
           <div class="toolbar">
             <div>
@@ -894,6 +858,7 @@
           document.write(`<link rel="stylesheet" href="${join('/' + asset + '.css')}">`);
           document.write(`<script src="${join('/' + asset + '.js')}"><\/script>`);
         }
+        document.write(`<link rel="stylesheet" href="${join('/sp-hub.css')}">`);
         document.write(`<script src="${join('/map/open-window.js')}"><\/script>`);
         document.write(`<script src="${join('/display-time.js')}"><\/script>`);
         document.write(`<script src="${join('/sp-device-counter-stats.js')}"><\/script>`);
@@ -937,6 +902,7 @@
       let selectedDeviceId = '';
       let activeTabName = 'hub';
       let openOperationsServicePanel = '';
+      let hubViewPromise;
       let hubAddresses = null;
       let currentHubId = '';
       const publicBasePath = document.querySelector('meta[name="dbmap-base-path"]')?.content || '';
@@ -2046,41 +2012,22 @@
         }
       }
 
-      function renderRegionalIntegration(integration) {
-        const section = document.getElementById('regional-integration');
-        const fields = document.getElementById('regional-integration-status');
-        section.hidden = !integration?.configured;
-        fields.replaceChildren();
-        if (section.hidden) return;
-        if (integration.url) addDetailField(fields, 'Regional Hub URL', integration.url);
-        addDetailField(fields, 'Outbound synchronization', integration.outbound_configured ? 'Configured' : 'Not configured');
-        addDetailField(fields, 'Inbound Regional API', integration.inbound_configured ? 'Configured' : 'Not configured');
-      }
-
-      function renderHubStatus(status) {
-        renderRegionalIntegration(status.regional_integration);
+      function applyHubStatus(status, integrationContent) {
         const summary = status.summary;
         hubAddresses = status.addresses || {};
         currentHubId = status.hub_id || '';
-        document.getElementById('hub-mode').textContent = status.mode || 'Unknown';
-        document.getElementById('hub-id').textContent = status.hub_id || 'Not set';
-        const addressList = document.getElementById('hub-addresses');
-        function callHomeGroup(title, httpsUrl, mqtt) {
-          const group = el('div', undefined, 'call-home-route');
-          group.append(el('strong', title));
-          const meta = el('dl', undefined, 'meta');
-          meta.append(
-            el('dt', 'HTTPS'), el('dd', httpsUrl || 'Not configured'),
-            el('dt', 'MQTT'),
-            el('dd', mqtt?.host ? `${mqtt.host}:${mqtt.port}` : 'Not configured'),
-          );
-          group.append(meta);
-          return group;
+        const regionalIntegration = status.regional_integration;
+        integrationContent.replaceChildren();
+        integrationContent.hidden = !regionalIntegration?.configured;
+        if (!integrationContent.hidden) {
+          integrationContent.append(el('h3', 'Regional Hub integration'));
+          const fields = el('dl', undefined, 'meta');
+          if (regionalIntegration.url) addDetailField(fields, 'Regional Hub URL', regionalIntegration.url);
+          addDetailField(fields, 'Outbound synchronization', regionalIntegration.outbound_configured ? 'Configured' : 'Not configured');
+          addDetailField(fields, 'Inbound Regional API', regionalIntegration.inbound_configured ? 'Configured' : 'Not configured');
+          integrationContent.append(fields);
+          integrationContent.append(el('p', 'Configuration status only. Live connectivity is checked separately.', 'notice'));
         }
-        addressList.replaceChildren(
-          callHomeGroup('Local:', hubAddresses.local_hub_url, hubAddresses.local_mqtt),
-          callHomeGroup('External:', hubAddresses.external_hub_url, hubAddresses.external_mqtt),
-        );
         const routeSelect = document.getElementById('registration-route');
         const priorRoute = routeSelect.value;
         routeSelect.replaceChildren(new Option('Local Hub', 'local'));
@@ -2102,10 +2049,28 @@
         addDetailField(deviceState, 'Lifecycle', formatCounts(summary.devices_by_lifecycle));
         addDetailField(deviceState, 'Availability', formatCounts(summary.devices_by_availability));
         addDetailField(deviceState, 'Device types', formatCounts(summary.devices_by_type));
-        const statusLine = document.getElementById('hub-refresh-status');
-        markUpdated('hub');
-        statusLine.textContent = '';
-        statusLine.className = 'notice';
+      }
+
+      function resetHubSummary() {
+        document.getElementById('hub-device-count').textContent = '—';
+        document.getElementById('hub-online-count').textContent = '—';
+        document.getElementById('hub-device-state').replaceChildren();
+        document.getElementById('hub-installation-summary').replaceChildren();
+      }
+
+      function getHubView() {
+        if (!hubViewPromise) {
+          hubViewPromise = import(`${publicBasePath}/sp-hub.js`).then(({createHubView}) =>
+            createHubView({
+              root: document.getElementById('tab-hub'),
+              request: api,
+              formatTime: formatSeen,
+              onHubStatus: applyHubStatus,
+              onHubStatusError: resetHubSummary,
+            }),
+          );
+        }
+        return hubViewPromise;
       }
 
       function renderComponentDetails(component, details, panelId = 'component-details') {
@@ -2193,19 +2158,8 @@
       }
 
       async function refreshHubStatus() {
-        const statusLine = document.getElementById('hub-refresh-status');
-        try {
-          renderHubStatus(await api('/api/v1/hub/status'));
-        } catch (error) {
-          document.getElementById('hub-mode').textContent = 'Unavailable';
-          document.getElementById('hub-id').textContent = '—';
-          document.getElementById('hub-device-count').textContent = '—';
-          document.getElementById('hub-online-count').textContent = '—';
-          document.getElementById('hub-device-state').replaceChildren();
-          document.getElementById('hub-installation-summary').replaceChildren();
-          statusLine.textContent = 'Could not load Hub status.';
-          statusLine.className = 'notice error';
-        }
+        const view = await getHubView();
+        await view.refresh();
       }
 
       function setActiveTab(tabName, updateLocation = true) {
@@ -5483,7 +5437,6 @@
       document.querySelectorAll('#device-filters select').forEach((select) => {
         select.addEventListener('change', () => renderDevices(allDevices));
       });
-      document.getElementById('refresh-hub').addEventListener('click', refreshHubStatus);
       document.getElementById('refresh-operations').addEventListener('click', refreshOperationsStatus);
       document.getElementById('operations-events-panel').addEventListener('toggle', () => {
         const panel = document.getElementById('operations-events-panel');

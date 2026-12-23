@@ -239,8 +239,8 @@
       .registration-body { padding-top: .5rem; }
       .registration-choice-value { display: block; padding: .55rem 0; overflow-wrap: anywhere; }
       @media (max-width: 760px) { .detail-grid { grid-template-columns: 1fr; } }
-      /* Firmware uses the Local Hub navigation and content width. */
-      body:has(#tab-firmware:not([hidden])) header {
+      /* Shared SP tabs use the Local Hub navigation and content width. */
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) header {
         display: grid;
         grid-template-columns: 1fr auto;
         align-items: center;
@@ -248,9 +248,9 @@
         padding: .55rem max(1.25rem, calc((100vw - 1440px) / 2)) 0;
         background: #14223b;
       }
-      body:has(#tab-firmware:not([hidden])) header h1 { margin: 0; font-size: 1.35rem; }
-      body:has(#tab-firmware:not([hidden])) #identity { color: #f8fafc; }
-      body:has(#tab-firmware:not([hidden])) #tabs {
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) header h1 { margin: 0; font-size: 1.35rem; }
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) #identity { color: #f8fafc; }
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) #tabs {
         grid-column: 1 / -1;
         display: flex;
         flex-wrap: wrap;
@@ -259,7 +259,7 @@
         padding: .75rem 1.25rem;
         background: #f1f5f9;
       }
-      body:has(#tab-firmware:not([hidden])) #tabs button {
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) #tabs button {
         border: 0;
         border-radius: 7px;
         padding: .48rem .72rem;
@@ -268,8 +268,8 @@
         font-size: .94rem;
         font-weight: 600;
       }
-      body:has(#tab-firmware:not([hidden])) #tabs button[aria-current="page"] { color: #fff; background: #2457a7; }
-      body:has(#tab-firmware:not([hidden])) main { width: min(1440px, calc(100vw - 2.5rem)); max-width: none; margin: .75rem auto; padding: 0; }
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) #tabs button[aria-current="page"] { color: #fff; background: #2457a7; }
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) main { width: min(1440px, calc(100vw - 2.5rem)); max-width: none; margin: .75rem auto; padding: 0; }
     </style>
 </head>
 <body>
@@ -299,13 +299,10 @@
     </form>
 
     <section id="workspace" hidden>
-      <section id="tab-hub" class="panel">
-        <h2>Regional overview</h2>
-        <p id="overview"></p>
-        <h3>Registered Local Hubs</h3>
-        <div id="hubs"></div>
+      <section id="tab-hub"></section>
+      <div id="regional-hub-integration-content" hidden>
         <form id="enroll-hub" class="admin-only">
-          <h3 id="hub-form-title">Add a Local Hub</h3>
+          <h3>Add a Local Hub</h3>
           <div class="grid">
             <label>Hub ID <input name="hub_id" required maxlength="64"></label>
             <label>Display name <input name="name" required maxlength="128"></label>
@@ -313,11 +310,13 @@
           <p class="notice">Public device connectivity is read from the Local Hub. Hub-to-Hub API connectivity stays in each Local Hub’s environment configuration. Device registration uses the external profile.</p>
           <div class="actions">
             <button id="hub-form-submit">Add Local Hub</button>
-            <button id="hub-form-cancel" class="secondary" type="button" hidden>Cancel editing</button>
           </div>
-          <output id="enroll-result"></output>
+          <output id="enroll-result" aria-live="polite"></output>
         </form>
-      </section>
+        <h3>Registered Local Hubs</h3>
+        <div id="hubs"></div>
+        <section id="local-hub-detail" class="local-hub-detail" hidden aria-live="polite"></section>
+      </div>
 
       <section id="tab-devices" class="panel" hidden>
         <h2>Devices</h2>
@@ -637,10 +636,11 @@
   </main>
   <script>
     document.write('<script src="/display-config.js"><\/script>');
-    for (const asset of ['sp-status', 'sp-firmware']) {
+    for (const asset of ['sp-status', 'sp-firmware', 'sp-device-pool']) {
       document.write(`<link rel="stylesheet" href="/${asset}.css">`);
       document.write(`<script src="/${asset}.js"><\/script>`);
     }
+    document.write('<link rel="stylesheet" href="/sp-hub.css">');
     document.write('<script src="/map/open-window.js"><\/script>');
   </script>
   <script>
@@ -681,6 +681,7 @@
     }
     let securityView;
     let securityLoad = 0;
+    let hubView;
     function setTab(name) {
       if (name === 'security' && state.user?.role !== 'admin') name = 'hub';
       const load = ++securityLoad;
@@ -750,7 +751,61 @@
       directory.groups.page = groupsPage.pagination.page;
       render();
       await refreshFirmwareCatalog();
+      await refreshHubStatus();
       if (!devicesPage.pagination) await loadDevices();
+    }
+
+    async function refreshHubStatus() {
+      if (!hubView) {
+        const integrationContent = $('#regional-hub-integration-content');
+        const {createHubView} = await import('/sp-hub.js');
+        hubView = createHubView({
+          root: $('#tab-hub'),
+          request: api,
+          formatTime: formatFirmwareDate,
+          getIdentity: (status) => [
+            {label: 'Mode', value: status.mode || 'Unknown'},
+            {label: 'Hub ID', value: window.DBMAP_REGIONAL_HUB_ID || 'Not set'},
+          ],
+          renderOverview: ({heading, content}) => {
+            heading.textContent = 'Device call-home addresses';
+            content.replaceChildren();
+            const httpsAddress = (host) => {
+              if (!host) return 'Not configured';
+              const port = String(window.DBMAP_HTTPS_PORT || '443');
+              return `https://${host}${port === '443' ? '' : `:${port}`}`;
+            };
+            for (const [label, address] of [
+              ['Local:', httpsAddress(window.DBMAP_LAN_IP)],
+              ['External:', httpsAddress(window.DBMAP_INSTALLATION_HOSTNAME)],
+            ]) {
+              const route = document.createElement('div');
+              route.className = 'sp-hub-call-home-route';
+              const name = document.createElement('strong');
+              name.textContent = label;
+              const details = document.createElement('dl');
+              details.className = 'meta';
+              for (const [label, value] of [
+                ['HTTPS', address],
+                ['MQTT', 'Not configured'],
+              ]) {
+                const term = document.createElement('dt');
+                term.textContent = label;
+                const description = document.createElement('dd');
+                description.textContent = value;
+                details.append(term, description);
+              }
+              route.append(name, details);
+              content.append(route);
+            }
+          },
+          onHubStatus: (_status, target) => {
+            target.replaceChildren(integrationContent);
+            integrationContent.hidden = false;
+          },
+        });
+      }
+      await hubView.refresh();
     }
     function render() {
       $('#identity').textContent = `${state.user.display_name} (${state.user.role})`;
@@ -761,7 +816,6 @@
       if (state.user.role === 'admin' && !groupOwnerPicker.loaded) {
         groupOwnerPicker.load();
       }
-      renderDeviceCount();
       renderLocalHubs();
       renderUsers();
       renderGroups();
@@ -802,56 +856,158 @@
       return label;
     }
 
-    let editingHubId = null;
-
     function resetHubForm() {
-      editingHubId = null;
       const form = $('#enroll-hub');
       form.reset();
-      form.elements.hub_id.readOnly = false;
-      $('#hub-form-title').textContent = 'Add a Local Hub';
       $('#hub-form-submit').textContent = 'Add Local Hub';
-      $('#hub-form-cancel').hidden = true;
-    }
-
-    function editLocalHub(hub) {
-      const form = $('#enroll-hub');
-      editingHubId = hub.hub_id;
-      form.elements.hub_id.value = hub.hub_id;
-      form.elements.hub_id.readOnly = true;
-      form.elements.name.value = hub.name;
-      $('#hub-form-title').textContent = 'Edit Local Hub';
-      $('#hub-form-submit').textContent = 'Save Local Hub';
-      $('#hub-form-cancel').hidden = false;
       $('#enroll-result').textContent = '';
-      form.scrollIntoView({block: 'nearest'});
+      $('#enroll-result').classList.remove('error');
     }
 
-    async function deleteLocalHub(hub) {
-      const output = $('#enroll-result');
+    function renderLocalHubDetail(hub, editing = false) {
+      const panel = $('#local-hub-detail');
+      panel.hidden = false;
+      panel.replaceChildren();
+      const toolbar = element('div', undefined, 'toolbar');
+      const heading = element('h3', hub.name || hub.hub_id);
+      heading.tabIndex = -1;
+      const actions = element('div', undefined, 'actions');
+      const close = element('button', 'Close details', 'secondary');
+      close.type = 'button';
+      close.addEventListener('click', () => {
+        panel.hidden = true;
+        panel.replaceChildren();
+      });
+      actions.append(close);
+
+      const status = element('output');
+      status.setAttribute('aria-live', 'polite');
+      const remove = state.user?.role === 'admin' ? element('button', 'Delete Local Hub', 'danger') : null;
+      if (remove) {
+        remove.type = 'button';
+        remove.addEventListener('click', () => { void deleteLocalHub(hub, status, remove); });
+      }
+
+      if (editing && state.user?.role === 'admin') {
+        const cancel = element('button', 'Cancel editing', 'secondary');
+        cancel.type = 'button';
+        cancel.addEventListener('click', () => renderLocalHubDetail(hub));
+        actions.append(cancel);
+        if (remove) actions.append(remove);
+      } else {
+        if (state.user?.role === 'admin') {
+          const edit = element('button', 'Edit', 'secondary');
+          edit.type = 'button';
+          edit.addEventListener('click', () => renderLocalHubDetail(hub, true));
+          actions.append(edit);
+          const refreshRoute = element('button', 'Refresh route', 'secondary');
+          refreshRoute.type = 'button';
+          refreshRoute.addEventListener('click', () => { void refreshLocalHubRoute(hub, status, refreshRoute); });
+          actions.append(refreshRoute);
+          if (remove) actions.append(remove);
+        }
+      }
+      toolbar.append(heading, actions);
+      panel.append(toolbar);
+
+      if (editing && state.user?.role === 'admin') {
+        const form = element('form', undefined, 'local-hub-edit-form');
+        const hubId = element('label', 'Hub ID');
+        const hubIdInput = element('input');
+        hubIdInput.value = hub.hub_id;
+        hubIdInput.readOnly = true;
+        hubId.append(hubIdInput);
+        const name = element('label', 'Display name');
+        const nameInput = element('input');
+        nameInput.name = 'name';
+        nameInput.value = hub.name;
+        nameInput.required = true;
+        nameInput.maxLength = 128;
+        name.append(nameInput);
+        const save = element('button', 'Save Local Hub');
+        save.type = 'submit';
+        form.append(hubId, name, save, status);
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          save.disabled = true;
+          status.classList.remove('error');
+          status.textContent = '';
+          try {
+            await api(`/api/v1/local-hubs/${encodeURIComponent(hub.hub_id)}`, {
+              method: 'PUT', body: JSON.stringify({name: nameInput.value}),
+            });
+            await refresh();
+            const updated = state.hubs.find((item) => item.hub_id === hub.hub_id);
+            if (updated) renderLocalHubDetail(updated);
+          } catch (error) {
+            showError(status, error);
+            save.disabled = false;
+          }
+        });
+        panel.append(form);
+      } else {
+        const fields = element('dl', undefined, 'meta');
+        for (const [label, value] of [
+          ['Hub ID', hub.hub_id],
+          ['Device HTTPS URL', hub.https_url || 'Not configured'],
+          ['MQTT endpoint', formatMqttEndpoint(hub)],
+          ['MQTT profile', hub.mqtt_profile || 'external'],
+          ['MQTT TLS', formatHubTls(hub)],
+          ['Configuration source', state.user?.role === 'admin' ? (hub.configuration_source || 'Local Hub') : 'Hub'],
+          ['Route verification', formatRouteState(hub)],
+          ['Last successful verification', hub.route_verified_at ? formatFirmwareDate(hub.route_verified_at) : 'Never'],
+          ['Last route check', hub.route_last_checked_at ? formatFirmwareDate(hub.route_last_checked_at) : 'Never'],
+          ['Last device sync', hub.last_sync_at ? formatFirmwareDate(hub.last_sync_at) : 'Not synchronized'],
+          ...(hub.route_last_error ? [['Last route error', hub.route_last_error]] : []),
+        ]) {
+          fields.append(element('dt', label), element('dd', value));
+        }
+        panel.append(fields, status);
+      }
+      const poolRoot = element('section', undefined, 'local-hub-pools');
+      panel.append(poolRoot);
+      import('/sp-device-pool.js').then(({createDeviceIdPoolView}) => {
+        const view = createDeviceIdPoolView({root: poolRoot, request: api});
+        return view.open(hub.hub_id, editing && state.user?.role === 'admin');
+      }).catch((error) => { poolRoot.textContent = error.message; });
+      heading.focus({preventScroll: true});
+      panel.scrollIntoView({block: 'nearest'});
+    }
+
+    async function deleteLocalHub(hub, output, button) {
+      output.textContent = '';
       output.classList.remove('error');
       if (!window.confirm(`Delete ${hub.name}? Device registrations are kept and block deletion.`)) return;
+      button.disabled = true;
       try {
         await api(`/api/v1/local-hubs/${encodeURIComponent(hub.hub_id)}`, {method: 'DELETE'});
-        if (editingHubId === hub.hub_id) resetHubForm();
         output.textContent = `${hub.name} was deleted.`;
+        $('#local-hub-detail').hidden = true;
+        $('#local-hub-detail').replaceChildren();
         await refresh();
       } catch (error) {
         showError(output, error);
+        button.disabled = false;
       }
     }
 
-    async function refreshLocalHubRoute(hub) {
-      const output = $('#enroll-result');
+    async function refreshLocalHubRoute(hub, output, button) {
       output.classList.remove('error');
       output.textContent = `Refreshing the public device route for ${hub.name}…`;
+      button.disabled = true;
       try {
         await api(`/api/v1/local-hubs/${encodeURIComponent(hub.hub_id)}/device-route/refresh`, {method: 'POST'});
         output.textContent = `${hub.name} public device route was refreshed from the Local Hub.`;
       } catch (error) {
         showError(output, error);
+      } finally {
+        button.disabled = false;
       }
-      try { await refresh(); } catch (error) { showError(output, error); }
+      try {
+        await refresh();
+        const updated = state.hubs.find((item) => item.hub_id === hub.hub_id);
+        if (updated) renderLocalHubDetail(updated);
+      } catch (error) { showError(output, error); }
     }
 
     function renderLocalHubs() {
@@ -862,10 +1018,9 @@
         return;
       }
       const headers = [
-        'Name', 'Hub ID', 'Device HTTPS URL', 'MQTT endpoint', 'MQTT profile', 'MQTT TLS',
-        'Configuration source', 'Route verification', 'Last successful verification', 'Last device sync',
+        'Name', 'Hub ID', 'Device HTTPS URL', 'MQTT endpoint',
+        'Route verification', 'Last successful verification', 'Last device sync', 'Actions',
       ];
-      if (state.user?.role === 'admin') headers.push('Actions');
       const tableElement = document.createElement('table');
       const head = document.createElement('tr');
       for (const header of headers) head.append(element('th', header));
@@ -879,29 +1034,24 @@
           hub.hub_id,
           hub.https_url || 'Not configured',
           formatMqttEndpoint(hub),
-          'external',
-          formatHubTls(hub),
-          state.user?.role === 'admin' ? (hub.configuration_source || 'Local Hub') : 'Hub',
           formatRouteState(hub),
           hub.route_verified_at ? formatFirmwareDate(hub.route_verified_at) : 'Never',
           hub.last_sync_at ? formatFirmwareDate(hub.last_sync_at) : 'Not synchronized',
         ]) row.append(element('td', value));
+        const actions = document.createElement('td');
+        const group = element('div', undefined, 'actions');
+        const show = element('button', 'Show', 'secondary');
+        show.type = 'button';
+        show.addEventListener('click', () => renderLocalHubDetail(hub));
+        group.append(show);
         if (state.user?.role === 'admin') {
-          const actions = document.createElement('td');
-          const refreshRoute = element('button', 'Refresh route', 'secondary');
-          refreshRoute.type = 'button';
-          refreshRoute.addEventListener('click', () => { void refreshLocalHubRoute(hub); });
           const edit = element('button', 'Edit', 'secondary');
           edit.type = 'button';
-          edit.addEventListener('click', () => editLocalHub(hub));
-          const remove = element('button', 'Delete', 'danger');
-          remove.type = 'button';
-          remove.addEventListener('click', () => { void deleteLocalHub(hub); });
-          const group = element('div', undefined, 'actions');
-          group.append(refreshRoute, edit, remove);
-          actions.append(group);
-          row.append(actions);
+          edit.addEventListener('click', () => renderLocalHubDetail(hub, true));
+          group.append(edit);
         }
+        actions.append(group);
+        row.append(actions);
         body.append(row);
       }
       tableElement.append(thead, body);
@@ -1620,28 +1770,15 @@
       securityView?.clear();
       try { await api('/api/v1/auth/logout', {method:'POST'}); } finally { sessionStorage.removeItem('regional-token'); location.reload(); }
     });
-    $('#hub-form-cancel').addEventListener('click', () => {
-      $('#enroll-result').textContent = '';
-      $('#enroll-result').classList.remove('error');
-      resetHubForm();
-    });
     $('#enroll-hub').addEventListener('submit', async (event) => {
       event.preventDefault(); const output = $('#enroll-result'); output.textContent = ''; output.classList.remove('error');
       try {
         const data = Object.fromEntries(new FormData(event.currentTarget));
-        if (editingHubId) {
-          await api(`/api/v1/local-hubs/${encodeURIComponent(editingHubId)}`, {
-            method:'PUT', body:JSON.stringify({name: data.name}),
-          });
-          output.textContent = 'Local Hub saved. The Hub-to-Hub API credential and public device route were not changed.';
-          resetHubForm();
-        } else {
-          const result = await api('/api/v1/local-hubs', {
-            method:'POST', body:JSON.stringify({hub_id: data.hub_id, name: data.name}),
-          });
-          output.textContent = `Credential (shown once): ${result.api_credential}`;
-          resetHubForm();
-        }
+        const result = await api('/api/v1/local-hubs', {
+          method:'POST', body:JSON.stringify({hub_id: data.hub_id, name: data.name}),
+        });
+        resetHubForm();
+        output.textContent = `Credential (shown once): ${result.api_credential}`;
         await refresh();
       } catch (error) { showError(output,error); }
     });
@@ -2114,14 +2251,6 @@
     let chipLookupGeneration = 0;
     let detailRequest = 0;
 
-    function renderDeviceCount() {
-      const total = devicesPage.pagination?.total_count;
-      $('#overview').textContent = [
-        `${state.hubs.length} ${state.user?.role === 'admin' ? 'Local Hubs' : 'Hubs'}`,
-        ...(total == null ? [] : [`${total} devices matching the Devices filters`]),
-      ].join(' · ');
-    }
-
     function sourceLabel(source) {
       return source === 'local' ? 'Local' : 'Regional';
     }
@@ -2185,7 +2314,6 @@
           row.insertCell().append(show);
         }
         renderDirectoryPagination('devices', result.pagination);
-        renderDeviceCount();
       } catch (error) {
         if (request === devicesPage.request) resultStatus.textContent = error.message;
       } finally {

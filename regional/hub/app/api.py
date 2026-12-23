@@ -33,6 +33,12 @@ from pydantic import (
     model_validator,
 )
 from sensor_platform.device_management import InstallationMetadataBody
+from sensor_platform.device_pool import (
+    DeviceIdPoolCreate,
+    DeviceIdPoolUpdate,
+    PoolRange,
+    pool_range_overlaps,
+)
 from sensor_platform.security.instrumentation import note_audit, note_principal
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
@@ -50,6 +56,7 @@ from app.local_hub_endpoint import mqtt_endpoint_text
 from app.models import (
     DeploymentAttempt,
     Device,
+    DeviceIdPool,
     DeviceOwnership,
     Group,
     GroupMembership,
@@ -758,6 +765,11 @@ def _hub_delete_blockers(db: Session, hub_id: str) -> list[str]:
     ) or 0
     if attempt_count:
         blockers.append(f"{attempt_count} USB registration attempt(s)")
+    pool_count = db.scalar(
+        select(func.count()).select_from(DeviceIdPool).where(DeviceIdPool.hub_id == hub_id)
+    ) or 0
+    if pool_count:
+        blockers.append(f"{pool_count} device ID pool(s)")
     return blockers
 
 
@@ -1212,6 +1224,105 @@ def list_local_hubs(
             select(LocalHub).where(LocalHub.status == "active").order_by(LocalHub.name)
         )
     ]
+
+
+def _device_id_pool_view(pool: DeviceIdPool) -> dict:
+    return {
+        "pool_id": pool.pool_id,
+        "hub_id": pool.hub_id,
+        "start_suffix": pool.start_suffix,
+        "end_suffix": pool.end_suffix,
+        "initial_suffix": pool.initial_suffix,
+        "created_at": pool.created_at.isoformat(),
+        "updated_at": pool.updated_at.isoformat(),
+    }
+
+
+@router.get("/api/v1/device-id-pools")
+def list_device_id_pools(
+    hub_id: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    order: ListOrder = "oldest",
+    snapshot_id: int | None = Query(None, ge=0),
+    principal: Principal = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_action(principal, "device_id_pools.read", {"type": "device_id_pools"})
+    filters = [DeviceIdPool.hub_id == hub_id] if hub_id else []
+    try:
+        result = list_rows_page(
+            db, DeviceIdPool, filters, (DeviceIdPool.created_at, DeviceIdPool.pool_id),
+            page=page, page_size=page_size, order=order, snapshot_id=snapshot_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {"items": [_device_id_pool_view(pool) for pool in result.items], "pagination": result.pagination}
+
+
+@router.post("/api/v1/device-id-pools", status_code=201)
+def create_device_id_pool(
+    body: DeviceIdPoolCreate,
+    principal: Principal = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_action(principal, "device_id_pools.create", {"type": "device_id_pool"})
+    db.execute(text("BEGIN IMMEDIATE"))
+    if db.get(LocalHub, body.hub_id) is None:
+        raise HTTPException(status_code=404, detail="Local Hub not found")
+    ranges = db.scalars(select(DeviceIdPool)).all()
+    requested_range = PoolRange(
+        pool_id="requested", hub_id=body.hub_id,
+        start_suffix=body.start_suffix, end_suffix=body.end_suffix,
+    )
+    if any(
+        pool_range_overlaps(
+            requested_range,
+            PoolRange(
+                pool_id=pool.pool_id, hub_id=pool.hub_id,
+                start_suffix=pool.start_suffix, end_suffix=pool.end_suffix,
+            ),
+        )
+        for pool in ranges
+    ):
+        raise HTTPException(status_code=409, detail="device ID pool range overlaps an existing pool")
+    pool = DeviceIdPool(**body.model_dump())
+    db.add(pool)
+    db.commit()
+    return _device_id_pool_view(pool)
+
+
+@router.put("/api/v1/device-id-pools/{pool_id}")
+def update_device_id_pool(
+    pool_id: str,
+    body: DeviceIdPoolUpdate,
+    principal: Principal = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_action(principal, "device_id_pools.update", {"type": "device_id_pool", "id": pool_id})
+    pool = db.get(DeviceIdPool, pool_id)
+    if pool is None:
+        raise HTTPException(status_code=404, detail="device ID pool not found")
+    if not pool.start_suffix <= body.initial_suffix <= pool.end_suffix:
+        raise HTTPException(status_code=422, detail="initial suffix must be within the pool range")
+    pool.initial_suffix = body.initial_suffix
+    db.commit()
+    return _device_id_pool_view(pool)
+
+
+@router.delete("/api/v1/device-id-pools/{pool_id}", status_code=204)
+def delete_device_id_pool(
+    pool_id: str,
+    principal: Principal = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    _require_action(principal, "device_id_pools.delete", {"type": "device_id_pool", "id": pool_id})
+    pool = db.get(DeviceIdPool, pool_id)
+    if pool is None:
+        raise HTTPException(status_code=404, detail="device ID pool not found")
+    db.delete(pool)
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/api/v1/local-hubs", status_code=201)

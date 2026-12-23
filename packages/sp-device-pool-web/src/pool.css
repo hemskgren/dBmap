@@ -1,0 +1,5 @@
+.sp-device-pool-note { color: var(--muted, #52606d); }
+.sp-device-pool-row { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .65rem 0; border-top: 1px solid var(--border, #d7dde3); }
+.sp-device-pool-row > span { min-width: 10rem; font-weight: 600; }
+.sp-device-pool-row label, .sp-device-pool-add label { display: grid; gap: .25rem; }
+.sp-device-pool-add { display: flex; align-items: end; gap: .75rem; flex-wrap: wrap; margin-top: .75rem; }
