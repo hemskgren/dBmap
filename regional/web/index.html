@@ -299,9 +299,8 @@
     </form>
 
     <section id="workspace" hidden>
-      <section id="tab-hub" class="panel">
-        <h2>Regional overview</h2>
-        <p id="overview"></p>
+      <section id="tab-hub"></section>
+      <div id="regional-hub-integration-content" hidden>
         <h3>Registered Local Hubs</h3>
         <div id="hubs"></div>
         <form id="enroll-hub" class="admin-only">
@@ -317,7 +316,7 @@
           </div>
           <output id="enroll-result"></output>
         </form>
-      </section>
+      </div>
 
       <section id="tab-devices" class="panel" hidden>
         <h2>Devices</h2>
@@ -641,6 +640,7 @@
       document.write(`<link rel="stylesheet" href="/${asset}.css">`);
       document.write(`<script src="/${asset}.js"><\/script>`);
     }
+    document.write('<link rel="stylesheet" href="/sp-hub.css">');
     document.write('<script src="/map/open-window.js"><\/script>');
   </script>
   <script>
@@ -681,6 +681,7 @@
     }
     let securityView;
     let securityLoad = 0;
+    let hubView;
     function setTab(name) {
       if (name === 'security' && state.user?.role !== 'admin') name = 'hub';
       const load = ++securityLoad;
@@ -750,7 +751,37 @@
       directory.groups.page = groupsPage.pagination.page;
       render();
       await refreshFirmwareCatalog();
+      await refreshHubStatus();
       if (!devicesPage.pagination) await loadDevices();
+    }
+
+    async function refreshHubStatus() {
+      if (!hubView) {
+        const integrationContent = $('#regional-hub-integration-content');
+        const {createHubView} = await import('/sp-hub.js');
+        hubView = createHubView({
+          root: $('#tab-hub'),
+          request: api,
+          formatTime: formatFirmwareDate,
+          getIdentity: (status) => [
+            {label: 'Mode', value: status.mode || 'Unknown'},
+            {label: 'Local Hubs', value: String(status.summary?.local_hubs ?? 0)},
+          ],
+          renderOverview: ({heading, content, status}) => {
+            heading.textContent = 'Regional overview';
+            content.replaceChildren();
+            const summary = document.createElement('p');
+            summary.className = 'notice';
+            summary.textContent = `${status.summary?.devices ?? 0} registered devices across the Regional Hub.`;
+            content.append(summary);
+          },
+          onHubStatus: (_status, target) => {
+            target.replaceChildren(integrationContent);
+            integrationContent.hidden = false;
+          },
+        });
+      }
+      await hubView.refresh();
     }
     function render() {
       $('#identity').textContent = `${state.user.display_name} (${state.user.role})`;
@@ -761,7 +792,6 @@
       if (state.user.role === 'admin' && !groupOwnerPicker.loaded) {
         groupOwnerPicker.load();
       }
-      renderDeviceCount();
       renderLocalHubs();
       renderUsers();
       renderGroups();
@@ -2114,14 +2144,6 @@
     let chipLookupGeneration = 0;
     let detailRequest = 0;
 
-    function renderDeviceCount() {
-      const total = devicesPage.pagination?.total_count;
-      $('#overview').textContent = [
-        `${state.hubs.length} ${state.user?.role === 'admin' ? 'Local Hubs' : 'Hubs'}`,
-        ...(total == null ? [] : [`${total} devices matching the Devices filters`]),
-      ].join(' · ');
-    }
-
     function sourceLabel(source) {
       return source === 'local' ? 'Local' : 'Regional';
     }
@@ -2185,7 +2207,6 @@
           row.insertCell().append(show);
         }
         renderDirectoryPagination('devices', result.pagination);
-        renderDeviceCount();
       } catch (error) {
         if (request === devicesPage.request) resultStatus.textContent = error.message;
       } finally {

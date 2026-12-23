@@ -31,7 +31,7 @@ function add(parent, tag, text, className) {
   return node;
 }
 
-export function createHubView({root, request, formatTime, onHubStatus, onHubStatusError}) {
+export function createHubView({root, request, formatTime, getIdentity, renderOverview, onHubStatus, onHubStatusError}) {
   if (!root || typeof request !== 'function') {
     throw new TypeError('Hub Web requires a root element and authenticated request function.');
   }
@@ -41,7 +41,9 @@ export function createHubView({root, request, formatTime, onHubStatus, onHubStat
   const updated = root.querySelector('#hub-updated');
   const mode = root.querySelector('#hub-mode');
   const hubId = root.querySelector('#hub-id');
+  const identityLabels = [...root.querySelectorAll('.sp-hub-identity-card span')];
   const addressList = root.querySelector('#hub-addresses');
+  const overviewHeading = root.querySelector('#hub-overview-panel h3');
   const integrationContent = root.querySelector('#hub-integration-content');
   const tabs = [...root.querySelectorAll('[role="tab"]')];
 
@@ -80,11 +82,22 @@ export function createHubView({root, request, formatTime, onHubStatus, onHubStat
 
   function render(status) {
     const addresses = status.addresses || {};
-    mode.textContent = status.mode || 'Unknown';
-    hubId.textContent = status.hub_id || 'Not set';
-    addressList.replaceChildren();
-    callHomeGroup('Local:', addresses.local_hub_url, addresses.local_mqtt);
-    callHomeGroup('External:', addresses.external_hub_url, addresses.external_mqtt);
+    const identity = getIdentity?.(status) || [
+      {label: 'Mode', value: status.mode || 'Unknown'},
+      {label: 'Hub ID', value: status.hub_id || 'Not set'},
+    ];
+    for (const [index, item] of identity.entries()) {
+      if (identityLabels[index]) identityLabels[index].textContent = item.label;
+      if (index === 0) mode.textContent = item.value;
+      if (index === 1) hubId.textContent = item.value;
+    }
+    if (renderOverview) {
+      renderOverview({status, heading: overviewHeading, content: addressList});
+    } else {
+      addressList.replaceChildren();
+      callHomeGroup('Local:', addresses.local_hub_url, addresses.local_mqtt);
+      callHomeGroup('External:', addresses.external_hub_url, addresses.external_mqtt);
+    }
     updated.dateTime = new Date().toISOString();
     updated.textContent = `– Updated ${formatTime ? formatTime(new Date()) : 'now'}`;
     updated.hidden = false;

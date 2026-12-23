@@ -66,3 +66,19 @@ def test_hub_web_module_keeps_local_integration_status_in_its_subtab():
     assert "id=\"regional-integration\"" not in shell
     assert "sp-hub-web/src/hub.js /app/sp-hub.js" in dockerfile
     assert "sp-hub-web/src/hub.css /app/sp-hub.css" in dockerfile
+
+
+def test_regional_hub_web_reuses_shared_hub_view_and_keeps_hub_management():
+    root = Path(__file__).parents[2]
+    regional = (root / "regional/web/index.html").read_text(encoding="utf-8")
+    dockerfile = (root / "regional/web/Dockerfile").read_text(encoding="utf-8")
+
+    assert '<section id="tab-hub"></section>' in regional
+    assert "import('/sp-hub.js')" in regional
+    assert "request: api" in regional
+    assert "{label: 'Local Hubs', value: String(status.summary?.local_hubs ?? 0)}" in regional
+    assert "Registered Local Hubs" in regional
+    assert "target.replaceChildren(integrationContent)" in regional
+    assert "refreshHubStatus()" in regional
+    assert "sp-hub-web/src/hub.js /web/sp-hub.js" in dockerfile
+    assert "sp-hub-web/src/hub.css /web/sp-hub.css" in dockerfile

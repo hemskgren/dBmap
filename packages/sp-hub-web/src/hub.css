@@ -27,8 +27,9 @@
 }
 .sp-hub-subtabs button { flex: 0 0 auto; color: #183153; background: #e6edf7; }
 .sp-hub-subtabs button[aria-selected="true"] { color: #fff; background: #2457a7; }
-.sp-hub-panel { margin-top: 0.6rem; padding: 0.55rem 0.75rem 0.75rem; }
+.sp-hub-panel { margin-top: 0.6rem; padding: 0.55rem 0.75rem 0.75rem; border: 1px solid #d8e0eb; border-radius: 12px; background: #fff; box-shadow: 0 4px 16px rgb(15 23 42 / 5%); }
 .sp-hub-panel > h3:first-child { margin: 0 0 0.4rem; line-height: 1.2; }
+.sp-hub-panel #enroll-hub { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .sp-hub-call-home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 .sp-hub-call-home-route { margin: 0; min-width: 0; }
 .sp-hub-call-home-route > strong { display: block; margin: 0 0 0.3rem; font-size: 0.95rem; }
