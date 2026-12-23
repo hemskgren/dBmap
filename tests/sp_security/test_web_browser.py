@@ -32,6 +32,12 @@ def test_built_module_in_hub_shell(tmp_path, shell, open_security):
         shutil.copyfile(ROOT / "web" / name, tmp_path / name)
     if shell == "web":
         shutil.copyfile(
+            ROOT / "packages/sp-device-web/src/device.js", tmp_path / "sp-device.js"
+        )
+        shutil.copyfile(
+            ROOT / "packages/sp-device-web/src/device.css", tmp_path / "sp-device.css"
+        )
+        shutil.copyfile(
             ROOT / "packages/sp-device-monitor/web/counter-stats.js",
             tmp_path / "sp-device-counter-stats.js",
         )
@@ -184,6 +190,12 @@ def test_audit_tab_in_hub_shell(tmp_path, shell, open_security):
     for name in ("display-time.js",):
         shutil.copyfile(ROOT / "web" / name, tmp_path / name)
     if shell == "web":
+        shutil.copyfile(
+            ROOT / "packages/sp-device-web/src/device.js", tmp_path / "sp-device.js"
+        )
+        shutil.copyfile(
+            ROOT / "packages/sp-device-web/src/device.css", tmp_path / "sp-device.css"
+        )
         shutil.copyfile(
             ROOT / "packages/sp-device-monitor/web/counter-stats.js",
             tmp_path / "sp-device-counter-stats.js",
