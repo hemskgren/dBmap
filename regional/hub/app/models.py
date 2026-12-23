@@ -183,6 +183,28 @@ class LocalHub(Base):
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class DeviceIdPool(Base):
+    __tablename__ = "device_id_pools"
+    __table_args__ = (
+        CheckConstraint("start_suffix >= 1 AND end_suffix <= 999999"),
+        CheckConstraint("start_suffix <= end_suffix"),
+        CheckConstraint("initial_suffix >= start_suffix AND initial_suffix <= end_suffix"),
+        Index("ix_device_id_pools_hub", "hub_id"),
+    )
+
+    pool_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    hub_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("local_hubs.hub_id", ondelete="RESTRICT")
+    )
+    start_suffix: Mapped[int] = mapped_column(Integer)
+    end_suffix: Mapped[int] = mapped_column(Integer)
+    initial_suffix: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
 class Device(Base):
     __tablename__ = "devices"
     __table_args__ = (

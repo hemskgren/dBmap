@@ -636,7 +636,7 @@
   </main>
   <script>
     document.write('<script src="/display-config.js"><\/script>');
-    for (const asset of ['sp-status', 'sp-firmware']) {
+    for (const asset of ['sp-status', 'sp-firmware', 'sp-device-pool']) {
       document.write(`<link rel="stylesheet" href="/${asset}.css">`);
       document.write(`<script src="/${asset}.js"><\/script>`);
     }
@@ -964,6 +964,12 @@
         }
         panel.append(fields, status);
       }
+      const poolRoot = element('section', undefined, 'local-hub-pools');
+      panel.append(poolRoot);
+      import('/sp-device-pool.js').then(({createDeviceIdPoolView}) => {
+        const view = createDeviceIdPoolView({root: poolRoot, request: api});
+        return view.open(hub.hub_id, editing && state.user?.role === 'admin');
+      }).catch((error) => { poolRoot.textContent = error.message; });
       heading.focus({preventScroll: true});
       panel.scrollIntoView({block: 'nearest'});
     }

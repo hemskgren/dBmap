@@ -45,4 +45,11 @@ def test_hub_web_assets_are_exposed_as_root_assets() -> None:
     route = TEMPLATE[start:TEMPLATE.index("\n    }", start)]
     assert r"sp-hub\.js" in route
     assert r"sp-hub\.css" in route
+
+
+def test_device_id_pool_assets_are_exposed_as_root_assets() -> None:
+    start = TEMPLATE.index("(?<chip_uri>")
+    route = TEMPLATE[start:TEMPLATE.index("\n    }", start)]
+    assert r"sp-device-pool\.js" in route
+    assert r"sp-device-pool\.css" in route
     assert "if ($chip_request_base != $dbmap_public_base_path) { return 404; }" in route

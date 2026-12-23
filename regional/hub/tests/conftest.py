@@ -43,6 +43,7 @@ def _policy(input_data: dict) -> bool:
         "users.read",
         "groups.read",
         "hubs.read",
+        "device_id_pools.read",
         "devices.list",
         "registration_requests.read",
         "firmware.catalog.read",

@@ -69,6 +69,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "python-multipart" },
     { name = "sp-device-management" },
+    { name = "sp-device-pool" },
     { name = "sp-firmware" },
     { name = "sp-security" },
     { name = "sqlalchemy" },
@@ -91,6 +92,7 @@ requires-dist = [
     { name = "python-multipart", specifier = "==0.0.32" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.16.10" },
     { name = "sp-device-management", editable = "../../packages/sp-device-management" },
+    { name = "sp-device-pool", editable = "../../packages/sp-device-pool" },
     { name = "sp-firmware", editable = "../../packages/sp-firmware" },
     { name = "sp-security", editable = "../../packages/sp-security" },
     { name = "sqlalchemy", specifier = "==2.0.54" },
@@ -689,6 +691,22 @@ dependencies = [
 requires-dist = [{ name = "pydantic", specifier = ">=2" }]
 
 [[package]]
+name = "sp-device-pool"
+version = "0.1.0"
+source = { editable = "../../packages/sp-device-pool" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2" }]
+
+[[package]]
+name = "sp-firmware"
+version = "0.1.0"
+source = { editable = "../../packages/sp-firmware" }
+
+[[package]]
 name = "sp-security"
 version = "0.1.0"
 source = { editable = "../../packages/sp-security" }
@@ -1064,8 +1082,3 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/b2/49/eed86bfb8863093a82cbaa52c9159be1ce2374d5ace6fe1f8e8031567e7d/websockets-17.4-pp312-pypy312_pp80-win_amd64.whl", hash = "sha256:829bcaa90be8737c132d9515d6a466e8528e3b3d050d3f3466f36ea94d3beb48", size = 306838, upload-time = "2026-10-30T15:10:32.954Z" },
     { url = "https://files.pythonhosted.org/packages/eb/27/9db924cb0dbf22eade78d98fbae77790f9bf6bc729e6ab29aef9d68e4156/websockets-17.4-py3-none-any.whl", hash = "sha256:c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9", size = 212900, upload-time = "2026-10-30T15:10:34.482Z" },
 ]
-
-[[package]]
-name = "sp-firmware"
-version = "0.1.0"
-source = { editable = "../../packages/sp-firmware" }

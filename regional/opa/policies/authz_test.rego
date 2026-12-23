@@ -49,6 +49,31 @@ test_authenticated_reader_can_read_observations_but_not_change_them if {
 	}
 }
 
+test_authenticated_users_can_read_device_id_pools_but_only_admins_can_change_them if {
+	authz.allow with input as {
+		"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+		"action": "device_id_pools.read",
+		"resource": {"type": "device_id_pools"},
+		"context": {},
+	}
+	every action in {"device_id_pools.create", "device_id_pools.update", "device_id_pools.delete"} {
+		not authz.allow with input as {
+			"subject": {"id": "member-1", "role": "member", "authenticated": true, "groups": [], "editable_groups": []},
+			"action": action,
+			"resource": {"type": "device_id_pool", "id": "pool-1"},
+			"context": {},
+		}
+	}
+	every action in {"device_id_pools.create", "device_id_pools.update", "device_id_pools.delete"} {
+		authz.allow with input as {
+			"subject": {"id": "admin-1", "role": "admin", "authenticated": true, "groups": [], "editable_groups": []},
+			"action": action,
+			"resource": {"type": "device_id_pool", "id": "pool-1"},
+			"context": {},
+		}
+	}
+}
+
 test_security_read_is_administrator_only if {
 	authz.allow with input as {
 		"subject": {"id": "admin-1", "role": "admin", "authenticated": true, "groups": [], "editable_groups": []},

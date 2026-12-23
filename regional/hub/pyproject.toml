@@ -6,6 +6,7 @@ requires-python = ">=3.11"
 dependencies = [
     "sp-firmware>=0.1,<0.2",
     "sp-device-management>=0.1,<0.2",
+    "sp-device-pool>=0.1,<0.2",
     "sp-security>=0.1,<0.2",
     "fastapi==0.143.0",
     "uvicorn[standard]==0.32.1",
@@ -31,5 +32,6 @@ include = ["app*"]
 
 [tool.uv.sources]
 sp-device-management = { path = "../../packages/sp-device-management", editable = true }
+sp-device-pool = { path = "../../packages/sp-device-pool", editable = true }
 sp-security = { path = "../../packages/sp-security", editable = true }
 sp-firmware = { path = "../../packages/sp-firmware", editable = true }
