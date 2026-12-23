@@ -239,8 +239,8 @@
       .registration-body { padding-top: .5rem; }
       .registration-choice-value { display: block; padding: .55rem 0; overflow-wrap: anywhere; }
       @media (max-width: 760px) { .detail-grid { grid-template-columns: 1fr; } }
-      /* Firmware uses the Local Hub navigation and content width. */
-      body:has(#tab-firmware:not([hidden])) header {
+      /* Shared SP tabs use the Local Hub navigation and content width. */
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) header {
         display: grid;
         grid-template-columns: 1fr auto;
         align-items: center;
@@ -248,9 +248,9 @@
         padding: .55rem max(1.25rem, calc((100vw - 1440px) / 2)) 0;
         background: #14223b;
       }
-      body:has(#tab-firmware:not([hidden])) header h1 { margin: 0; font-size: 1.35rem; }
-      body:has(#tab-firmware:not([hidden])) #identity { color: #f8fafc; }
-      body:has(#tab-firmware:not([hidden])) #tabs {
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) header h1 { margin: 0; font-size: 1.35rem; }
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) #identity { color: #f8fafc; }
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) #tabs {
         grid-column: 1 / -1;
         display: flex;
         flex-wrap: wrap;
@@ -259,7 +259,7 @@
         padding: .75rem 1.25rem;
         background: #f1f5f9;
       }
-      body:has(#tab-firmware:not([hidden])) #tabs button {
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) #tabs button {
         border: 0;
         border-radius: 7px;
         padding: .48rem .72rem;
@@ -268,8 +268,8 @@
         font-size: .94rem;
         font-weight: 600;
       }
-      body:has(#tab-firmware:not([hidden])) #tabs button[aria-current="page"] { color: #fff; background: #2457a7; }
-      body:has(#tab-firmware:not([hidden])) main { width: min(1440px, calc(100vw - 2.5rem)); max-width: none; margin: .75rem auto; padding: 0; }
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) #tabs button[aria-current="page"] { color: #fff; background: #2457a7; }
+      body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) main { width: min(1440px, calc(100vw - 2.5rem)); max-width: none; margin: .75rem auto; padding: 0; }
     </style>
 </head>
 <body>

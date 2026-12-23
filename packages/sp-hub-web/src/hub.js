@@ -42,6 +42,7 @@ export function createHubView({root, request, formatTime, getIdentity, renderOve
   const mode = root.querySelector('#hub-mode');
   const hubId = root.querySelector('#hub-id');
   const identityLabels = [...root.querySelectorAll('.sp-hub-identity-card span')];
+  const identity = root.querySelector('.sp-hub-identity');
   const addressList = root.querySelector('#hub-addresses');
   const overviewHeading = root.querySelector('#hub-overview-panel h3');
   const integrationContent = root.querySelector('#hub-integration-content');
@@ -55,6 +56,7 @@ export function createHubView({root, request, formatTime, getIdentity, renderOve
       button.setAttribute('aria-selected', String(active));
       button.tabIndex = active ? 0 : -1;
       root.querySelector(`#hub-${panelName}-panel`).hidden = !active;
+      identity.hidden = selected !== 'overview';
       if (active && focus) button.focus();
     }
   }

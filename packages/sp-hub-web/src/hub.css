@@ -1,3 +1,29 @@
+.sp-hub-panel { color: #17243b; }
+#tab-hub { color: #17243b; background: #fff; padding: 1rem; border: 1px solid #d8e0eb; border-radius: 12px; box-shadow: 0 4px 16px rgb(15 23 42 / 5%); }
+#tab-hub > section { box-sizing: border-box; padding: 1rem; border: 1px solid #d8e0eb; border-radius: 12px; background: #fff; box-shadow: 0 4px 16px rgb(15 23 42 / 5%); margin: 0; }
+#tab-hub h2 { margin: 0; }
+#tab-hub h3 { margin: 0.25rem 0 0.75rem; }
+#tab-hub button { font: inherit; font-size: 0.94rem; font-weight: 600; padding: 0.48rem 0.72rem; color: #fff; background: #2457a7; border: 0; border-radius: 7px; cursor: pointer; }
+#tab-hub button.secondary, #tab-hub .sp-hub-subtabs button { color: #183153; background: #e6edf7; }
+#tab-hub .sp-hub-subtabs button[aria-selected="true"] { color: #fff; background: #2457a7; }
+#tab-hub button.danger { background: #a83232; color: #fff; }
+#tab-hub button:disabled { opacity: 0.65; cursor: default; }
+#tab-hub input:not([type="checkbox"]), #tab-hub select { width: 100%; padding: 0.45rem 0.58rem; font: inherit; font-size: 0.94rem; border: 1px solid #aab7c9; border-radius: 7px; box-sizing: border-box; }
+#tab-hub label { display: block; font-weight: 600; }
+#tab-hub .actions { display: flex; align-items: end; gap: 0.5rem; flex-wrap: wrap; }
+#tab-hub .actions .notice { margin: 0; }
+#tab-hub .notice { color: #526078; }
+#tab-hub .notice.error { color: #a83232; }
+#tab-hub .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem 0.75rem; margin: 0; }
+#tab-hub .meta dt { color: #526078; }
+#tab-hub .meta dd { margin: 0; overflow-wrap: anywhere; }
+#tab-hub > section.sp-hub-panel { margin: 0.6rem 0 0; padding: 0.55rem 0.75rem 0.75rem; }
+#tab-hub label { margin: 0.8rem 0 0.35rem; }
+#tab-hub table { display: table; width: 100%; border-collapse: collapse; text-align: left; }
+#tab-hub th, #tab-hub td { padding: 0.75rem 0.6rem; border-bottom: 1px solid #e3e9f1; vertical-align: middle; }
+#tab-hub th { color: #526078; font-size: 0.88rem; }
+#tab-hub tbody tr:last-child td { border-bottom: 0; }
+#tab-hub #hubs { overflow-x: auto; }
 .sp-hub-identity {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
