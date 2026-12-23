@@ -89,8 +89,18 @@ def _cleanup_diagnostics(db, now):
     return {"diag_events_deleted": 0}
 
 
-def _list_diagnostic_events(db, device_id, limit):
+def _list_diagnostic_events(db, device_id, *, snapshot_id):
     return []
+
+
+def _max_event_sequence(db, device_id):
+    return 0
+
+
+def _allocate_event_sequence(db):
+    from sqlalchemy import func, select
+
+    return int(db.scalar(select(func.max(DeviceMonitorEvent.event_sequence))) or 0) + 1
 
 
 def _legacy_pending():
@@ -122,6 +132,8 @@ def bind() -> None:
         health_summary=_health_summary,
         cleanup_diagnostics=_cleanup_diagnostics,
         list_diagnostic_events=_list_diagnostic_events,
+        allocate_event_sequence=_allocate_event_sequence,
+        max_event_sequence=_max_event_sequence,
         legacy_cleanup_pending=_legacy_pending,
         legacy_cleanup=_legacy_cleanup,
     )

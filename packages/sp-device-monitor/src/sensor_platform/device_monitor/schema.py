@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, Index, String, Text
+from sqlalchemy import CheckConstraint, DateTime, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 
@@ -70,6 +70,7 @@ def bind_monitor_models(base):
         event_id: Mapped[str] = mapped_column(
             String(36), primary_key=True, default=lambda: str(uuid4())
         )
+        event_sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0", index=True)
         hub_id: Mapped[str] = mapped_column(String(64), index=True)
         node_id: Mapped[str] = mapped_column(String(64), index=True)
         occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

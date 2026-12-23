@@ -15,6 +15,10 @@ def test_local_web_inline_scripts_parse_as_served():
         script for script in re.findall(r"<script\b[^>]*>(.*?)</script>", html, flags=re.DOTALL)
         if script.strip()
     ]
+    device_component = (
+        Path(__file__).parents[2] / "packages" / "sp-device-web" / "src" / "device.js"
+    )
+    scripts.append(device_component.read_text(encoding="utf-8"))
     assert scripts
     for script in scripts:
         result = subprocess.run(

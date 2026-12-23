@@ -39,6 +39,7 @@ _legacy_monitor_cleanup_pending = False
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    _migrate_device_event_sequence()
     _migrate_management_sources()
     if "first_completed_at" not in {
         column["name"] for column in inspect(engine).get_columns("installation_metadata")
@@ -123,6 +124,58 @@ def _migrate_management_sources() -> None:
 
 def _migrate_device_monitor_checkpoint_diagnostics() -> None:
     migrate_checkpoint_diagnostics(engine)
+
+
+def _migrate_device_event_sequence() -> None:
+    """Add a shared stable sequence to both retained monitoring event sources."""
+    tables = set(inspect(engine).get_table_names())
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE IF NOT EXISTS device_event_sequence "
+            "(id INTEGER PRIMARY KEY CHECK (id = 1), value INTEGER NOT NULL)"
+        )
+        connection.exec_driver_sql(
+            "INSERT OR IGNORE INTO device_event_sequence (id, value) VALUES (1, 0)"
+        )
+        for table in ("device_monitor_events", "device_diag_events"):
+            if table not in tables:
+                continue
+            columns = {row["name"] for row in inspect(connection).get_columns(table)}
+            if "event_sequence" not in columns:
+                connection.exec_driver_sql(
+                    f"ALTER TABLE {table} ADD COLUMN event_sequence INTEGER NOT NULL DEFAULT 0"
+                )
+            connection.exec_driver_sql(
+                f"CREATE INDEX IF NOT EXISTS ix_{table}_event_sequence "
+                f"ON {table} (event_sequence)"
+            )
+        rows = connection.exec_driver_sql(
+            "SELECT source, event_id FROM ("
+            "SELECT 'device_monitor_events' AS source, event_id, occurred_at "
+            "FROM device_monitor_events WHERE event_sequence = 0 "
+            "UNION ALL SELECT 'device_diag_events' AS source, event_id, occurred_at "
+            "FROM device_diag_events WHERE event_sequence = 0"
+            ") ORDER BY occurred_at, event_id"
+        ).all() if {"device_monitor_events", "device_diag_events"} <= tables else []
+        current = int(connection.exec_driver_sql(
+            "SELECT value FROM device_event_sequence WHERE id = 1"
+        ).scalar_one())
+        for source, event_id in rows:
+            current += 1
+            connection.exec_driver_sql(
+                f"UPDATE {source} SET event_sequence = ? WHERE event_id = ?",
+                (current, event_id),
+            )
+        maximums = []
+        for table in ("device_monitor_events", "device_diag_events"):
+            if table in tables:
+                maximums.append(int(connection.exec_driver_sql(
+                    f"SELECT COALESCE(MAX(event_sequence), 0) FROM {table}"
+                ).scalar_one()))
+        current = max([current, *maximums])
+        connection.exec_driver_sql(
+            "UPDATE device_event_sequence SET value = ? WHERE id = 1", (current,)
+        )
 
 
 def _migrate_device_monitor_gap_watermark() -> None:

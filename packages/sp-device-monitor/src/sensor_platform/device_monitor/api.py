@@ -39,11 +39,19 @@ class DiagnosticEvent(DeviceMonitoringEvent):
     detail: dict[str, Any]
 
 
+class DeviceMonitoringPagination(BaseModel):
+    total_count: int
+    page: int
+    page_size: int
+    total_pages: int
+    order: Literal["newest", "oldest"]
+    snapshot_id: int | None
+
+
 class DeviceMonitoringEvents(BaseModel):
     node_id: str
-    events: list[Annotated[ConnectivityEvent | DiagnosticEvent, Field(discriminator="kind")]]
-    limit: int
-    count: int
+    items: list[Annotated[ConnectivityEvent | DiagnosticEvent, Field(discriminator="kind")]]
+    pagination: DeviceMonitoringPagination
 
 
 class DeviceAvailability(BaseModel):
@@ -112,12 +120,18 @@ class DeviceMonitoringAPI:
         )
         def get_monitoring_events(
             node_id: str,
-            limit: int = Query(default=runtime.RECENT_EVENT_LIMIT, ge=1, le=50),
+            page: int = Query(default=1, ge=1),
+            page_size: int = Query(default=runtime.RECENT_EVENT_LIMIT, ge=1, le=500),
+            order: Literal["newest", "oldest"] = Query(default="newest"),
+            snapshot_id: int | None = Query(default=None, ge=1),
             db: Session = Depends(get_db),
         ):
             canonical_id = normalize_id(node_id)
             if runtime.device_identity(db, canonical_id) is None:
                 raise HTTPException(status_code=404, detail="unknown node")
-            return runtime.list_recent_events(db, canonical_id, limit=limit)
+            return runtime.list_recent_events(
+                db, canonical_id, page=page, page_size=page_size,
+                order=order, snapshot_id=snapshot_id,
+            )
 
         return router

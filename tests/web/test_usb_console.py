@@ -7,10 +7,15 @@ from pathlib import Path
 import pytest
 
 HUB_INDEX = Path(__file__).resolve().parents[2] / "web" / "index.html"
+DEVICE_UI = Path(__file__).resolve().parents[2] / "packages" / "sp-device-web" / "src" / "device.js"
+
+
+def device_markup_and_host_source() -> str:
+    return HUB_INDEX.read_text(encoding="utf-8") + DEVICE_UI.read_text(encoding="utf-8")
 
 
 def test_usb_console_log_capacity_is_bounded_at_460_kib() -> None:
-    html = HUB_INDEX.read_text(encoding="utf-8")
+    html = device_markup_and_host_source()
     assert "USB_CONSOLE_LOG_KEEP_CHARS = 460 * 1024" in html
     assert "USB_CONSOLE_LOG_TRIM_AT_CHARS" in html
     assert "slice(-USB_CONSOLE_LOG_KEEP_CHARS)" in html
@@ -56,7 +61,7 @@ def test_usb_console_identity_regex_accepts_current_and_legacy_boot_lines() -> N
 
 
 def test_usb_console_has_no_reset_device_control() -> None:
-    html = HUB_INDEX.read_text(encoding="utf-8")
+    html = device_markup_and_host_source()
     assert "Reset device" not in html
     assert "usb-console-reset" not in html
     assert 'id="usb-console-clear"' in html
@@ -64,7 +69,7 @@ def test_usb_console_has_no_reset_device_control() -> None:
 
 
 def test_usb_console_dialog_is_wider_than_shared_dialog_chrome() -> None:
-    html = HUB_INDEX.read_text(encoding="utf-8")
+    html = device_markup_and_host_source()
     assert "#usb-console-dialog" in html
     assert "min(96vw, 1280px)" in html
     assert "#usb-console-output" in html

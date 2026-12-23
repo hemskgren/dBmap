@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "web" / "usb-chip-inspect.js"
 BUNDLE = ROOT / "web" / "esptool-js" / "bundle.js"
+DEVICE_UI = ROOT / "packages" / "sp-device-web" / "src" / "device.js"
 
 
 def test_usb_chip_inspect_helper_exports_expected_surface() -> None:
@@ -30,7 +31,7 @@ def test_usb_chip_inspect_helper_exports_expected_surface() -> None:
 
 
 def test_registration_ui_mentions_chip_variant_and_flash_before_create() -> None:
-    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8") + DEVICE_UI.read_text(encoding="utf-8")
     assert "Inspect USB chip" in html
     assert "Flash firmware (then register)" in html
     assert "Chip variant" in html

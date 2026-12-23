@@ -431,7 +431,7 @@ A later phase may correlate device-reported MQTT disconnect/reconnect diag event
 
 - `GET /api/v1/devices/{device_id}` includes `monitoring` (detail only).
 - `GET /api/v1/nodes/{node_id}/monitoring` returns the same SP monitoring summary exposed in Local device detail, including connectivity, availability windows, and `events_endpoint`.
-- `GET /api/v1/nodes/{node_id}/monitoring/events?limit=30` returns merged Hub-observed and device-reported events (newest first). The default and the UI both use 30. The maximum is 50.
+- `GET /api/v1/nodes/{node_id}/monitoring/events` returns the merged Hub-observed and device-reported event collection as `{node_id, pagination, items}`. It follows the Hub pagination parameters (`page`, `page_size`, `order`, and `snapshot_id`), with a default page size of 30 and maximum of 500. The UI requests the first 30 events newest first. The snapshot sequence is shared across both event sources; updates to an already retained aggregated diagnostic event remain visible, while later inserted events are excluded from that snapshot.
 
 ### Device configuration
 
@@ -453,7 +453,7 @@ Device-side diagnostic defaults use on-device Kconfig / future Desired `payload.
 ### Device persistence
 
 - `device_monitor_samples` — sparse connectivity and lifecycle timeline. `excluded` marks an administratively disabled interval and is omitted from uptime and downtime. Historical `unobserved` samples remain valid evidence until retention expires them. New Hub interruptions are not written here.
-- `device_monitor_events` — device connectivity transitions and lifecycle boundaries. The device view shows the latest 30. An empty list is normal for a stable device.
+- `device_monitor_events` — device connectivity transitions and lifecycle boundaries. The device view shows the first page of the merged event collection (30 by default). An empty list is normal for a stable device.
 - `device_monitor_gaps` — one row per Hub monitoring interruption. A gap that ends inside the retention horizon is kept even when it started earlier. At most 500 gaps are kept. Dropping a gap that still ends inside the horizon moves `gaps_reliable_after` forward. Time before that watermark is unobserved, not available, except while the device is `excluded`.
 
 The gap table and watermark column are additive. An older Hub build can open the database and ignore them. A build that does not understand shared Hub gaps does not read `device_monitor_gaps` or `gaps_reliable_after`. Interruption time recorded only in that table is then held as the device's last connectivity state and can appear as uptime or downtime. Rollback does not preserve availability calculation correctness. After rolling back, treat 24-hour, 7-day, and 30-day availability as unreliable until the devices have new transition samples that post-date the rollback, and prefer the current build's explanations if you return to it. Do not delete the gap rows or rewrite samples to make the old calculation match.

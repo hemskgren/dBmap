@@ -40,6 +40,8 @@ device_identity = None
 health_summary = None
 cleanup_diagnostics = None
 list_diagnostic_events = None
+allocate_event_sequence = None
+max_event_sequence = None
 legacy_monitor_cleanup_pending = None
 cleanup_legacy_monitor_tables = None
 
@@ -49,7 +51,7 @@ def install(**bindings: Any) -> None:
     global settings, SessionLocal
     global DeviceMonitorCheckpoint, DeviceMonitorEvent, DeviceMonitorGap, DeviceMonitorSample
     global lock_device_writes, list_active_devices, disabled_device_ids, device_identity
-    global health_summary, cleanup_diagnostics, list_diagnostic_events
+    global health_summary, cleanup_diagnostics, list_diagnostic_events, allocate_event_sequence, max_event_sequence
     global legacy_monitor_cleanup_pending, cleanup_legacy_monitor_tables
     settings = bindings["settings"]
     SessionLocal = bindings["session_factory"]
@@ -64,6 +66,8 @@ def install(**bindings: Any) -> None:
     health_summary = bindings["health_summary"]
     cleanup_diagnostics = bindings["cleanup_diagnostics"]
     list_diagnostic_events = bindings["list_diagnostic_events"]
+    allocate_event_sequence = bindings["allocate_event_sequence"]
+    max_event_sequence = bindings["max_event_sequence"]
     legacy_monitor_cleanup_pending = bindings["legacy_cleanup_pending"]
     cleanup_legacy_monitor_tables = bindings["legacy_cleanup"]
 
@@ -172,6 +176,7 @@ def _record_event(
     db.add(
         DeviceMonitorEvent(
             event_id=str(uuid4()),
+            event_sequence=allocate_event_sequence(db),
             hub_id=settings.hub_id,
             node_id=node_id,
             occurred_at=occurred_at,
@@ -1440,31 +1445,41 @@ def _event_view(event: DeviceMonitorEvent) -> dict[str, Any]:
 
 
 def list_recent_events(
-    db: Session, node_id: str, *, limit: int = RECENT_EVENT_LIMIT
+    db: Session, node_id: str, *, page: int = 1, page_size: int = RECENT_EVENT_LIMIT,
+    order: str = "newest", snapshot_id: int | None = None,
 ) -> dict[str, Any]:
-    """Newest Hub-observed monitor events plus device-reported diag events."""
-    limit = max(1, min(int(limit), 50))
+    """Page the merged, bounded Hub-observed and device-reported event history."""
+    page = max(1, int(page))
+    page_size = max(1, min(int(page_size), 500))
+    filters = [DeviceMonitorEvent.hub_id == settings.hub_id, DeviceMonitorEvent.node_id == node_id]
+    if snapshot_id is None:
+        monitor_max = db.scalar(select(func.max(DeviceMonitorEvent.event_sequence)).where(*filters))
+        diag_max = max_event_sequence(db, node_id)
+        snapshot_id = max(int(monitor_max or 0), int(diag_max or 0)) or None
     monitor_events = [
         _event_view(event)
         for event in db.scalars(
-            select(DeviceMonitorEvent)
-            .where(
-                DeviceMonitorEvent.hub_id == settings.hub_id,
-                DeviceMonitorEvent.node_id == node_id,
-            )
-            .order_by(DeviceMonitorEvent.occurred_at.desc())
-            .limit(limit)
+            select(DeviceMonitorEvent).where(*filters, DeviceMonitorEvent.event_sequence <= (snapshot_id or 0))
         )
     ]
-    diag_events = list_diagnostic_events(db, node_id, limit=limit)
+    diag_events = list_diagnostic_events(db, node_id, snapshot_id=snapshot_id)
     merged = sorted(
         [*monitor_events, *diag_events],
-        key=lambda item: item.get("occurred_at") or "",
-        reverse=True,
-    )[:limit]
+        key=lambda item: (item.get("occurred_at") or "", item.get("event_id") or ""),
+        reverse=order == "newest",
+    )
+    total_count = len(merged)
+    start = (page - 1) * page_size
+    items = merged[start : start + page_size]
     return {
         "node_id": node_id,
-        "events": merged,
-        "limit": limit,
-        "count": len(merged),
+        "items": items,
+        "pagination": {
+            "total_count": total_count,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": (total_count + page_size - 1) // page_size,
+            "order": order,
+            "snapshot_id": snapshot_id,
+        },
     }

@@ -3287,15 +3287,38 @@ paths:
           schema:
             type: string
             title: Node Id
-        - name: limit
+        - name: page
           in: query
           required: false
           schema:
             type: integer
-            maximum: 50
+            minimum: 1
+            default: 1
+            title: Page
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 500
             minimum: 1
             default: 30
-            title: Limit
+            title: Page Size
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [newest, oldest]
+            default: newest
+            title: Order
+        - name: snapshot_id
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            title: Snapshot Id
       responses:
         "200":
           description: Successful Response
@@ -3852,7 +3875,7 @@ components:
         node_id:
           type: string
           title: Node Id
-        events:
+        items:
           items:
             oneOf:
               - $ref: "#/components/schemas/ConnectivityEvent"
@@ -3863,19 +3886,14 @@ components:
                 diag: "#/components/schemas/DiagnosticEvent"
                 monitor: "#/components/schemas/ConnectivityEvent"
           type: array
-          title: Events
-        limit:
-          type: integer
-          title: Limit
-        count:
-          type: integer
-          title: Count
+          title: Items
+        pagination:
+          $ref: "#/components/schemas/PaginationMeta"
       type: object
       required:
         - node_id
-        - events
-        - limit
-        - count
+        - items
+        - pagination
       title: DeviceMonitoringEvents
     DeviceMonitoringSummary:
       properties:

@@ -314,11 +314,11 @@ def test_apply_reported_ingests_diag_and_node_detail() -> None:
     assert monitoring["health"]["has_diag_evidence"] is True
 
     events = client.get(
-        f"/api/v1/nodes/{node_id}/monitoring/events?limit=15",
+        f"/api/v1/nodes/{node_id}/monitoring/events?page_size=15",
         headers={"Authorization": f"Bearer {settings.viewer_token}"},
     )
     assert events.status_code == 200
-    sources = {item.get("source") for item in events.json()["events"]}
+    sources = {item.get("source") for item in events.json()["items"]}
     assert "device_reported" in sources or "hub_assessed" in sources
 
 

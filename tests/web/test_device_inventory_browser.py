@@ -13,6 +13,17 @@ def test_local_devices_keeps_order_filters_and_selection_across_pages(tmp_path):
     if chrome is None:
         pytest.skip("Chrome or Chromium is required")
     markup = (ROOT / "web/index.html").read_text()
+    device_source = (ROOT / "packages/sp-device-web/src/device.js").read_text()
+    device_markup = re.search(
+        r"const content = `\n(.*?)\n`;", device_source, re.DOTALL
+    ).group(1)
+    placeholder = (
+        '<section id="tab-devices" role="tabpanel" '
+        'aria-labelledby="tab-button-devices" hidden></section>'
+    )
+    markup = markup.replace(
+        placeholder, placeholder.replace("</section>", f"{device_markup}</section>")
+    )
     script = markup.split("    <script>")[-1].split("</script>", 1)[0]
 
     def block(start, end):
