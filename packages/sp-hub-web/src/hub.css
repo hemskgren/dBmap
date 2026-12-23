@@ -14,6 +14,11 @@
 #tab-hub .actions .notice { margin: 0; }
 #tab-hub .notice { color: #526078; }
 #tab-hub .notice.error { color: #a83232; }
+#tab-hub .refresh-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.15rem 0.5rem; }
+#tab-hub .refresh-heading h2 { margin: 0; }
+#tab-hub .refresh-heading time { font-size: 0.8rem; font-weight: 400; color: #526078; }
+#tab-hub #hub-refresh-status:empty { display: none; }
+#tab-hub #hub-refresh-status { min-height: 0; margin: 0.25rem 0 0; }
 #tab-hub .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem 0.75rem; margin: 0; }
 #tab-hub .meta dt { color: #526078; }
 #tab-hub .meta dd { margin: 0; overflow-wrap: anywhere; }

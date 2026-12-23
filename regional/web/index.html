@@ -763,17 +763,36 @@
           root: $('#tab-hub'),
           request: api,
           formatTime: formatFirmwareDate,
-          getIdentity: (status) => [
-            {label: 'Mode', value: status.mode || 'Unknown'},
-            {label: 'Local Hubs', value: String(status.summary?.local_hubs ?? 0)},
-          ],
-          renderOverview: ({heading, content, status}) => {
-            heading.textContent = 'Regional overview';
+          renderOverview: ({heading, content}) => {
+            heading.textContent = 'Device call-home addresses';
             content.replaceChildren();
-            const summary = document.createElement('p');
-            summary.className = 'notice';
-            summary.textContent = `${status.summary?.devices ?? 0} registered devices across the Regional Hub.`;
-            content.append(summary);
+            if (!state.hubs.length) {
+              const empty = document.createElement('p');
+              empty.className = 'notice';
+              empty.textContent = 'No Local Hubs are registered.';
+              content.append(empty);
+              return;
+            }
+            for (const hub of state.hubs) {
+              const route = document.createElement('div');
+              route.className = 'sp-hub-call-home-route';
+              const name = document.createElement('strong');
+              name.textContent = hub.name || hub.hub_id;
+              const details = document.createElement('dl');
+              details.className = 'meta';
+              for (const [label, value] of [
+                ['HTTPS', hub.https_url || 'Not configured'],
+                ['MQTT', hub.mqtt_endpoint || 'Not configured'],
+              ]) {
+                const term = document.createElement('dt');
+                term.textContent = label;
+                const description = document.createElement('dd');
+                description.textContent = value;
+                details.append(term, description);
+              }
+              route.append(name, details);
+              content.append(route);
+            }
           },
           onHubStatus: (_status, target) => {
             target.replaceChildren(integrationContent);

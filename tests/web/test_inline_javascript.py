@@ -76,7 +76,10 @@ def test_regional_hub_web_reuses_shared_hub_view_and_keeps_hub_management():
     assert '<section id="tab-hub"></section>' in regional
     assert "import('/sp-hub.js')" in regional
     assert "request: api" in regional
-    assert "{label: 'Local Hubs', value: String(status.summary?.local_hubs ?? 0)}" in regional
+    assert "heading.textContent = 'Device call-home addresses'" in regional
+    assert "['HTTPS', hub.https_url || 'Not configured']" in regional
+    assert "['MQTT', hub.mqtt_endpoint || 'Not configured']" in regional
+    assert "heading.textContent = 'Regional overview'" not in regional
     assert "body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) header" in regional
     assert "#tab-hub { color: #17243b; background: #fff" in (root / "packages/sp-hub-web/src/hub.css").read_text(encoding="utf-8")
     assert "Registered Local Hubs" in regional
