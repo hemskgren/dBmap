@@ -15,6 +15,10 @@ def build_display_config_js() -> bytes:
     enabled = "true" if map_capability_enabled() else "false"
     return (f"window.SP_MAP_ENABLED = {enabled};\n"
             f"window.DBMAP_MAP_TILE_PROVIDER = {json.dumps(os.getenv('DBMAP_MAP_TILE_PROVIDER', ''))};\n"
+            f"window.DBMAP_REGIONAL_HUB_ID = {json.dumps(os.getenv('REGIONAL_HUB_ID', ''))};\n"
+            f"window.DBMAP_LAN_IP = {json.dumps(os.getenv('DBMAP_LAN_IP', ''))};\n"
+            f"window.DBMAP_HTTPS_PORT = {json.dumps(os.getenv('DBMAP_HTTPS_PORT', ''))};\n"
+            f"window.DBMAP_INSTALLATION_HOSTNAME = {json.dumps(os.getenv('DBMAP_INSTALLATION_HOSTNAME', ''))};\n"
             "window.DBMAP_MAP_CAPABILITIES = {observations: false, mapObjects: false};\n").encode()
 
 

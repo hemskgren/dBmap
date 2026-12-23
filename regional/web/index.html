@@ -763,26 +763,31 @@
           root: $('#tab-hub'),
           request: api,
           formatTime: formatFirmwareDate,
+          getIdentity: (status) => [
+            {label: 'Mode', value: status.mode || 'Unknown'},
+            {label: 'Hub ID', value: window.DBMAP_REGIONAL_HUB_ID || 'Not set'},
+          ],
           renderOverview: ({heading, content}) => {
             heading.textContent = 'Device call-home addresses';
             content.replaceChildren();
-            if (!state.hubs.length) {
-              const empty = document.createElement('p');
-              empty.className = 'notice';
-              empty.textContent = 'No Local Hubs are registered.';
-              content.append(empty);
-              return;
-            }
-            for (const hub of state.hubs) {
+            const httpsAddress = (host) => {
+              if (!host) return 'Not configured';
+              const port = String(window.DBMAP_HTTPS_PORT || '443');
+              return `https://${host}${port === '443' ? '' : `:${port}`}`;
+            };
+            for (const [label, address] of [
+              ['Local:', httpsAddress(window.DBMAP_LAN_IP)],
+              ['External:', httpsAddress(window.DBMAP_INSTALLATION_HOSTNAME)],
+            ]) {
               const route = document.createElement('div');
               route.className = 'sp-hub-call-home-route';
               const name = document.createElement('strong');
-              name.textContent = hub.name || hub.hub_id;
+              name.textContent = label;
               const details = document.createElement('dl');
               details.className = 'meta';
               for (const [label, value] of [
-                ['HTTPS', hub.https_url || 'Not configured'],
-                ['MQTT', hub.mqtt_endpoint || 'Not configured'],
+                ['HTTPS', address],
+                ['MQTT', 'Not configured'],
               ]) {
                 const term = document.createElement('dt');
                 term.textContent = label;

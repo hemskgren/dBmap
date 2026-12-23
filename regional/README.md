@@ -96,6 +96,14 @@ They are not implemented in `hub`.
    `scripts/maintenance/reset-deployment.sh regional --yes` only when the
    Regional data should be removed. See [Deployment](../docs/deployment.md).
 
+   The Hub Overview displays the Regional Hub ID and its Local and External
+   HTTPS addresses from `REGIONAL_HUB_ID`, `DBMAP_LAN_IP`,
+   `DBMAP_INSTALLATION_HOSTNAME`, and `DBMAP_HTTPS_PORT`. `DBMAP_HTTP_PORT`
+   serves the redirect to HTTPS; it is not a device call-home address. Regional
+   does not expose an MQTT listener, so its call-home MQTT fields show
+   **Not configured**. Registered Local Hub MQTT endpoints remain under
+   **Integration**.
+
    Public device call-home is not entered here. Regional reads
    `external_device_route` from the Local Hub integration response. The
    Hub-to-Hub API URL in `<HUB_ID>_API_URL` is a separate setting.

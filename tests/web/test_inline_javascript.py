@@ -72,13 +72,16 @@ def test_regional_hub_web_reuses_shared_hub_view_and_keeps_hub_management():
     root = Path(__file__).parents[2]
     regional = (root / "regional/web/index.html").read_text(encoding="utf-8")
     dockerfile = (root / "regional/web/Dockerfile").read_text(encoding="utf-8")
+    compose = (root / "regional/compose.yaml").read_text(encoding="utf-8")
 
     assert '<section id="tab-hub"></section>' in regional
     assert "import('/sp-hub.js')" in regional
     assert "request: api" in regional
     assert "heading.textContent = 'Device call-home addresses'" in regional
-    assert "['HTTPS', hub.https_url || 'Not configured']" in regional
-    assert "['MQTT', hub.mqtt_endpoint || 'Not configured']" in regional
+    assert "window.DBMAP_REGIONAL_HUB_ID || 'Not set'" in regional
+    assert "httpsAddress(window.DBMAP_LAN_IP)" in regional
+    assert "httpsAddress(window.DBMAP_INSTALLATION_HOSTNAME)" in regional
+    assert "['MQTT', 'Not configured']" in regional
     assert "heading.textContent = 'Regional overview'" not in regional
     assert "body:has(#tab-firmware:not([hidden]), #tab-hub:not([hidden])) header" in regional
     assert "#tab-hub { color: #17243b; background: #fff" in (root / "packages/sp-hub-web/src/hub.css").read_text(encoding="utf-8")
@@ -87,3 +90,5 @@ def test_regional_hub_web_reuses_shared_hub_view_and_keeps_hub_management():
     assert "refreshHubStatus()" in regional
     assert "sp-hub-web/src/hub.js /web/sp-hub.js" in dockerfile
     assert "sp-hub-web/src/hub.css /web/sp-hub.css" in dockerfile
+    for key in ("REGIONAL_HUB_ID", "DBMAP_LAN_IP", "DBMAP_HTTPS_PORT", "DBMAP_INSTALLATION_HOSTNAME"):
+        assert f"{key}: ${{{key}:" in compose

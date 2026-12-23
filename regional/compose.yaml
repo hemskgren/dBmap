@@ -115,6 +115,10 @@ services:
     environment:
       SP_MAP_ENABLED: ${SP_MAP_ENABLED:-false}
       DBMAP_MAP_TILE_PROVIDER: ${DBMAP_MAP_TILE_PROVIDER:-}
+      REGIONAL_HUB_ID: ${REGIONAL_HUB_ID:-regional}
+      DBMAP_LAN_IP: ${DBMAP_LAN_IP:-127.0.0.1}
+      DBMAP_HTTPS_PORT: ${DBMAP_HTTPS_PORT:-8444}
+      DBMAP_INSTALLATION_HOSTNAME: ${DBMAP_INSTALLATION_HOSTNAME:-regional.local}
     networks:
       - services
     healthcheck:

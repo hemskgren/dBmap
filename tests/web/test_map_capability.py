@@ -33,6 +33,24 @@ def test_map_flag_accepts_only_true(monkeypatch) -> None:
     assert b"observations: false, mapObjects: false" in regional.build_display_config_js()
 
 
+def test_regional_display_config_exposes_only_public_hub_address_settings(monkeypatch) -> None:
+    regional = _serve(ROOT / "regional" / "web" / "serve.py")
+    values = {
+        "REGIONAL_HUB_ID": "regional-id",
+        "DBMAP_LAN_IP": "192.0.2.10",
+        "DBMAP_HTTPS_PORT": "443",
+        "DBMAP_INSTALLATION_HOSTNAME": "regional.example",
+    }
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+
+    body = regional.build_display_config_js().decode("utf-8")
+    assert 'window.DBMAP_REGIONAL_HUB_ID = "regional-id";' in body
+    assert 'window.DBMAP_LAN_IP = "192.0.2.10";' in body
+    assert 'window.DBMAP_HTTPS_PORT = "443";' in body
+    assert 'window.DBMAP_INSTALLATION_HOSTNAME = "regional.example";' in body
+
+
 def test_shells_hide_the_map_until_enabled() -> None:
     local = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     regional = (ROOT / "regional" / "web" / "index.html").read_text(encoding="utf-8")
